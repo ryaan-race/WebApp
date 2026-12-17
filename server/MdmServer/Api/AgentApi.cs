@@ -1,0 +1,239 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using MdmServer.Data;
+using MdmServer.Services;
+using Microsoft.EntityFrameworkCore;
+
+namespace MdmServer.Api;
+
+/// <summary>Endpoints called by the Android agent. Authenticated with the per-device bearer token issued at enrollment.</summary>
+public static class AgentApi
+{
+    public record DeviceInfo(string? Manufacturer, string? Model, string? Serial, string? Imei, string? AndroidVersion,
+        int SdkInt, string? SecurityPatch, string? AgentVersion, string? ManagementMode, string? SuggestedName);
+
+    public record EnrollRequest(string EnrollmentToken, DeviceInfo Device);
+
+    public record AppInfo(string PackageName, string? Label, string? VersionName, long VersionCode, bool System, bool Hidden);
+
+    public record LocationInfo(double Latitude, double Longitude, double? Accuracy, long? TimeMillis);
+
+    public record CommandResult(long Id, string Status, string? Message);
+
+    public record CheckInRequest(
+        DeviceInfo? Device,
+        int? BatteryLevel, bool? Charging, long? StorageTotal, long? StorageFree, long? RamTotal,
+        string? WifiSsid, string? IpAddress, string? NetworkType, bool? IsDeviceSecure, bool? IsEncrypted,
+        string? KioskPackage, int AppliedPolicyVersion, string? PolicyError,
+        List<AppInfo>? InstalledApps, LocationInfo? Location, List<CommandResult>? Results);
+
+    static async Task<Device?> Authenticate(HttpContext ctx, MdmDb db)
+    {
+        var header = ctx.Request.Headers.Authorization.ToString();
+        if (!header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)) return null;
+        var hash = Security.Sha256Hex(header["Bearer ".Length..].Trim());
+        var device = await db.Devices.Include(d => d.Policy).FirstOrDefaultAsync(d => d.TokenHash == hash);
+        return device is { Status: DeviceStatus.Active } ? device : null;
+    }
+
+    public static void Map(WebApplication app)
+    {
+        // Public download used by Android's setup wizard during QR provisioning.
+        app.MapGet("/agent/agent.apk", (StoragePaths paths) =>
+            File.Exists(paths.AgentApk)
+                ? Results.File(paths.AgentApk, "application/vnd.android.package-archive", "agent.apk")
+                : Results.NotFound());
+
+        var g = app.MapGroup("/api/agent");
+
+        g.MapPost("/enroll", async (EnrollRequest req, MdmDb db, Audit audit) =>
+        {
+            var token = await db.EnrollmentTokens.FirstOrDefaultAsync(t => t.Token == req.EnrollmentToken);
+            if (token == null || !EnrollmentApi.IsUsable(token))
+                return Results.Json(new { error = "Enrollment token is invalid or expired." }, statusCode: 403);
+
+            var deviceToken = Security.NewToken();
+            var info = req.Device;
+            var policyId = token.PolicyId ?? (await db.Policies.FirstOrDefaultAsync(p => p.IsDefault))?.Id;
+
+            // Re-enrolling the same phone (same serial) replaces its old record instead of duplicating it.
+            Device? device = null;
+            if (!string.IsNullOrEmpty(info.Serial) && info.Serial != "unknown")
+                device = await db.Devices.FirstOrDefaultAsync(d => d.Serial == info.Serial);
+            if (device == null)
+            {
+                device = new Device();
+                db.Devices.Add(device);
+            }
+            else
+            {
+                await db.Commands.Where(c => c.DeviceId == device.Id && (c.Status == CommandStatus.Pending || c.Status == CommandStatus.Sent))
+                    .ExecuteUpdateAsync(s => s.SetProperty(c => c.Status, CommandStatus.Cancelled));
+            }
+
+            device.Name = !string.IsNullOrWhiteSpace(device.Name) ? device.Name
+                : !string.IsNullOrWhiteSpace(info.SuggestedName) ? info.SuggestedName!
+                : $"{info.Manufacturer} {info.Model}".Trim();
+            device.TokenHash = Security.Sha256Hex(deviceToken);
+            device.Status = DeviceStatus.Active;
+            device.Group = token.Group ?? device.Group;
+            device.PolicyId = policyId;
+            device.AppliedPolicyVersion = 0;
+            device.EnrolledAt = DateTime.UtcNow;
+            device.LastSeenAt = DateTime.UtcNow;
+            ApplyInfo(device, info);
+            token.Uses++;
+            audit.Log("device.enrolled", device.Name, $"token '{token.Name}', serial {info.Serial}", actor: "agent");
+            await db.SaveChangesAsync();
+            return Results.Ok(new { deviceId = device.Id, deviceToken, deviceName = device.Name });
+        }).RequireRateLimiting("agent");
+
+        g.MapPost("/checkin", async (CheckInRequest req, HttpContext ctx, MdmDb db, Audit audit) =>
+        {
+            var device = await Authenticate(ctx, db);
+            if (device == null) return Results.Unauthorized();
+
+            if (req.Device != null) ApplyInfo(device, req.Device);
+            device.LastSeenAt = DateTime.UtcNow;
+            device.BatteryLevel = req.BatteryLevel ?? device.BatteryLevel;
+            device.Charging = req.Charging ?? device.Charging;
+            device.StorageTotal = req.StorageTotal ?? device.StorageTotal;
+            device.StorageFree = req.StorageFree ?? device.StorageFree;
+            device.RamTotal = req.RamTotal ?? device.RamTotal;
+            device.WifiSsid = req.WifiSsid;
+            device.IpAddress = req.IpAddress ?? ctx.Connection.RemoteIpAddress?.ToString();
+            device.NetworkType = req.NetworkType;
+            device.IsDeviceSecure = req.IsDeviceSecure ?? device.IsDeviceSecure;
+            device.IsEncrypted = req.IsEncrypted ?? device.IsEncrypted;
+            device.KioskPackage = string.IsNullOrEmpty(req.KioskPackage) ? null : req.KioskPackage;
+            device.AppliedPolicyVersion = req.AppliedPolicyVersion;
+            device.PolicyError = string.IsNullOrWhiteSpace(req.PolicyError) ? null : req.PolicyError;
+            if (req.InstalledApps != null)
+                device.InstalledAppsJson = JsonSerializer.Serialize(req.InstalledApps.OrderBy(a => a.Label ?? a.PackageName), PoliciesApi.Json);
+            if (req.Location != null)
+            {
+                var at = req.Location.TimeMillis is > 0
+                    ? DateTimeOffset.FromUnixTimeMilliseconds(req.Location.TimeMillis.Value).UtcDateTime
+                    : DateTime.UtcNow;
+                if (device.LocationAt == null || at > device.LocationAt)
+                {
+                    device.Latitude = req.Location.Latitude;
+                    device.Longitude = req.Location.Longitude;
+                    device.LocationAccuracy = req.Location.Accuracy;
+                    device.LocationAt = at;
+                    db.Locations.Add(new LocationPoint
+                    {
+                        DeviceId = device.Id, Latitude = req.Location.Latitude, Longitude = req.Location.Longitude,
+                        Accuracy = req.Location.Accuracy, At = at
+                    });
+                }
+            }
+
+            if (req.Results != null) await ApplyResults(db, audit, device, req.Results);
+
+            // Commands to deliver: new ones, plus ones sent >10 min ago without a result (lost in transit).
+            var resendBefore = DateTime.UtcNow.AddMinutes(-10);
+            var pending = await db.Commands
+                .Where(c => c.DeviceId == device.Id &&
+                            (c.Status == CommandStatus.Pending || (c.Status == CommandStatus.Sent && c.SentAt < resendBefore)))
+                .OrderBy(c => c.Id).Take(20).ToListAsync();
+            var baseUrl = $"{ctx.Request.Scheme}://{ctx.Request.Host}{ctx.Request.PathBase}";
+            var commands = new JsonArray();
+            foreach (var c in pending)
+            {
+                var payload = c.PayloadJson == null ? new JsonObject() : JsonNode.Parse(c.PayloadJson)!.AsObject();
+                if (c.Type == CommandTypes.InstallApp && payload["appId"] is { } idNode)
+                {
+                    var a = await db.Apps.FindAsync(idNode.GetValue<int>());
+                    if (a == null)
+                    {
+                        c.Status = CommandStatus.Failed;
+                        c.Result = "App was removed from the catalog.";
+                        c.CompletedAt = DateTime.UtcNow;
+                        continue;
+                    }
+                    payload["packageName"] = a.PackageName;
+                    payload["url"] = $"{baseUrl}/api/agent/apps/{a.Id}/download";
+                    payload["sha256"] = a.Sha256;
+                }
+                c.Status = CommandStatus.Sent;
+                c.SentAt = DateTime.UtcNow;
+                commands.Add(new JsonObject { ["id"] = c.Id, ["type"] = c.Type, ["payload"] = payload });
+            }
+
+            var policy = device.Policy ?? await db.Policies.FirstOrDefaultAsync(p => p.IsDefault);
+            var settings = policy == null ? new PolicySettings() : PoliciesApi.Parse(policy);
+            device.CheckInIntervalSeconds = settings.CheckInIntervalSeconds;
+            var requiredApps = await db.Apps.Where(a => settings.RequiredAppIds.Contains(a.Id)).ToListAsync();
+
+            await db.SaveChangesAsync();
+
+            return Results.Ok(new
+            {
+                serverTime = DateTime.UtcNow,
+                deviceName = device.Name,
+                organizationName = (await db.Settings.FindAsync(SettingKeys.OrganizationName))?.Value,
+                policy = new
+                {
+                    id = policy?.Id,
+                    name = policy?.Name,
+                    version = policy?.Version ?? 0,
+                    settings,
+                    requiredApps = requiredApps.Select(a => new
+                    {
+                        a.Id, a.PackageName, a.VersionCode, a.Sha256,
+                        url = $"{baseUrl}/api/agent/apps/{a.Id}/download"
+                    })
+                },
+                commands
+            });
+        }).RequireRateLimiting("agent");
+
+        g.MapPost("/results", async (List<CommandResult> results, HttpContext ctx, MdmDb db, Audit audit) =>
+        {
+            var device = await Authenticate(ctx, db);
+            if (device == null) return Results.Unauthorized();
+            await ApplyResults(db, audit, device, results);
+            await db.SaveChangesAsync();
+            return Results.Ok();
+        });
+
+        g.MapGet("/apps/{id:int}/download", async (int id, HttpContext ctx, MdmDb db, StoragePaths paths) =>
+        {
+            if (await Authenticate(ctx, db) == null) return Results.Unauthorized();
+            var a = await db.Apps.FindAsync(id);
+            return a == null
+                ? Results.NotFound()
+                : Results.File(Path.Combine(paths.Apps, a.FileName), "application/vnd.android.package-archive", enableRangeProcessing: true);
+        });
+    }
+
+    static async Task ApplyResults(MdmDb db, Audit audit, Device device, List<CommandResult> results)
+    {
+        foreach (var r in results)
+        {
+            var c = await db.Commands.FirstOrDefaultAsync(x => x.Id == r.Id && x.DeviceId == device.Id);
+            if (c == null || c.Status is CommandStatus.Succeeded or CommandStatus.Failed or CommandStatus.Cancelled) continue;
+            c.Status = r.Status == CommandStatus.Succeeded ? CommandStatus.Succeeded : CommandStatus.Failed;
+            c.Result = r.Message;
+            c.CompletedAt = DateTime.UtcNow;
+            if (c.Status == CommandStatus.Succeeded && c.Type == CommandTypes.Wipe) device.Status = DeviceStatus.Wiped;
+            if (c.Status == CommandStatus.Succeeded && c.Type == CommandTypes.Retire) device.Status = DeviceStatus.Retired;
+            if (c.Status == CommandStatus.Failed)
+                audit.Log("command.failed", device.Name, $"{c.Type}: {r.Message}", actor: "agent");
+        }
+    }
+
+    static void ApplyInfo(Device d, DeviceInfo i)
+    {
+        d.Manufacturer = i.Manufacturer ?? d.Manufacturer;
+        d.Model = i.Model ?? d.Model;
+        d.Serial = i.Serial ?? d.Serial;
+        d.Imei = i.Imei ?? d.Imei;
+        d.AndroidVersion = i.AndroidVersion ?? d.AndroidVersion;
+        if (i.SdkInt > 0) d.SdkInt = i.SdkInt;
+        d.SecurityPatch = i.SecurityPatch ?? d.SecurityPatch;
+        d.AgentVersion = i.AgentVersion ?? d.AgentVersion;
+        d.ManagementMode = i.ManagementMode ?? d.ManagementMode;
+    }
+}

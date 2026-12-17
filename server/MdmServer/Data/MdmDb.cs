@@ -1,0 +1,39 @@
+using Microsoft.EntityFrameworkCore;
+
+namespace MdmServer.Data;
+
+public class MdmDb(DbContextOptions<MdmDb> options) : DbContext(options)
+{
+    public DbSet<AdminUser> Users => Set<AdminUser>();
+    public DbSet<Device> Devices => Set<Device>();
+    public DbSet<Policy> Policies => Set<Policy>();
+    public DbSet<Command> Commands => Set<Command>();
+    public DbSet<ManagedApp> Apps => Set<ManagedApp>();
+    public DbSet<EnrollmentToken> EnrollmentTokens => Set<EnrollmentToken>();
+    public DbSet<LocationPoint> Locations => Set<LocationPoint>();
+    public DbSet<AuditEntry> Audit => Set<AuditEntry>();
+    public DbSet<Setting> Settings => Set<Setting>();
+
+    protected override void ConfigureConventions(ModelConfigurationBuilder c)
+    {
+        // SQLite drops DateTimeKind; everything is stored as UTC, so mark it as UTC when read back.
+        c.Properties<DateTime>().HaveConversion<UtcConverter>();
+        c.Properties<DateTime?>().HaveConversion<UtcConverter>();
+    }
+
+    private class UtcConverter() : Microsoft.EntityFrameworkCore.Storage.ValueConversion.ValueConverter<DateTime, DateTime>(
+        v => v.Kind == DateTimeKind.Utc ? v : v.ToUniversalTime(), v => DateTime.SpecifyKind(v, DateTimeKind.Utc));
+
+    protected override void OnModelCreating(ModelBuilder b)
+    {
+        b.Entity<AdminUser>().HasIndex(u => u.Username).IsUnique();
+        b.Entity<Device>().HasIndex(d => d.TokenHash).IsUnique();
+        b.Entity<Device>().HasOne(d => d.Policy).WithMany().HasForeignKey(d => d.PolicyId).OnDelete(DeleteBehavior.SetNull);
+        b.Entity<Command>().HasIndex(c => new { c.DeviceId, c.Status });
+        b.Entity<EnrollmentToken>().HasIndex(t => t.Token).IsUnique();
+        b.Entity<LocationPoint>().HasIndex(l => new { l.DeviceId, l.At });
+        b.Entity<AuditEntry>().HasIndex(a => a.At);
+        b.Entity<Setting>().HasKey(s => s.Key);
+        b.Entity<ManagedApp>().HasIndex(a => a.PackageName);
+    }
+}

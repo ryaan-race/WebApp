@@ -1,0 +1,160 @@
+package com.webapp.mdmagent
+
+import android.app.Activity
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.os.Bundle
+import android.text.InputType
+import android.view.Gravity
+import android.view.View
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.text.DateFormat
+import java.util.Date
+
+/**
+ * The screen users see when they open "Device Management": who manages the phone, what is collected,
+ * and the connection state. Also offers manual enrollment for test phones made device owner with adb.
+ */
+class MainActivity : Activity() {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private lateinit var root: LinearLayout
+    private val listener: () -> Unit = { runOnUiThread { render() } }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(28), dp(20), dp(28)) }
+        setContentView(ScrollView(this).apply { addView(root) })
+    }
+
+    override fun onResume() {
+        super.onResume()
+        Agent.listeners += listener
+        render()
+    }
+
+    override fun onPause() {
+        Agent.listeners -= listener
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        scope.cancel()
+        super.onDestroy()
+    }
+
+    private fun render() {
+        root.removeAllViews()
+        val prefs = Prefs(this)
+        val owner = Dpm.isDeviceOwner(this)
+
+        root.addView(text("Device Management", 24f, bold = true))
+        val org = prefs.organizationName
+        root.addView(text(if (owner) "This device is managed by ${org ?: "your organization"}." else "This device is not managed.", 16f).apply { setPadding(0, dp(6), 0, dp(16)) })
+
+        if (!owner) {
+            card(
+                "Not set up",
+                "To manage this phone, factory reset it and scan your organization's enrollment QR code on the Welcome screen.\n\n" +
+                    "For testing, an administrator can run:\nadb shell dpm set-device-owner $packageName/.AdminReceiver"
+            )
+            return
+        }
+
+        if (!prefs.isEnrolled) {
+            renderEnrollForm(prefs)
+            return
+        }
+
+        val status = when {
+            prefs.rejected -> "Removed from the management console"
+            prefs.lastError != null -> "Can't reach the server: ${prefs.lastError}"
+            else -> "Connected"
+        }
+        val last = if (prefs.lastCheckIn > 0) DateFormat.getDateTimeInstance().format(Date(prefs.lastCheckIn)) else "never"
+        card("Status", "$status\nLast contact: $last\nDevice name: ${prefs.deviceName ?: "—"}\nServer: ${prefs.serverUrl}")
+        prefs.policyError?.let { card("Policy notes", it) }
+        prefs.kioskActive?.let { card("Kiosk mode", "Locked to $it") }
+        card(
+            "What your organization can see and do",
+            "• Device model, serial number, Android version and battery\n" +
+                "• Installed apps\n• Location, if the policy turns it on\n" +
+                "• Lock, ring, reset the passcode or erase this device\n" +
+                "• Install, hide or remove apps and set restrictions\n\n" +
+                "It cannot read your messages, photos, or browsing history."
+        )
+        root.addView(Button(this).apply {
+            text = "Sync now"
+            setOnClickListener {
+                isEnabled = false; text = "Syncing…"
+                scope.launch {
+                    withContext(Dispatchers.IO) { Agent.checkIn(applicationContext) }
+                    render()
+                }
+            }
+        })
+    }
+
+    private fun renderEnrollForm(prefs: Prefs) {
+        card("Finish enrollment", prefs.lastError ?: "Enter the server address and enrollment code from the management console.")
+        val url = EditText(this).apply {
+            hint = "Server URL, e.g. https://mdm.company.com"
+            setText(prefs.serverUrl ?: "")
+            inputType = InputType.TYPE_TEXT_VARIATION_URI
+        }
+        val code = EditText(this).apply { hint = "Enrollment code"; setText(prefs.enrollmentToken ?: "") }
+        val error = text("", 14f).apply { setTextColor(Color.rgb(192, 54, 44)) }
+        val button = Button(this).apply { text = "Enroll" }
+        button.setOnClickListener {
+            val u = url.text.toString().trim()
+            val c = code.text.toString().trim()
+            if (!u.startsWith("http") || c.isEmpty()) { error.text = "Enter both the server URL and the code."; return@setOnClickListener }
+            button.isEnabled = false; button.text = "Enrolling…"; error.text = ""
+            scope.launch {
+                try {
+                    withContext(Dispatchers.IO) { Agent.enroll(applicationContext, u, c) }
+                    MdmService.start(applicationContext)
+                    MdmService.syncSoon(applicationContext)
+                    render()
+                } catch (e: Exception) {
+                    error.text = e.message ?: "Enrollment failed"
+                    button.isEnabled = true; button.text = "Enroll"
+                }
+            }
+        }
+        listOf(url, code, error, button).forEach { root.addView(it) }
+    }
+
+    private fun card(title: String, body: String) {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            background = GradientDrawable().apply { cornerRadius = dp(12).toFloat(); setColor(Color.rgb(243, 245, 248)) }
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) }
+        }
+        box.addView(text(title, 15f, bold = true))
+        box.addView(text(body, 14f).apply { setPadding(0, dp(6), 0, 0); setTextColor(Color.rgb(71, 84, 103)) })
+        root.addView(box)
+    }
+
+    private fun text(s: String, size: Float, bold: Boolean = false) = TextView(this).apply {
+        text = s
+        textSize = size
+        setTextColor(Color.rgb(28, 36, 48))
+        if (bold) typeface = Typeface.DEFAULT_BOLD
+        gravity = Gravity.START
+        textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+    }
+
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+}

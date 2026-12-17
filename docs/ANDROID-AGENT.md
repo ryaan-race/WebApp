@@ -1,0 +1,60 @@
+# Android agent
+
+Package name: `com.webapp.mdmagent` · Admin component: `com.webapp.mdmagent/.AdminReceiver` · Android 8.0 (API 26) and newer.
+
+## Getting the APK
+
+Every push that touches `android/` runs the **Android agent APK** GitHub Actions workflow. Download the `mdm-agent-apk` artifact from the run and upload it in the console under **Settings → Android agent**. The server computes the checksum the QR code needs.
+
+### Use your own signing key (do this before enrolling real phones)
+
+Android only installs an agent update over an existing one if both are signed with the same key. Without a key the workflow signs with a throwaway debug key, which is fine for testing only.
+
+```bash
+keytool -genkeypair -v -keystore mdm-release.jks -alias mdm -keyalg RSA -keysize 4096 -validity 10000
+base64 -w0 mdm-release.jks   # copy the output
+```
+
+Add these repository secrets (GitHub → Settings → Secrets and variables → Actions):
+`MDM_KEYSTORE_BASE64`, `MDM_KEYSTORE_PASSWORD`, `MDM_KEY_ALIAS`, `MDM_KEY_PASSWORD`. Keep the `.jks` file safe; losing it means re-enrolling every phone to update the agent.
+
+### Build locally
+
+Needs Android Studio or the Android SDK with JDK 17: `cd android && ./gradlew assembleRelease`.
+
+## Enrolling a phone (QR code, recommended)
+
+1. Factory reset the phone.
+2. On the first Welcome screen, tap the same spot **6 times**. A QR reader opens (Android 8–9 first downloads one, so connect to Wi‑Fi when asked).
+3. Scan the QR code from **Enrollment → Show QR**.
+4. The phone connects to Wi‑Fi (if the QR includes it), downloads the agent, makes it Device Owner and finishes setup.
+5. The phone appears in **Devices** within a minute.
+
+## Enrolling a test phone without a factory reset
+
+Only works when the phone has **no accounts** (remove Google accounts first) and you have adb:
+
+```bash
+adb install mdm-agent.apk
+adb shell dpm set-device-owner com.webapp.mdmagent/.AdminReceiver
+```
+
+Open **Device Management** on the phone and enter the server URL and the enrollment code shown under the QR.
+
+## Removing management
+
+- **Remove management** (console) lifts all restrictions and drops Device Owner; data stays. The phone must be factory reset to enroll again.
+- **Factory reset** (console) erases the phone.
+- Test phones: `adb shell dpm remove-active-admin` does **not** work for device owners; use one of the above.
+
+## What the agent does
+
+| Area | Implementation |
+|---|---|
+| Check-in | Foreground service polls `/api/agent/checkin` (interval from policy); WorkManager every 15 min restarts it if killed; starts on boot. |
+| Policies | `DevicePolicyManager`: password complexity, max failed attempts, auto-lock, camera, screen capture, status bar, user restrictions, system update policy, lock screen info, hidden apps, Wi‑Fi networks, location on. Re-applied every 30 min. |
+| Commands | lock, reboot, wipe, passcode reset (escrow token), ring (alarm stream at max volume), locate, message (notification), silent install/uninstall (PackageInstaller), hide/unhide, clear data, kiosk on/off, retire. |
+| Kiosk | Lock task mode with the agent as persistent home activity that relaunches the kiosk app. |
+| Updates | Upload a newer, same-key agent APK to the app catalog and install it like any app. |
+
+Passcode reset needs the user to unlock the phone once after a passcode is first set (Android's reset-token rule).

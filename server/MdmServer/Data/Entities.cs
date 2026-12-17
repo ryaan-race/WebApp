@@ -1,0 +1,167 @@
+namespace MdmServer.Data;
+
+public class AdminUser
+{
+    public int Id { get; set; }
+    public string Username { get; set; } = "";
+    public string DisplayName { get; set; } = "";
+    public string PasswordHash { get; set; } = "";
+    /// <summary>"Admin" can change everything; "Viewer" is read-only.</summary>
+    public string Role { get; set; } = Roles.Admin;
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public DateTime? LastLoginAt { get; set; }
+}
+
+public static class Roles
+{
+    public const string Admin = "Admin";
+    public const string Viewer = "Viewer";
+}
+
+public class Device
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string Name { get; set; } = "";
+    public string? Group { get; set; }
+    public string? Notes { get; set; }
+    public string TokenHash { get; set; } = "";
+    public string Status { get; set; } = DeviceStatus.Active;
+
+    // Hardware / OS
+    public string? Manufacturer { get; set; }
+    public string? Model { get; set; }
+    public string? Serial { get; set; }
+    public string? Imei { get; set; }
+    public string? AndroidVersion { get; set; }
+    public int SdkInt { get; set; }
+    public string? SecurityPatch { get; set; }
+    public string? AgentVersion { get; set; }
+    public string? ManagementMode { get; set; }
+
+    // Telemetry
+    public int? BatteryLevel { get; set; }
+    public bool? Charging { get; set; }
+    public long? StorageTotal { get; set; }
+    public long? StorageFree { get; set; }
+    public long? RamTotal { get; set; }
+    public string? WifiSsid { get; set; }
+    public string? IpAddress { get; set; }
+    public string? NetworkType { get; set; }
+    public bool? IsDeviceSecure { get; set; }
+    public bool? IsEncrypted { get; set; }
+    public double? Latitude { get; set; }
+    public double? Longitude { get; set; }
+    public double? LocationAccuracy { get; set; }
+    public DateTime? LocationAt { get; set; }
+    public string? InstalledAppsJson { get; set; }
+    public string? KioskPackage { get; set; }
+
+    // Policy
+    public int? PolicyId { get; set; }
+    public Policy? Policy { get; set; }
+    public int AppliedPolicyVersion { get; set; }
+    public string? PolicyError { get; set; }
+
+    public int CheckInIntervalSeconds { get; set; } = 60;
+    public DateTime EnrolledAt { get; set; } = DateTime.UtcNow;
+    public DateTime? LastSeenAt { get; set; }
+}
+
+public static class DeviceStatus
+{
+    public const string Active = "Active";
+    public const string Retired = "Retired";
+    public const string Wiped = "Wiped";
+}
+
+public class Policy
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = "";
+    public string? Description { get; set; }
+    /// <summary>JSON-serialised <see cref="MdmServer.Services.PolicySettings"/>.</summary>
+    public string SettingsJson { get; set; } = "{}";
+    public int Version { get; set; } = 1;
+    public bool IsDefault { get; set; }
+    public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+}
+
+public class Command
+{
+    public long Id { get; set; }
+    public Guid DeviceId { get; set; }
+    public string Type { get; set; } = "";
+    public string? PayloadJson { get; set; }
+    public string Status { get; set; } = CommandStatus.Pending;
+    public string? Result { get; set; }
+    public string? CreatedBy { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public DateTime? SentAt { get; set; }
+    public DateTime? CompletedAt { get; set; }
+}
+
+public static class CommandStatus
+{
+    public const string Pending = "Pending";
+    public const string Sent = "Sent";
+    public const string Succeeded = "Succeeded";
+    public const string Failed = "Failed";
+    public const string Cancelled = "Cancelled";
+}
+
+public class ManagedApp
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = "";
+    public string PackageName { get; set; } = "";
+    public string? VersionName { get; set; }
+    public int? VersionCode { get; set; }
+    public string FileName { get; set; } = "";
+    public long SizeBytes { get; set; }
+    public string Sha256 { get; set; } = "";
+    public DateTime UploadedAt { get; set; } = DateTime.UtcNow;
+}
+
+public class EnrollmentToken
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = "";
+    public string Token { get; set; } = "";
+    public int? PolicyId { get; set; }
+    public string? Group { get; set; }
+    public string? WifiSsid { get; set; }
+    public string? WifiPassword { get; set; }
+    public string? WifiSecurity { get; set; }
+    public int? MaxUses { get; set; }
+    public int Uses { get; set; }
+    public DateTime? ExpiresAt { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public bool Revoked { get; set; }
+}
+
+public class LocationPoint
+{
+    public long Id { get; set; }
+    public Guid DeviceId { get; set; }
+    public double Latitude { get; set; }
+    public double Longitude { get; set; }
+    public double? Accuracy { get; set; }
+    public DateTime At { get; set; } = DateTime.UtcNow;
+}
+
+public class AuditEntry
+{
+    public long Id { get; set; }
+    public DateTime At { get; set; } = DateTime.UtcNow;
+    public string Actor { get; set; } = "";
+    public string Action { get; set; } = "";
+    public string? Target { get; set; }
+    public string? Details { get; set; }
+    public string? Ip { get; set; }
+}
+
+public class Setting
+{
+    public string Key { get; set; } = "";
+    public string? Value { get; set; }
+}

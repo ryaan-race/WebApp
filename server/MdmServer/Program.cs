@@ -1,0 +1,121 @@
+using System.Security.Claims;
+using System.Text.Json;
+using System.Threading.RateLimiting;
+using MdmServer.Api;
+using MdmServer.Data;
+using MdmServer.Services;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.EntityFrameworkCore;
+
+var builder = WebApplication.CreateBuilder(args);
+
+builder.Services.AddSingleton<StoragePaths>();
+builder.Services.AddDbContext<MdmDb>((sp, o) =>
+{
+    var paths = sp.GetRequiredService<StoragePaths>();
+    var cs = builder.Configuration.GetConnectionString("Mdm");
+    o.UseSqlite(string.IsNullOrWhiteSpace(cs) ? $"Data Source={Path.Combine(paths.Root, "mdm.db")}" : cs);
+});
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddScoped<Audit>();
+builder.Services.AddScoped<SettingsStore>();
+
+builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase);
+
+builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
+    .AddCookie(o =>
+    {
+        o.Cookie.Name = "mdm_session";
+        o.Cookie.HttpOnly = true;
+        o.Cookie.SameSite = SameSiteMode.Strict;
+        o.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
+        o.ExpireTimeSpan = TimeSpan.FromHours(12);
+        o.SlidingExpiration = true;
+        // API: answer 401/403 instead of redirecting to a login page.
+        o.Events.OnRedirectToLogin = ctx => { ctx.Response.StatusCode = 401; return Task.CompletedTask; };
+        o.Events.OnRedirectToAccessDenied = ctx => { ctx.Response.StatusCode = 403; return Task.CompletedTask; };
+        // Sign out sessions whose user was deleted or whose role changed.
+        o.Events.OnValidatePrincipal = async ctx =>
+        {
+            var db = ctx.HttpContext.RequestServices.GetRequiredService<MdmDb>();
+            var name = ctx.Principal?.Identity?.Name;
+            var role = ctx.Principal?.FindFirstValue(ClaimTypes.Role);
+            var user = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Username == name);
+            if (user == null || user.Role != role)
+            {
+                ctx.RejectPrincipal();
+                await ctx.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+            }
+        };
+    });
+builder.Services.AddAuthorizationBuilder()
+    .AddPolicy(Roles.Admin, p => p.RequireRole(Roles.Admin));
+
+builder.Services.AddRateLimiter(o =>
+{
+    o.RejectionStatusCode = 429;
+    o.AddPolicy("login", ctx => RateLimitPartition.GetFixedWindowLimiter(
+        ctx.Connection.RemoteIpAddress?.ToString() ?? "x",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(5) }));
+    o.AddPolicy("agent", ctx => RateLimitPartition.GetFixedWindowLimiter(
+        ctx.Request.Headers.Authorization.ToString() is { Length: > 0 } a ? a : ctx.Connection.RemoteIpAddress?.ToString() ?? "x",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(1) }));
+});
+
+// Uploads: APKs can be large.
+builder.Services.Configure<Microsoft.AspNetCore.Http.Features.FormOptions>(o => o.MultipartBodyLengthLimit = 512L * 1024 * 1024);
+builder.WebHost.ConfigureKestrel(o => o.Limits.MaxRequestBodySize = 512L * 1024 * 1024);
+builder.Services.Configure<IISServerOptions>(o => o.MaxRequestBodySize = 512L * 1024 * 1024);
+
+builder.Services.Configure<ForwardedHeadersOptions>(o =>
+{
+    o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    o.KnownNetworks.Clear();
+    o.KnownProxies.Clear();
+});
+
+var app = builder.Build();
+
+using (var scope = app.Services.CreateScope())
+{
+    var db = scope.ServiceProvider.GetRequiredService<MdmDb>();
+    db.Database.EnsureCreated();
+    if (!db.Policies.Any())
+    {
+        db.Policies.Add(new Policy
+        {
+            Name = "Default",
+            Description = "Applied to devices enrolled without a specific policy.",
+            IsDefault = true,
+            SettingsJson = JsonSerializer.Serialize(new PolicySettings(), PoliciesApi.Json)
+        });
+        db.SaveChanges();
+    }
+}
+
+app.UseForwardedHeaders();
+app.UseDefaultFiles();
+app.UseStaticFiles();
+app.UseRateLimiter();
+app.UseAuthentication();
+app.UseAuthorization();
+
+app.MapGet("/api/health", () => new { status = "ok", time = DateTime.UtcNow });
+AuthApi.Map(app);
+DevicesApi.Map(app);
+PoliciesApi.Map(app);
+AppsApi.Map(app);
+EnrollmentApi.Map(app);
+AdminApi.Map(app);
+AgentApi.Map(app);
+
+app.MapFallback(async ctx =>
+{
+    if (ctx.Request.Path.StartsWithSegments("/api")) { ctx.Response.StatusCode = 404; return; }
+    ctx.Response.ContentType = "text/html";
+    await ctx.Response.SendFileAsync(Path.Combine(app.Environment.WebRootPath, "index.html"));
+});
+
+app.Run();

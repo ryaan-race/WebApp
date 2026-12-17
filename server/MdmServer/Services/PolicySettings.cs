@@ -1,0 +1,67 @@
+namespace MdmServer.Services;
+
+/// <summary>
+/// Everything a policy can enforce. Serialised to JSON and sent to the agent as-is,
+/// so property names here are the contract with the Android agent (camelCase on the wire).
+/// </summary>
+public class PolicySettings
+{
+    // Passcode
+    /// <summary>none | low | medium | high (Android password complexity).</summary>
+    public string PasswordComplexity { get; set; } = "none";
+    public int MinPasswordLength { get; set; }
+    public int MaxFailedPasswordsForWipe { get; set; }
+    public int ScreenLockTimeoutSeconds { get; set; }
+
+    // Restrictions
+    public bool CameraDisabled { get; set; }
+    public bool ScreenCaptureDisabled { get; set; }
+    public bool UsbFileTransferDisabled { get; set; }
+    public bool FactoryResetDisabled { get; set; } = true;
+    public bool InstallUnknownSourcesDisabled { get; set; } = true;
+    public bool SafeBootDisabled { get; set; } = true;
+    public bool DebuggingDisabled { get; set; } = true;
+    public bool AddUserDisabled { get; set; } = true;
+    public bool ConfigWifiDisabled { get; set; }
+    public bool BluetoothDisabled { get; set; }
+    public bool MountPhysicalMediaDisabled { get; set; }
+    public bool OutgoingCallsDisabled { get; set; }
+    public bool SmsDisabled { get; set; }
+    public bool StatusBarDisabled { get; set; }
+    public bool AppsControlDisabled { get; set; }
+    public bool UninstallAppsDisabled { get; set; }
+    public bool ModifyAccountsDisabled { get; set; }
+
+    /// <summary>automatic | windowed | postpone | default.</summary>
+    public string SystemUpdatePolicy { get; set; } = "default";
+    public int SystemUpdateWindowStartMinutes { get; set; } = 120;
+    public int SystemUpdateWindowEndMinutes { get; set; } = 240;
+
+    // Apps
+    /// <summary>Ids of catalog apps that must be installed (installed silently by the agent).</summary>
+    public List<int> RequiredAppIds { get; set; } = new();
+    /// <summary>Package names hidden from the user.</summary>
+    public List<string> BlockedPackages { get; set; } = new();
+    /// <summary>When set, device is locked to this app (kiosk / lock task mode).</summary>
+    public string? KioskPackage { get; set; }
+
+    // Location & reporting
+    public bool LocationTracking { get; set; } = true;
+    public int LocationIntervalMinutes { get; set; } = 15;
+    public int CheckInIntervalSeconds { get; set; } = 60;
+
+    // Wi-Fi networks pushed to the device
+    public List<WifiConfig> WifiNetworks { get; set; } = new();
+
+    /// <summary>Text shown on the lock screen (device owner info).</summary>
+    public string? LockScreenMessage { get; set; }
+}
+
+public class WifiConfig
+{
+    public string Ssid { get; set; } = "";
+    /// <summary>NONE | WPA | WEP</summary>
+    public string Security { get; set; } = "WPA";
+    public string? Password { get; set; }
+    public bool Hidden { get; set; }
+}

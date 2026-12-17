@@ -1,0 +1,17 @@
+# .NET
+bin/
+obj/
+publish/
+server/MdmServer/App_Data/
+*.user
+.vs/
+
+# Android
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+*.jks
+*.keystore
+.idea/
+*.iml

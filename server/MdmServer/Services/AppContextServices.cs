@@ -1,0 +1,79 @@
+using System.Security.Claims;
+using MdmServer.Data;
+using Microsoft.EntityFrameworkCore;
+
+namespace MdmServer.Services;
+
+public class StoragePaths
+{
+    public string Root { get; }
+    public string Apps => Path.Combine(Root, "apps");
+    public string AgentApk => Path.Combine(Root, "agent", "agent.apk");
+
+    public StoragePaths(IConfiguration config, IWebHostEnvironment env)
+    {
+        var configured = config["Mdm:DataDirectory"];
+        Root = string.IsNullOrWhiteSpace(configured)
+            ? Path.Combine(env.ContentRootPath, "App_Data")
+            : Path.GetFullPath(configured);
+        Directory.CreateDirectory(Root);
+        Directory.CreateDirectory(Apps);
+        Directory.CreateDirectory(Path.GetDirectoryName(AgentApk)!);
+    }
+}
+
+public class Audit(MdmDb db, IHttpContextAccessor http)
+{
+    public void Log(string action, string? target = null, string? details = null, string? actor = null)
+    {
+        var ctx = http.HttpContext;
+        db.Audit.Add(new AuditEntry
+        {
+            Action = action,
+            Target = target,
+            Details = details,
+            Actor = actor ?? ctx?.User.Identity?.Name ?? "system",
+            Ip = ctx?.Connection.RemoteIpAddress?.ToString()
+        });
+    }
+}
+
+public class SettingsStore(MdmDb db)
+{
+    public async Task<string?> Get(string key) => (await db.Settings.FindAsync(key))?.Value;
+
+    public async Task Set(string key, string? value)
+    {
+        var s = await db.Settings.FindAsync(key);
+        if (s == null) db.Settings.Add(new Setting { Key = key, Value = value });
+        else s.Value = value;
+    }
+}
+
+public static class SettingKeys
+{
+    public const string OrganizationName = "OrganizationName";
+    public const string PublicBaseUrl = "PublicBaseUrl";
+    public const string AgentApkSha256 = "AgentApkSha256";
+    public const string AgentApkVersion = "AgentApkVersion";
+    public const string AgentApkUploadedAt = "AgentApkUploadedAt";
+}
+
+public static class AgentInfo
+{
+    public const string PackageName = "com.webapp.mdmagent";
+    public const string AdminComponent = PackageName + "/.AdminReceiver";
+}
+
+public static class HttpExtensions
+{
+    public static string UserName(this ClaimsPrincipal user) => user.Identity?.Name ?? "unknown";
+
+    public static async Task<string> BaseUrl(this HttpContext ctx, SettingsStore settings, IConfiguration config)
+    {
+        var url = await settings.Get(SettingKeys.PublicBaseUrl);
+        if (string.IsNullOrWhiteSpace(url)) url = config["Mdm:PublicBaseUrl"];
+        if (string.IsNullOrWhiteSpace(url)) url = $"{ctx.Request.Scheme}://{ctx.Request.Host}{ctx.Request.PathBase}";
+        return url.TrimEnd('/');
+    }
+}

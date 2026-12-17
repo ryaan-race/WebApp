@@ -1,0 +1,826 @@
+/* MDM admin console: a dependency-free single-page app served by MdmServer. */
+'use strict';
+
+// ---------- helpers ----------
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const state = { me: null, org: '', refreshTimer: null };
+
+async function api(path, opts = {}) {
+  const init = { method: opts.method || 'GET', headers: {}, credentials: 'same-origin' };
+  if (opts.body instanceof FormData) init.body = opts.body;
+  else if (opts.body !== undefined) { init.body = JSON.stringify(opts.body); init.headers['Content-Type'] = 'application/json'; }
+  const res = await fetch(path, init);
+  if (res.status === 401 && !path.startsWith('/api/auth/')) { state.me = null; renderLogin(); throw new Error('Signed out'); }
+  const type = res.headers.get('content-type') || '';
+  const data = type.includes('json') ? await res.json() : await res.text();
+  if (!res.ok) throw new Error((data && data.error) || (res.status === 403 ? 'You do not have permission to do that.' : `Request failed (${res.status})`));
+  return data;
+}
+
+function toast(msg, bad = false) {
+  const t = document.createElement('div');
+  t.className = 'toast' + (bad ? ' bad' : '');
+  t.textContent = msg;
+  $('#toasts').appendChild(t);
+  setTimeout(() => t.remove(), 4000);
+}
+const fail = e => { if (e.message !== 'Signed out') toast(e.message, true); };
+
+function ago(iso) {
+  if (!iso) return 'Never';
+  const s = Math.round((Date.now() - new Date(iso).getTime()) / 1000);
+  if (s < 60) return 'Just now';
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  return `${Math.floor(s / 86400)} d ago`;
+}
+const dt = iso => iso ? new Date(iso).toLocaleString() : '—';
+function bytes(n) {
+  if (n == null) return '—';
+  const u = ['B', 'KB', 'MB', 'GB', 'TB']; let i = 0;
+  while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+  return `${n.toFixed(i > 1 ? 1 : 0)} ${u[i]}`;
+}
+const isAdmin = () => state.me && state.me.role === 'Admin';
+const adminOnly = html => isAdmin() ? html : '';
+
+function onlineBadge(d) {
+  if (d.status && d.status !== 'Active') return `<span class="badge">${esc(d.status)}</span>`;
+  return d.online ? '<span class="badge ok"><i class="dot"></i>Online</span>' : '<span class="badge"><i class="dot"></i>Offline</span>';
+}
+const complianceBadge = d => d.compliant ? '<span class="badge ok">Compliant</span>' : '<span class="badge warn">Not compliant</span>';
+function battery(d) {
+  if (d.batteryLevel == null) return '—';
+  const cls = d.batteryLevel < 15 ? 'bad' : d.batteryLevel < 30 ? 'warn' : '';
+  return `<span class="meter ${cls}"><i style="width:${d.batteryLevel}%"></i></span> ${d.batteryLevel}%${d.charging ? ' ⚡' : ''}`;
+}
+function storage(d) {
+  if (!d.storageTotal) return '—';
+  const used = d.storageTotal - d.storageFree, pct = Math.round(used * 100 / d.storageTotal);
+  return `<span class="meter ${pct > 90 ? 'bad' : pct > 80 ? 'warn' : ''}"><i style="width:${pct}%"></i></span> ${bytes(d.storageFree)} free`;
+}
+
+// ---------- modal ----------
+function modal({ title, body, actions = [], wide = false, onOpen }) {
+  return new Promise(resolve => {
+    const root = $('#modal-root');
+    root.innerHTML = `<div class="backdrop"><div class="modal ${wide ? 'wide' : ''}" role="dialog" aria-modal="true">
+      <header>${esc(title)}</header><div class="body">${body}</div>
+      <footer>${actions.map((a, i) => `<button data-i="${i}" class="${a.cls || ''}">${esc(a.label)}</button>`).join('')}</footer></div></div>`;
+    const close = v => { root.innerHTML = ''; resolve(v); };
+    $('.backdrop', root).addEventListener('mousedown', e => { if (e.target.classList.contains('backdrop')) close(null); });
+    $$('footer button', root).forEach(b => b.addEventListener('click', async () => {
+      const a = actions[+b.dataset.i];
+      if (!a.handler) return close(a.value ?? null);
+      b.disabled = true;
+      try { const v = await a.handler($('.modal', root)); if (v !== false) close(v ?? true); }
+      catch (e) { fail(e); }
+      finally { b.disabled = false; }
+    }));
+    onOpen && onOpen($('.modal', root));
+    const first = $('.modal input, .modal select, .modal textarea', root); first && first.focus();
+  });
+}
+const confirmDialog = (title, text, label = 'Confirm', danger = false) =>
+  modal({ title, body: `<p>${text}</p>`, actions: [{ label: 'Cancel' }, { label, cls: danger ? 'danger solid' : 'primary', value: true }] });
+
+// ---------- icons ----------
+const icon = p => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
+const ICONS = {
+  overview: icon('<rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/>'),
+  devices: icon('<rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/>'),
+  policies: icon('<path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/>'),
+  apps: icon('<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M17.5 14v7M14 17.5h7"/>'),
+  enroll: icon('<rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h-3zM20 14v.01M14 20h.01M17 20h4v-3"/>'),
+  audit: icon('<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>'),
+  settings: icon('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>')
+};
+const NAV = [
+  ['overview', 'Overview'], ['devices', 'Devices'], ['policies', 'Policies'], ['apps', 'Apps'],
+  ['enrollment', 'Enrollment'], ['audit', 'Audit log'], ['settings', 'Settings']
+];
+const navIcon = { overview: 'overview', devices: 'devices', policies: 'policies', apps: 'apps', enrollment: 'enroll', audit: 'audit', settings: 'settings' };
+
+// ---------- auth screens ----------
+async function renderLogin() {
+  clearInterval(state.refreshTimer);
+  let needsSetup = false;
+  try { needsSetup = (await api('/api/auth/setup-status')).needsSetup; } catch { }
+  $('#app').innerHTML = `<div class="auth"><form class="panel" id="auth-form">
+    <div class="brand"><div class="brand-mark">${ICONS.devices.replace('stroke="currentColor"', 'stroke="#fff"')}</div><div>MDM Console<small>${needsSetup ? 'First-time setup' : 'Sign in to manage devices'}</small></div></div>
+    ${needsSetup ? `<p class="muted" style="margin-top:0">Create the first administrator account.</p>
+      <label class="field"><span>Organization name</span><input name="organizationName" required placeholder="Acme Ltd"></label>
+      <label class="field"><span>Your name</span><input name="displayName"></label>` : ''}
+    <label class="field"><span>Username</span><input name="username" autocomplete="username" required></label>
+    <label class="field"><span>Password</span><input name="password" type="password" autocomplete="${needsSetup ? 'new-password' : 'current-password'}" required ${needsSetup ? 'minlength="10"' : ''}>
+      ${needsSetup ? '<small>At least 10 characters.</small>' : ''}</label>
+    <p class="error" id="auth-error"></p>
+    <button class="primary" style="width:100%;justify-content:center">${needsSetup ? 'Create account' : 'Sign in'}</button>
+  </form></div>`;
+  $('#auth-form').addEventListener('submit', async e => {
+    e.preventDefault();
+    const body = Object.fromEntries(new FormData(e.target));
+    try {
+      await api(needsSetup ? '/api/auth/setup' : '/api/auth/login', { method: 'POST', body });
+      await boot();
+    } catch (err) { $('#auth-error').textContent = err.message; }
+  });
+}
+
+async function boot() {
+  try {
+    const me = await api('/api/auth/me');
+    state.me = me.user; state.org = me.organizationName;
+  } catch { return renderLogin(); }
+  renderShell();
+  route();
+}
+
+function renderShell() {
+  $('#app').innerHTML = `<div class="shell">
+    <aside class="side">
+      <div class="brand"><div class="brand-mark">${ICONS.devices.replace('stroke="currentColor"', 'stroke="#fff"')}</div><div>MDM Console<small id="org-name">${esc(state.org)}</small></div></div>
+      <nav class="nav">${NAV.map(([k, l]) => `<a href="#/${k}" data-nav="${k}">${ICONS[navIcon[k]]}<span>${l}</span></a>`).join('')}</nav>
+      <div class="side-foot"><b>${esc(state.me.displayName)}</b>${esc(state.me.role)}<br><button class="ghost small" id="logout">Sign out</button></div>
+    </aside>
+    <main class="main" id="view"></main></div>`;
+  $('#logout').addEventListener('click', async () => { await api('/api/auth/logout', { method: 'POST' }); state.me = null; renderLogin(); });
+}
+
+// ---------- router ----------
+const routes = [];
+const on = (pattern, fn) => routes.push([new RegExp('^' + pattern + '$'), fn]);
+async function route() {
+  if (!state.me) return;
+  clearInterval(state.refreshTimer);
+  const hash = location.hash.replace(/^#/, '') || '/overview';
+  const [path, query] = hash.split('?');
+  const params = new URLSearchParams(query || '');
+  $$('.nav a').forEach(a => a.classList.toggle('active', path.startsWith('/' + a.dataset.nav)));
+  for (const [re, fn] of routes) {
+    const m = path.match(re);
+    if (m) {
+      try { await fn($('#view'), params, ...m.slice(1)); } catch (e) { fail(e); }
+      window.scrollTo(0, 0);
+      return;
+    }
+  }
+  $('#view').innerHTML = '<div class="empty">Page not found.</div>';
+}
+window.addEventListener('hashchange', route);
+const go = h => { location.hash = h; };
+function autoRefresh(fn, ms = 15000) {
+  clearInterval(state.refreshTimer);
+  state.refreshTimer = setInterval(() => { if (!document.hidden && !$('#modal-root').innerHTML) fn().catch(() => { }); }, ms);
+}
+
+// ---------- overview ----------
+on('/overview', async view => {
+  const draw = async () => {
+    const s = await api('/api/dashboard/summary');
+    const bars = (rows, key) => {
+      const max = Math.max(1, ...rows.map(r => r.count));
+      return rows.length ? rows.map(r => `<div class="bar-row"><span>${esc(r[key])}</span><div class="track"><i style="width:${r.count * 100 / max}%"></i></div><span>${r.count}</span></div>`).join('')
+        : '<p class="muted">No devices yet.</p>';
+    };
+    view.innerHTML = `
+      <div class="page-head"><div><h1>Overview</h1><div class="sub">${esc(state.org)} · fleet status right now</div></div>
+        ${adminOnly('<a class="btn" href="#/enrollment">+ Enroll a device</a>')}</div>
+      <div class="tiles">
+        <div class="tile"><a href="#/devices"><div class="label">Managed devices</div><div class="value">${s.total}</div></a></div>
+        <div class="tile ok"><a href="#/devices?status=online"><div class="label">Online</div><div class="value">${s.online}</div></a></div>
+        <div class="tile"><a href="#/devices?status=offline"><div class="label">Offline</div><div class="value">${s.offline}</div></a></div>
+        <div class="tile ${s.nonCompliant ? 'warn' : ''}"><a href="#/devices?status=noncompliant"><div class="label">Not compliant</div><div class="value">${s.nonCompliant}</div></a></div>
+        <div class="tile ${s.lowBattery ? 'bad' : ''}"><div class="label">Low battery (&lt;20%)</div><div class="value">${s.lowBattery}</div></div>
+        <div class="tile ${s.lowStorage ? 'warn' : ''}"><div class="label">Low storage (&lt;10%)</div><div class="value">${s.lowStorage}</div></div>
+        <div class="tile"><div class="label">Kiosk mode</div><div class="value">${s.kiosk}</div></div>
+        <div class="tile"><div class="label">Pending commands</div><div class="value">${s.pendingCommands}</div></div>
+      </div>
+      <div class="grid cols-3">
+        <div class="panel"><h2>Android versions</h2><div class="bars">${bars(s.byAndroidVersion, 'version')}</div></div>
+        <div class="panel"><h2>Models</h2><div class="bars">${bars(s.byModel, 'model')}</div></div>
+        <div class="panel"><h2>Recent activity</h2><ul class="activity">${s.recentActivity.map(a =>
+          `<li><span><b>${esc(a.actor)}</b> ${esc(a.action)}${a.target ? ` · ${esc(a.target)}` : ''}</span><time>${ago(a.at)}</time></li>`).join('') || '<li class="muted">Nothing yet.</li>'}</ul></div>
+      </div>`;
+  };
+  await draw();
+  autoRefresh(draw);
+});
+
+// ---------- devices ----------
+on('/devices', async (view, params) => {
+  const [groups, policies] = await Promise.all([api('/api/devices/groups'), api('/api/policies')]);
+  const status = params.get('status') || '';
+  view.innerHTML = `
+    <div class="page-head"><div><h1>Devices</h1><div class="sub" id="dev-count"></div></div>
+      ${adminOnly('<a class="btn" href="#/enrollment">+ Enroll a device</a>')}</div>
+    <div class="panel flush">
+      <div class="toolbar">
+        <input type="search" id="q" placeholder="Search name, serial, IMEI, model…" value="${esc(params.get('search') || '')}">
+        <select id="status">
+          ${[['', 'All active'], ['online', 'Online'], ['offline', 'Offline'], ['noncompliant', 'Not compliant'], ['retired', 'Retired / wiped']]
+            .map(([v, l]) => `<option value="${v}" ${v === status ? 'selected' : ''}>${l}</option>`).join('')}
+        </select>
+        <select id="group"><option value="">All groups</option>${groups.map(g => `<option>${esc(g)}</option>`).join('')}</select>
+      </div>
+      <div class="bulkbar" id="bulk" hidden></div>
+      <table><thead><tr>${adminOnly('<th style="width:30px"><input type="checkbox" id="all"></th>')}<th>Device</th><th>Status</th><th>Battery</th><th>Storage</th><th>Policy</th><th>Android</th><th>Last seen</th></tr></thead>
+      <tbody id="rows"><tr><td colspan="8" class="empty">Loading…</td></tr></tbody></table>
+    </div>`;
+  const selected = new Set();
+  let devices = [];
+  const load = async () => {
+    const qs = new URLSearchParams({ search: $('#q').value, status: $('#status').value, group: $('#group').value });
+    devices = await api('/api/devices?' + qs);
+    $('#dev-count').textContent = `${devices.length} device${devices.length === 1 ? '' : 's'}`;
+    $('#rows').innerHTML = devices.map(d => `<tr class="click" data-id="${d.id}">
+      ${adminOnly(`<td><input type="checkbox" class="sel" value="${d.id}" ${selected.has(d.id) ? 'checked' : ''}></td>`)}
+      <td><b>${esc(d.name)}</b><div class="sub">${esc([d.manufacturer, d.model].filter(Boolean).join(' '))}${d.group ? ' · ' + esc(d.group) : ''}</div></td>
+      <td>${onlineBadge(d)} ${d.status === 'Active' && !d.compliant ? '<span class="badge warn">!</span>' : ''} ${d.kioskPackage ? '<span class="badge info">Kiosk</span>' : ''}</td>
+      <td>${battery(d)}</td><td>${storage(d)}</td><td>${esc(d.policyName || '—')}</td>
+      <td>${esc(d.androidVersion || '—')}</td><td>${ago(d.lastSeenAt)}</td></tr>`).join('')
+      || `<tr><td colspan="8" class="empty">No devices match. ${adminOnly('<a href="#/enrollment">Enroll your first device</a>.')}</td></tr>`;
+    $$('#rows tr.click').forEach(tr => tr.addEventListener('click', e => { if (!e.target.classList.contains('sel')) go('/devices/' + tr.dataset.id); }));
+    $$('#rows .sel').forEach(cb => cb.addEventListener('change', () => { cb.checked ? selected.add(cb.value) : selected.delete(cb.value); drawBulk(); }));
+  };
+  const drawBulk = () => {
+    const bar = $('#bulk');
+    bar.hidden = selected.size === 0;
+    bar.innerHTML = `<b>${selected.size} selected</b>
+      <button class="small" data-c="SYNC">Sync</button><button class="small" data-c="LOCK">Lock</button>
+      <button class="small" data-c="RING">Ring</button><button class="small" data-c="LOCATE">Locate</button>
+      <button class="small" data-c="MESSAGE">Message…</button><button class="small" data-c="REBOOT">Reboot</button>
+      <button class="small" data-c="INSTALL_APP">Install app…</button><button class="small" data-c="POLICY">Assign policy…</button>
+      <button class="small ghost" data-c="CLEAR">Clear</button>`;
+    $$('button', bar).forEach(b => b.addEventListener('click', () => bulk(b.dataset.c)));
+  };
+  const bulk = async type => {
+    const ids = [...selected];
+    if (type === 'CLEAR') { selected.clear(); drawBulk(); return load(); }
+    if (type === 'POLICY') {
+      const ok = await modal({
+        title: `Assign policy to ${ids.length} devices`,
+        body: `<label class="field"><span>Policy</span><select id="pol">${policies.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select></label>`,
+        actions: [{ label: 'Cancel' }, { label: 'Assign', cls: 'primary', handler: async m => {
+          const policyId = +$('#pol', m).value;
+          for (const id of ids) await api(`/api/devices/${id}`, { method: 'PATCH', body: { policyId } });
+        } }]
+      });
+      if (ok) { toast('Policy assigned'); load(); }
+      return;
+    }
+    const payload = await commandPayload(type);
+    if (payload === null) return;
+    if (type === 'REBOOT' && !await confirmDialog('Reboot devices', `Reboot ${ids.length} devices now?`, 'Reboot')) return;
+    const r = await api('/api/commands/bulk', { method: 'POST', body: { deviceIds: ids, type, payload } });
+    toast(`Queued for ${r.queued} devices`);
+  };
+  $('#all') && $('#all').addEventListener('change', e => { devices.forEach(d => e.target.checked ? selected.add(d.id) : selected.delete(d.id)); drawBulk(); load(); });
+  let t; $('#q').addEventListener('input', () => { clearTimeout(t); t = setTimeout(load, 250); });
+  $('#status').addEventListener('change', load);
+  $('#group').addEventListener('change', load);
+  await load();
+  autoRefresh(load);
+});
+
+/** Asks for the extra input some commands need. Returns the payload, or null if cancelled. */
+async function commandPayload(type, device) {
+  if (type === 'MESSAGE') {
+    return modal({
+      title: 'Send a message', body: `<label class="field"><span>Title</span><input id="mt" value="Message from IT"></label>
+        <label class="field"><span>Message</span><textarea id="mx" rows="3" required></textarea></label>`,
+      actions: [{ label: 'Cancel' }, { label: 'Send', cls: 'primary', handler: m => {
+        if (!$('#mx', m).value.trim()) { toast('Write a message', true); return false; }
+        return { title: $('#mt', m).value, text: $('#mx', m).value };
+      } }]
+    });
+  }
+  if (type === 'RESET_PASSWORD') {
+    return modal({
+      title: 'Reset device passcode',
+      body: `<p class="muted">Sets a new screen-lock PIN or password on the device. Leave empty to remove the passcode (only if the policy allows no passcode).</p>
+        <label class="field"><span>New passcode</span><input id="pw" type="text" autocomplete="off"></label>
+        <label class="check"><input type="checkbox" id="lk" checked><span>Lock the device right after</span></label>`,
+      actions: [{ label: 'Cancel' }, { label: 'Reset passcode', cls: 'primary', handler: m => ({ password: $('#pw', m).value, lock: $('#lk', m).checked }) }]
+    });
+  }
+  if (type === 'INSTALL_APP') {
+    const apps = await api('/api/apps');
+    if (!apps.length) { toast('Upload an APK on the Apps page first', true); return null; }
+    return modal({
+      title: 'Install an app', body: `<label class="field"><span>App from your catalog</span><select id="ap">${apps.map(a =>
+        `<option value="${a.id}">${esc(a.name)} ${a.versionName ? esc(a.versionName) : ''} (${esc(a.packageName)})</option>`).join('')}</select>
+        <small>Installed silently. Users cannot cancel it.</small></label>`,
+      actions: [{ label: 'Cancel' }, { label: 'Install', cls: 'primary', handler: m => ({ appId: +$('#ap', m).value }) }]
+    });
+  }
+  if (type === 'KIOSK_ON') {
+    const apps = (device && device.installedApps || []).filter(a => !a.system || a.packageName.includes('chrome'));
+    return modal({
+      title: 'Turn on kiosk mode',
+      body: `<p class="muted">Locks the device to one app. Home, recents and notifications are blocked until kiosk mode is turned off.</p>
+        <label class="field"><span>App</span>${apps.length ? `<select id="kp">${apps.map(a => `<option value="${esc(a.packageName)}">${esc(a.label || a.packageName)}</option>`).join('')}</select>`
+          : '<input id="kp" placeholder="com.company.app">'}</label>`,
+      actions: [{ label: 'Cancel' }, { label: 'Start kiosk', cls: 'primary', handler: m => ({ packageName: $('#kp', m).value.trim() }) }]
+    });
+  }
+  if (type === 'RING') return { seconds: 30 };
+  return {};
+}
+
+// ---------- device detail ----------
+const COMMAND_LABELS = {
+  SYNC: 'Sync now', LOCK: 'Lock screen', RING: 'Ring', LOCATE: 'Locate', MESSAGE: 'Send message', RESET_PASSWORD: 'Reset passcode',
+  REBOOT: 'Reboot', INSTALL_APP: 'Install app', UNINSTALL_APP: 'Uninstall app', HIDE_APP: 'Hide app', UNHIDE_APP: 'Unhide app',
+  CLEAR_APP_DATA: 'Clear app data', KIOSK_ON: 'Kiosk on', KIOSK_OFF: 'Kiosk off', WIPE: 'Factory reset', RETIRE: 'Remove management'
+};
+const statusBadge = s => `<span class="badge ${{ Succeeded: 'ok', Failed: 'bad', Pending: 'info', Sent: 'info' }[s] || ''}">${esc(s)}</span>`;
+
+on('/devices/([0-9a-f-]+)', async (view, params, id) => {
+  const tab = params.get('tab') || 'overview';
+  const policies = await api('/api/policies');
+  const draw = async () => {
+    const d = await api('/api/devices/' + id);
+    const active = d.status === 'Active';
+    view.innerHTML = `
+      <div class="crumb"><a href="#/devices">Devices</a> /</div>
+      <div class="page-head"><div><h1>${esc(d.name)} ${adminOnly(`<button class="ghost small" id="rename" title="Rename">✎</button>`)}</h1>
+        <div class="sub">${onlineBadge(d)} ${active ? complianceBadge(d) : ''} ${d.kioskPackage ? `<span class="badge info">Kiosk: ${esc(d.kioskPackage)}</span>` : ''}
+        · ${esc([d.manufacturer, d.model].filter(Boolean).join(' '))} · last seen ${ago(d.lastSeenAt)}</div></div></div>
+      ${active && isAdmin() ? `<div class="panel"><div class="actions-grid">
+        ${['SYNC', 'LOCK', 'RING', 'LOCATE', 'MESSAGE', 'RESET_PASSWORD', 'INSTALL_APP', 'REBOOT'].map(c => `<button data-cmd="${c}">${COMMAND_LABELS[c]}</button>`).join('')}
+        ${d.kioskPackage ? '<button data-cmd="KIOSK_OFF">Exit kiosk</button>' : '<button data-cmd="KIOSK_ON">Kiosk mode…</button>'}
+        <span style="flex:1"></span>
+        <button class="danger" data-cmd="RETIRE">Remove management</button><button class="danger solid" data-cmd="WIPE">Factory reset</button>
+      </div></div>` : ''}
+      ${!active && isAdmin() ? `<div class="notice">This device is ${esc(d.status.toLowerCase())} and no longer checks in. <button class="small danger" id="delete">Delete record</button></div>` : ''}
+      ${d.policyError ? `<div class="notice">The device reported a policy problem: ${esc(d.policyError)}</div>` : ''}
+      <div class="tabs">${[['overview', 'Overview'], ['apps', `Apps${d.installedApps ? ` (${d.installedApps.filter(a => !a.system).length})` : ''}`], ['commands', 'Commands'], ['location', 'Location']]
+        .map(([k, l]) => `<a href="#/devices/${id}?tab=${k}" class="${k === tab ? 'active' : ''}">${l}</a>`).join('')}</div>
+      <div id="tab"></div>`;
+    $$('[data-cmd]', view).forEach(b => b.addEventListener('click', () => sendCommand(d, b.dataset.cmd, draw)));
+    $('#rename') && $('#rename').addEventListener('click', () => editDevice(d, policies, draw));
+    $('#delete') && $('#delete').addEventListener('click', async () => {
+      if (!await confirmDialog('Delete record', `Delete ${esc(d.name)} and its history from the console?`, 'Delete', true)) return;
+      await api('/api/devices/' + id, { method: 'DELETE' }); toast('Deleted'); go('/devices');
+    });
+    await TABS[tab]($('#tab'), d, draw);
+  };
+  await draw();
+  autoRefresh(draw, 10000);
+});
+
+async function sendCommand(d, type, after, payloadOverride) {
+  try {
+    if (type === 'WIPE') {
+      const ok = await modal({
+        title: 'Factory reset device',
+        body: `<div class="notice">This erases <b>everything</b> on ${esc(d.name)} and cannot be undone. The device leaves management.</div>
+          <label class="check"><input type="checkbox" id="frp"><span>Also erase SD card / external storage</span></label>
+          <label class="field"><span>Type the device name to confirm</span><input id="cn" placeholder="${esc(d.name)}"></label>`,
+        actions: [{ label: 'Cancel' }, { label: 'Factory reset', cls: 'danger solid', handler: m => {
+          if ($('#cn', m).value.trim() !== d.name) { toast('The name does not match', true); return false; }
+          return { wipeExternal: $('#frp', m).checked };
+        } }]
+      });
+      if (!ok) return;
+      payloadOverride = ok;
+    }
+    if (type === 'RETIRE' && !await confirmDialog('Remove management',
+      `The agent removes all restrictions and gives up Device Owner on ${esc(d.name)}. Apps and data stay. To manage it again you must factory reset it and re-enroll.`, 'Remove management', true)) return;
+    if (type === 'REBOOT' && !await confirmDialog('Reboot', `Reboot ${esc(d.name)} now?`, 'Reboot')) return;
+    const payload = payloadOverride ?? await commandPayload(type, d);
+    if (payload === null) return;
+    await api(`/api/devices/${d.id}/commands`, { method: 'POST', body: { type, payload } });
+    toast(`${COMMAND_LABELS[type] || type} sent. ${d.online ? 'The device should act within a minute.' : 'It runs when the device next checks in.'}`);
+    after && after();
+  } catch (e) { fail(e); }
+}
+
+async function editDevice(d, policies, after) {
+  const ok = await modal({
+    title: 'Edit device',
+    body: `<label class="field"><span>Name</span><input id="n" value="${esc(d.name)}"></label>
+      <label class="field"><span>Group</span><input id="g" value="${esc(d.group || '')}" placeholder="e.g. Warehouse, Sales"></label>
+      <label class="field"><span>Policy</span><select id="p">${policies.map(p => `<option value="${p.id}" ${p.id === d.policyId ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>
+      <label class="field"><span>Notes</span><textarea id="no" rows="3">${esc(d.notes || '')}</textarea></label>`,
+    actions: [{ label: 'Cancel' }, { label: 'Save', cls: 'primary', handler: m => api('/api/devices/' + d.id, {
+      method: 'PATCH', body: { name: $('#n', m).value, group: $('#g', m).value, notes: $('#no', m).value, policyId: +$('#p', m).value }
+    }) }]
+  });
+  if (ok) { toast('Saved'); after(); }
+}
+
+const mapFrame = (lat, lon) => {
+  const dlat = 0.01, dlon = 0.015;
+  return `<iframe class="map" loading="lazy" src="https://www.openstreetmap.org/export/embed.html?bbox=${lon - dlon}%2C${lat - dlat}%2C${lon + dlon}%2C${lat + dlat}&layer=mapnik&marker=${lat}%2C${lon}"></iframe>`;
+};
+
+const TABS = {
+  async overview(el, d) {
+    el.innerHTML = `<div class="grid cols-2">
+      <div class="panel"><h2>Device</h2><dl class="kv">
+        <dt>Manufacturer</dt><dd>${esc(d.manufacturer || '—')}</dd><dt>Model</dt><dd>${esc(d.model || '—')}</dd>
+        <dt>Serial number</dt><dd class="mono">${esc(d.serial || '—')}</dd><dt>IMEI</dt><dd class="mono">${esc(d.imei || '—')}</dd>
+        <dt>Android</dt><dd>${esc(d.androidVersion || '—')} (API ${d.sdkInt || '?'})</dd><dt>Security patch</dt><dd>${esc(d.securityPatch || '—')}</dd>
+        <dt>Mode</dt><dd>${esc(d.managementMode || '—')}</dd><dt>Agent version</dt><dd>${esc(d.agentVersion || '—')}</dd>
+        <dt>Group</dt><dd>${esc(d.group || '—')}</dd><dt>Enrolled</dt><dd>${dt(d.enrolledAt)}</dd>
+        ${d.notes ? `<dt>Notes</dt><dd>${esc(d.notes)}</dd>` : ''}
+      </dl></div>
+      <div class="panel"><h2>Status</h2><dl class="kv">
+        <dt>Battery</dt><dd>${battery(d)}</dd><dt>Storage</dt><dd>${storage(d)} of ${bytes(d.storageTotal)}</dd>
+        <dt>Memory</dt><dd>${bytes(d.ramTotal)}</dd><dt>Network</dt><dd>${esc(d.networkType || '—')}${d.wifiSsid ? ` · ${esc(d.wifiSsid)}` : ''}</dd>
+        <dt>IP address</dt><dd class="mono">${esc(d.ipAddress || '—')}</dd>
+        <dt>Screen lock</dt><dd>${d.isDeviceSecure == null ? '—' : d.isDeviceSecure ? '<span class="badge ok">Set</span>' : '<span class="badge warn">None</span>'}</dd>
+        <dt>Encryption</dt><dd>${d.isEncrypted == null ? '—' : d.isEncrypted ? '<span class="badge ok">Encrypted</span>' : '<span class="badge bad">Not encrypted</span>'}</dd>
+        <dt>Policy</dt><dd>${d.policyId ? `<a href="#/policies/${d.policyId}">${esc(d.policyName)}</a> · v${d.appliedPolicyVersion} of v${d.policyVersion} applied` : '—'}</dd>
+        <dt>Check-in</dt><dd>Every ${d.checkInIntervalSeconds}s · last ${dt(d.lastSeenAt)}</dd>
+      </dl></div></div>
+      <div class="panel"><h2>Last known location</h2>${d.latitude != null
+        ? `${mapFrame(d.latitude, d.longitude)}<p class="muted">${d.latitude.toFixed(5)}, ${d.longitude.toFixed(5)} · ±${Math.round(d.locationAccuracy || 0)} m · ${dt(d.locationAt)}
+          · <a target="_blank" rel="noopener" href="https://www.google.com/maps?q=${d.latitude},${d.longitude}">Open in Google Maps</a></p>`
+        : '<p class="muted">No location reported yet. Use Locate, or turn on location tracking in the policy.</p>'}</div>`;
+  },
+
+  async apps(el, d, after) {
+    const apps = d.installedApps || [];
+    let showSystem = false;
+    const draw = () => {
+      const list = apps.filter(a => showSystem || !a.system);
+      el.innerHTML = `<div class="panel flush"><div class="toolbar"><input type="search" id="aq" placeholder="Search apps">
+        <label class="check"><input type="checkbox" id="sys" ${showSystem ? 'checked' : ''}><span>Show system apps</span></label>
+        <span class="muted">${list.length} apps</span></div>
+        <table><thead><tr><th>App</th><th>Version</th><th>State</th>${adminOnly('<th></th>')}</tr></thead><tbody>
+        ${list.map(a => `<tr data-p="${esc(a.packageName)}" data-l="${esc((a.label || '').toLowerCase())}"><td><b>${esc(a.label || a.packageName)}</b><div class="sub mono">${esc(a.packageName)}</div></td>
+          <td>${esc(a.versionName || '')} <span class="sub">(${a.versionCode})</span></td>
+          <td>${a.hidden ? '<span class="badge warn">Hidden</span>' : ''} ${a.system ? '<span class="badge">System</span>' : ''}</td>
+          ${adminOnly(`<td class="btn-row" style="justify-content:flex-end">${a.packageName === 'com.webapp.mdmagent' ? '<span class="badge info">MDM agent</span>' : `
+            <button class="small" data-a="${a.hidden ? 'UNHIDE_APP' : 'HIDE_APP'}">${a.hidden ? 'Unhide' : 'Hide'}</button>
+            <button class="small" data-a="CLEAR_APP_DATA">Clear data</button>
+            <button class="small" data-a="KIOSK_ON">Kiosk</button>
+            ${a.system ? '' : '<button class="small danger" data-a="UNINSTALL_APP">Uninstall</button>'}`}</td>`)}
+          </tr>`).join('') || `<tr><td colspan="4" class="empty">${d.installedApps ? 'No apps.' : 'The device has not reported its apps yet.'}</td></tr>`}
+        </tbody></table></div>`;
+      $('#sys').addEventListener('change', e => { showSystem = e.target.checked; draw(); });
+      $('#aq').addEventListener('input', e => $$('tbody tr[data-p]', el).forEach(tr =>
+        tr.hidden = !(tr.dataset.p.includes(e.target.value.toLowerCase()) || tr.dataset.l.includes(e.target.value.toLowerCase()))));
+      $$('[data-a]', el).forEach(b => b.addEventListener('click', async () => {
+        const pkg = b.closest('tr').dataset.p, type = b.dataset.a;
+        if (type === 'UNINSTALL_APP' && !await confirmDialog('Uninstall app', `Uninstall ${esc(pkg)} from ${esc(d.name)}?`, 'Uninstall', true)) return;
+        if (type === 'CLEAR_APP_DATA' && !await confirmDialog('Clear app data', `Erase all data of ${esc(pkg)}?`, 'Clear data', true)) return;
+        sendCommand(d, type, after, { packageName: pkg });
+      }));
+    };
+    draw();
+  },
+
+  async commands(el, d, after) {
+    const cmds = await api(`/api/devices/${d.id}/commands`);
+    el.innerHTML = `<div class="panel flush"><table><thead><tr><th>Command</th><th>Status</th><th>Result</th><th>By</th><th>Created</th><th>Completed</th><th></th></tr></thead><tbody>
+      ${cmds.map(c => `<tr><td><b>${esc(COMMAND_LABELS[c.type] || c.type)}</b>${c.payload && c.payload.packageName ? `<div class="sub mono">${esc(c.payload.packageName)}</div>` : ''}${c.payload && c.payload.text ? `<div class="sub">${esc(c.payload.text)}</div>` : ''}</td>
+        <td>${statusBadge(c.status)}</td><td class="sub">${esc(c.result || '')}</td><td>${esc(c.createdBy || '')}</td>
+        <td>${dt(c.createdAt)}</td><td>${dt(c.completedAt)}</td>
+        <td>${isAdmin() && (c.status === 'Pending' || c.status === 'Sent') ? `<button class="small" data-cancel="${c.id}">Cancel</button>` : ''}</td></tr>`).join('')
+        || '<tr><td colspan="7" class="empty">No commands sent yet.</td></tr>'}</tbody></table></div>`;
+    $$('[data-cancel]', el).forEach(b => b.addEventListener('click', async () => {
+      try { await api(`/api/commands/${b.dataset.cancel}/cancel`, { method: 'POST' }); toast('Cancelled'); after(); } catch (e) { fail(e); }
+    }));
+  },
+
+  async location(el, d) {
+    const pts = await api(`/api/devices/${d.id}/locations?hours=72`);
+    el.innerHTML = `<div class="panel">${d.latitude != null ? mapFrame(d.latitude, d.longitude) : ''}</div>
+      <div class="panel flush"><table><thead><tr><th>Time</th><th>Coordinates</th><th>Accuracy</th><th></th></tr></thead><tbody>
+      ${pts.map(p => `<tr><td>${dt(p.at)}</td><td class="mono">${p.latitude.toFixed(5)}, ${p.longitude.toFixed(5)}</td><td>±${Math.round(p.accuracy || 0)} m</td>
+        <td><a target="_blank" rel="noopener" href="https://www.google.com/maps?q=${p.latitude},${p.longitude}">Map</a></td></tr>`).join('')
+        || '<tr><td colspan="4" class="empty">No location history in the last 3 days.</td></tr>'}</tbody></table></div>`;
+  }
+};
+
+// ---------- policies ----------
+on('/policies', async view => {
+  const list = await api('/api/policies');
+  view.innerHTML = `<div class="page-head"><div><h1>Policies</h1><div class="sub">Rules every device on a policy must follow. Changes reach devices at their next check-in.</div></div>
+    ${adminOnly('<a class="btn" href="#/policies/new">+ New policy</a>')}</div>
+    <div class="panel flush"><table><thead><tr><th>Name</th><th>Devices</th><th>Version</th><th>Highlights</th><th>Updated</th></tr></thead><tbody>
+    ${list.map(p => {
+      const s = p.settings, h = [];
+      if (s.passwordComplexity !== 'none') h.push(`Passcode: ${s.passwordComplexity}`);
+      if (s.cameraDisabled) h.push('No camera');
+      if (s.kioskPackage) h.push('Kiosk');
+      if (s.factoryResetDisabled) h.push('No factory reset');
+      if (s.requiredAppIds.length) h.push(`${s.requiredAppIds.length} required apps`);
+      return `<tr class="click" data-id="${p.id}"><td><b>${esc(p.name)}</b> ${p.isDefault ? '<span class="badge info">Default</span>' : ''}<div class="sub">${esc(p.description || '')}</div></td>
+        <td>${p.deviceCount}</td><td>v${p.version}</td><td class="sub">${esc(h.join(' · ') || 'No restrictions')}</td><td>${ago(p.updatedAt)}</td></tr>`;
+    }).join('')}</tbody></table></div>`;
+  $$('tr.click', view).forEach(tr => tr.addEventListener('click', () => go('/policies/' + tr.dataset.id)));
+});
+
+const RESTRICTIONS = [
+  ['cameraDisabled', 'Block camera', 'Disables all cameras.'],
+  ['screenCaptureDisabled', 'Block screenshots and screen recording', ''],
+  ['usbFileTransferDisabled', 'Block USB file transfer', 'Charging still works.'],
+  ['factoryResetDisabled', 'Block factory reset from Settings', 'Recommended, so users cannot remove management.'],
+  ['safeBootDisabled', 'Block safe mode boot', 'Safe mode would bypass the agent.'],
+  ['debuggingDisabled', 'Block developer options and USB debugging', ''],
+  ['installUnknownSourcesDisabled', 'Block installing apps from unknown sources', ''],
+  ['uninstallAppsDisabled', 'Block uninstalling apps', ''],
+  ['appsControlDisabled', 'Block changing app settings (force stop, clear data)', ''],
+  ['addUserDisabled', 'Block adding users', ''],
+  ['modifyAccountsDisabled', 'Block adding or removing accounts', ''],
+  ['configWifiDisabled', 'Block changing Wi-Fi settings', ''],
+  ['bluetoothDisabled', 'Block Bluetooth', ''],
+  ['mountPhysicalMediaDisabled', 'Block SD cards and USB storage', ''],
+  ['outgoingCallsDisabled', 'Block outgoing calls', ''],
+  ['smsDisabled', 'Block SMS', ''],
+  ['statusBarDisabled', 'Disable the status bar and notification shade', 'Common for kiosk devices.']
+];
+
+on('/policies/(new|\\d+)', async (view, params, id) => {
+  const isNew = id === 'new';
+  const [policy, apps] = await Promise.all([
+    isNew ? api('/api/policies/defaults').then(settings => ({ name: '', description: '', isDefault: false, settings })) : api('/api/policies/' + id),
+    api('/api/apps')
+  ]);
+  const s = policy.settings, ro = isAdmin() ? '' : 'disabled';
+  const num = (k, label, help, min, max) => `<label class="field"><span>${label}</span><input type="number" name="${k}" value="${s[k]}" min="${min}" max="${max}" ${ro}>${help ? `<small>${help}</small>` : ''}</label>`;
+  view.innerHTML = `
+    <div class="crumb"><a href="#/policies">Policies</a> /</div>
+    <div class="page-head"><div><h1>${isNew ? 'New policy' : esc(policy.name)}</h1>${isNew ? '' : `<div class="sub">Version ${policy.version} · ${policy.deviceCount} devices</div>`}</div>
+      <div class="btn-row">${adminOnly(`${!isNew && !policy.isDefault ? '<button class="danger" id="del">Delete</button>' : ''}<button class="primary" id="save">Save policy</button>`)}</div></div>
+    <form id="pf">
+    <div class="grid cols-2">
+      <div>
+        <div class="panel"><h2>General</h2>
+          <label class="field"><span>Name</span><input name="name" value="${esc(policy.name)}" required ${ro}></label>
+          <label class="field"><span>Description</span><input name="description" value="${esc(policy.description || '')}" ${ro}></label>
+          <label class="check"><input type="checkbox" name="isDefault" ${policy.isDefault ? 'checked' : ''} ${ro}><span>Default policy<small>Used for devices enrolled without a specific policy.</small></span></label>
+          <label class="field"><span>Lock screen message</span><input name="lockScreenMessage" value="${esc(s.lockScreenMessage || '')}" placeholder="Property of ${esc(state.org)}. If found call …" ${ro}></label>
+        </div>
+        <div class="panel"><h2>Passcode</h2>
+          <label class="field"><span>Required screen lock</span><select name="passwordComplexity" ${ro}>
+            ${[['none', 'Not required'], ['low', 'Low: pattern or simple PIN'], ['medium', 'Medium: PIN without repeats (4+), or password'], ['high', 'High: PIN 8+ or password 6+']]
+              .map(([v, l]) => `<option value="${v}" ${s.passwordComplexity === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+          ${num('minPasswordLength', 'Minimum length', 'Applies on Android 11 and older; newer versions use the complexity level.', 0, 16)}
+          ${num('maxFailedPasswordsForWipe', 'Wrong attempts before factory reset', '0 means never wipe.', 0, 100)}
+          ${num('screenLockTimeoutSeconds', 'Auto-lock after (seconds)', '0 lets the user choose.', 0, 86400)}
+        </div>
+        <div class="panel"><h2>Apps</h2>
+          <label class="field"><span>Required apps</span>
+            ${apps.length ? apps.map(a => `<label class="check"><input type="checkbox" name="req" value="${a.id}" ${s.requiredAppIds.includes(a.id) ? 'checked' : ''} ${ro}><span>${esc(a.name)} <small class="mono">${esc(a.packageName)}</small></span></label>`).join('')
+              : '<small>Upload APKs on the <a href="#/apps">Apps</a> page to require them here.</small>'}
+            <small>Installed silently and reinstalled if removed.</small></label>
+          <label class="field"><span>Blocked apps</span><textarea name="blockedPackages" rows="3" placeholder="com.facebook.katana" ${ro}>${esc(s.blockedPackages.join('\n'))}</textarea><small>One package name per line. These apps are hidden.</small></label>
+          <label class="field"><span>Kiosk app</span><input name="kioskPackage" value="${esc(s.kioskPackage || '')}" placeholder="Leave empty for normal use" ${ro}><small>Package name of the single app the device is locked to.</small></label>
+        </div>
+      </div>
+      <div>
+        <div class="panel"><h2>Restrictions</h2>${RESTRICTIONS.map(([k, l, h]) => `<label class="check"><input type="checkbox" name="${k}" ${s[k] ? 'checked' : ''} ${ro}><span>${l}${h ? `<small>${h}</small>` : ''}</span></label>`).join('')}</div>
+        <div class="panel"><h2>System updates</h2>
+          <label class="field"><span>OS update policy</span><select name="systemUpdatePolicy" ${ro}>
+            ${[['default', 'Device default'], ['automatic', 'Install automatically'], ['windowed', 'Install during a maintenance window'], ['postpone', 'Postpone for 30 days']]
+              .map(([v, l]) => `<option value="${v}" ${s.systemUpdatePolicy === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+          <div class="grid cols-2">${num('systemUpdateWindowStartMinutes', 'Window start (minutes after midnight)', '', 0, 1439)}${num('systemUpdateWindowEndMinutes', 'Window end', '', 0, 1439)}</div>
+        </div>
+        <div class="panel"><h2>Reporting</h2>
+          ${num('checkInIntervalSeconds', 'Check-in every (seconds)', 'How fast commands reach the device. 60 is a good balance with battery.', 15, 3600)}
+          <label class="check"><input type="checkbox" name="locationTracking" ${s.locationTracking ? 'checked' : ''} ${ro}><span>Track location<small>The device reports its location and Location is forced on.</small></span></label>
+          ${num('locationIntervalMinutes', 'Location every (minutes)', '', 1, 1440)}
+        </div>
+        <div class="panel"><h2>Wi-Fi networks</h2>
+          <div id="wifi"></div>${adminOnly('<button type="button" class="small" id="addwifi">+ Add network</button>')}
+        </div>
+      </div>
+    </div></form>`;
+  const wifi = [...s.wifiNetworks];
+  const drawWifi = () => {
+    $('#wifi').innerHTML = wifi.map((w, i) => `<div class="btn-row" style="margin-bottom:8px">
+      <input data-i="${i}" data-k="ssid" placeholder="SSID" value="${esc(w.ssid)}" style="flex:2" ${ro}>
+      <select data-i="${i}" data-k="security" style="flex:1" ${ro}>${['WPA', 'WEP', 'NONE'].map(v => `<option ${w.security === v ? 'selected' : ''}>${v}</option>`).join('')}</select>
+      <input data-i="${i}" data-k="password" type="password" placeholder="Password" value="${esc(w.password || '')}" style="flex:2" ${ro}>
+      ${adminOnly(`<button type="button" class="small ghost" data-rm="${i}">✕</button>`)}</div>`).join('') || '<p class="muted">No networks pushed.</p>';
+    $$('#wifi [data-k]').forEach(inp => inp.addEventListener('input', () => { wifi[+inp.dataset.i][inp.dataset.k] = inp.value; }));
+    $$('#wifi [data-rm]').forEach(b => b.addEventListener('click', () => { wifi.splice(+b.dataset.rm, 1); drawWifi(); }));
+  };
+  drawWifi();
+  $('#addwifi') && $('#addwifi').addEventListener('click', () => { wifi.push({ ssid: '', security: 'WPA', password: '', hidden: false }); drawWifi(); });
+
+  $('#save') && $('#save').addEventListener('click', async () => {
+    const f = $('#pf'), val = n => f.elements[n].value, chk = n => f.elements[n].checked;
+    const settings = { ...s };
+    RESTRICTIONS.forEach(([k]) => settings[k] = chk(k));
+    ['minPasswordLength', 'maxFailedPasswordsForWipe', 'screenLockTimeoutSeconds', 'systemUpdateWindowStartMinutes', 'systemUpdateWindowEndMinutes',
+      'checkInIntervalSeconds', 'locationIntervalMinutes'].forEach(k => settings[k] = +val(k) || 0);
+    settings.passwordComplexity = val('passwordComplexity');
+    settings.systemUpdatePolicy = val('systemUpdatePolicy');
+    settings.locationTracking = chk('locationTracking');
+    settings.lockScreenMessage = val('lockScreenMessage') || null;
+    settings.kioskPackage = val('kioskPackage').trim() || null;
+    settings.blockedPackages = val('blockedPackages').split(/\s+/).map(x => x.trim()).filter(Boolean);
+    settings.requiredAppIds = $$('input[name=req]:checked', f).map(c => +c.value);
+    settings.wifiNetworks = wifi.filter(w => w.ssid.trim());
+    try {
+      const saved = await api(isNew ? '/api/policies' : '/api/policies/' + id, {
+        method: isNew ? 'POST' : 'PUT', body: { name: val('name'), description: val('description'), isDefault: chk('isDefault'), settings }
+      });
+      toast('Policy saved. Devices pick it up at their next check-in.');
+      if (isNew) go('/policies/' + saved.id); else route();
+    } catch (e) { fail(e); }
+  });
+  $('#del') && $('#del').addEventListener('click', async () => {
+    if (!await confirmDialog('Delete policy', `Delete ${esc(policy.name)}?`, 'Delete', true)) return;
+    try { await api('/api/policies/' + id, { method: 'DELETE' }); go('/policies'); } catch (e) { fail(e); }
+  });
+});
+
+// ---------- apps ----------
+on('/apps', async view => {
+  const apps = await api('/api/apps');
+  view.innerHTML = `<div class="page-head"><div><h1>Apps</h1><div class="sub">Your private app catalog. Install apps silently on devices, or require them in a policy.</div></div>
+    ${adminOnly('<button class="primary" id="up">Upload APK</button>')}</div>
+    <div class="panel flush"><table><thead><tr><th>App</th><th>Version</th><th>Size</th><th>Uploaded</th>${adminOnly('<th></th>')}</tr></thead><tbody>
+    ${apps.map(a => `<tr data-id="${a.id}"><td><b>${esc(a.name)}</b><div class="sub mono">${esc(a.packageName)}</div></td>
+      <td>${esc(a.versionName || '—')}${a.versionCode ? ` <span class="sub">(${a.versionCode})</span>` : ''}</td><td>${bytes(a.sizeBytes)}</td><td>${dt(a.uploadedAt)}</td>
+      ${adminOnly(`<td class="btn-row" style="justify-content:flex-end"><button class="small" data-act="install">Install on…</button><a class="btn small" href="/api/apps/${a.id}/download">Download</a><button class="small danger" data-act="del">Delete</button></td>`)}</tr>`).join('')
+      || '<tr><td colspan="5" class="empty">No apps uploaded yet.</td></tr>'}</tbody></table></div>`;
+  $('#up') && $('#up').addEventListener('click', async () => {
+    const ok = await modal({
+      title: 'Upload an APK',
+      body: `<form id="uf"><label class="field"><span>APK file</span><input type="file" name="file" accept=".apk" required></label>
+        <label class="field"><span>App name</span><input name="name" required></label>
+        <label class="field"><span>Package name</span><input name="packageName" required placeholder="com.company.app"><small>Find it in the app's Play Store URL (id=…) or with <code>aapt dump badging app.apk</code>.</small></label>
+        <div class="grid cols-2"><label class="field"><span>Version name</span><input name="versionName" placeholder="1.0.0"></label>
+        <label class="field"><span>Version code</span><input name="versionCode" type="number"></label></div></form>`,
+      actions: [{ label: 'Cancel' }, { label: 'Upload', cls: 'primary', handler: m => api('/api/apps', { method: 'POST', body: new FormData($('#uf', m)) }) }]
+    });
+    if (ok) { toast('Uploaded'); route(); }
+  });
+  $$('[data-act]', view).forEach(b => b.addEventListener('click', async () => {
+    const id = +b.closest('tr').dataset.id, app = apps.find(a => a.id === id);
+    if (b.dataset.act === 'del') {
+      if (!await confirmDialog('Delete app', `Remove ${esc(app.name)} from the catalog? Installed copies stay on devices.`, 'Delete', true)) return;
+      try { await api('/api/apps/' + id, { method: 'DELETE' }); route(); } catch (e) { fail(e); }
+    } else {
+      const devices = await api('/api/devices');
+      const ok = await modal({
+        title: `Install ${app.name}`,
+        body: devices.length ? `<label class="check"><input type="checkbox" id="selall"><span><b>All devices</b></span></label>
+          ${devices.map(d => `<label class="check"><input type="checkbox" class="dv" value="${d.id}"><span>${esc(d.name)} <small>${esc(d.model || '')}</small></span></label>`).join('')}` : '<p class="muted">No devices enrolled.</p>',
+        onOpen: m => $('#selall', m) && $('#selall', m).addEventListener('change', e => $$('.dv', m).forEach(c => c.checked = e.target.checked)),
+        actions: [{ label: 'Cancel' }, { label: 'Install', cls: 'primary', handler: async m => {
+          const ids = $$('.dv:checked', m).map(c => c.value);
+          if (!ids.length) { toast('Pick at least one device', true); return false; }
+          return api('/api/commands/bulk', { method: 'POST', body: { deviceIds: ids, type: 'INSTALL_APP', payload: { appId: id } } });
+        } }]
+      });
+      if (ok) toast(`Install queued on ${ok.queued} devices`);
+    }
+  }));
+});
+
+// ---------- enrollment ----------
+on('/enrollment', async view => {
+  const [tokens, policies, settings] = await Promise.all([api('/api/enrollment/tokens'), api('/api/policies'), api('/api/settings')]);
+  const pName = id => (policies.find(p => p.id === id) || {}).name || 'Default policy';
+  view.innerHTML = `<div class="page-head"><div><h1>Enrollment</h1><div class="sub">Create a QR code, then scan it on a new or factory-reset phone.</div></div>
+    ${adminOnly('<button class="primary" id="new">+ New enrollment QR</button>')}</div>
+    ${settings.agent.uploaded ? '' : `<div class="notice">Upload the agent APK in <a href="#/settings">Settings</a> before enrolling. The QR code tells the phone where to download it.</div>`}
+    <div class="panel" style="margin-bottom:16px"><h2>How to enroll a phone</h2><ol class="steps">
+      <li>Factory reset the phone (or take a new one out of the box). Android 9 or newer.</li>
+      <li>On the first <b>Welcome</b> screen, tap the same spot 6 times. A QR scanner opens (on Android 9 it first asks to install a reader over Wi-Fi).</li>
+      <li>Scan the QR code below. The phone connects to Wi-Fi, downloads the agent and makes it the device owner.</li>
+      <li>Finish setup. The phone appears under <a href="#/devices">Devices</a> within a minute.</li></ol>
+      <p class="muted" style="margin-bottom:0">Testing on a phone you can't reset? Install the agent APK and run <code>adb shell dpm set-device-owner ${esc(settings.agent.adminComponent)}</code> (no accounts may be on the phone), then open the agent and enter the server URL and an enrollment code.</p></div>
+    <div class="panel flush"><table><thead><tr><th>Name</th><th>Policy</th><th>Group</th><th>Used</th><th>Expires</th><th>Status</th><th></th></tr></thead><tbody>
+    ${tokens.map(t => `<tr data-id="${t.id}"><td><b>${esc(t.name)}</b><div class="sub mono">${esc(t.token)}</div></td><td>${esc(pName(t.policyId))}</td><td>${esc(t.group || '—')}</td>
+      <td>${t.uses}${t.maxUses ? ` / ${t.maxUses}` : ''}</td><td>${t.expiresAt ? dt(t.expiresAt) : 'Never'}</td>
+      <td>${t.usable ? '<span class="badge ok">Active</span>' : t.revoked ? '<span class="badge bad">Revoked</span>' : '<span class="badge">Expired</span>'}</td>
+      <td class="btn-row" style="justify-content:flex-end">${t.usable ? '<button class="small primary" data-act="qr">Show QR</button>' : ''}
+        ${adminOnly(t.usable ? '<button class="small" data-act="revoke">Revoke</button>' : '<button class="small danger" data-act="del">Delete</button>')}</td></tr>`).join('')
+      || '<tr><td colspan="7" class="empty">No enrollment codes yet.</td></tr>'}</tbody></table></div>`;
+
+  $('#new') && $('#new').addEventListener('click', async () => {
+    const ok = await modal({
+      title: 'New enrollment QR code',
+      body: `<form id="tf"><label class="field"><span>Name</span><input name="name" required placeholder="Warehouse phones"></label>
+        <label class="field"><span>Policy</span><select name="policyId">${policies.map(p => `<option value="${p.id}" ${p.isDefault ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>
+        <label class="field"><span>Group</span><input name="group" placeholder="Optional"></label>
+        <div class="grid cols-2"><label class="field"><span>Max devices</span><input name="maxUses" type="number" min="0" placeholder="Unlimited"></label>
+        <label class="field"><span>Expires in (days)</span><input name="expiresInDays" type="number" min="0" value="30"></label></div>
+        <h3>Wi-Fi for setup (optional)</h3>
+        <div class="grid cols-2"><label class="field"><span>SSID</span><input name="wifiSsid"></label>
+        <label class="field"><span>Security</span><select name="wifiSecurity"><option>WPA</option><option>WEP</option><option>NONE</option></select></label></div>
+        <label class="field"><span>Wi-Fi password</span><input name="wifiPassword" type="password" autocomplete="off"><small>Stored in the QR code so the phone can connect during setup.</small></label></form>`,
+      actions: [{ label: 'Cancel' }, { label: 'Create', cls: 'primary', handler: m => {
+        const f = Object.fromEntries(new FormData($('#tf', m)));
+        return api('/api/enrollment/tokens', { method: 'POST', body: {
+          ...f, policyId: +f.policyId || null, maxUses: +f.maxUses || null, expiresInDays: +f.expiresInDays || null
+        } });
+      } }]
+    });
+    if (ok) { await route(); showQr(ok, settings); }
+  });
+  $$('[data-act]', view).forEach(b => b.addEventListener('click', async () => {
+    const id = +b.closest('tr').dataset.id, t = tokens.find(x => x.id === id);
+    try {
+      if (b.dataset.act === 'qr') return showQr(t, settings);
+      if (b.dataset.act === 'revoke') { if (await confirmDialog('Revoke', `Stop new phones from enrolling with "${esc(t.name)}"? Enrolled phones are not affected.`, 'Revoke', true)) { await api(`/api/enrollment/tokens/${id}/revoke`, { method: 'POST' }); route(); } }
+      if (b.dataset.act === 'del') { await api(`/api/enrollment/tokens/${id}`, { method: 'DELETE' }); route(); }
+    } catch (e) { fail(e); }
+  }));
+});
+
+async function showQr(t, settings) {
+  if (!settings.agent.uploaded) return toast('Upload the agent APK in Settings first', true);
+  let json = '';
+  try { json = await api(`/api/enrollment/tokens/${t.id}/provisioning`); } catch (e) { return fail(e); }
+  const local = /localhost|127\.0\.0\.1/.test(settings.effectiveBaseUrl);
+  modal({
+    title: `Enroll with "${t.name}"`, wide: true,
+    body: `${local ? '<div class="notice">The server address is localhost, which a phone cannot reach. Set the public URL in Settings.</div>' : ''}
+      <img class="qr" src="/api/enrollment/tokens/${t.id}/qr.png?v=${Date.now()}" alt="Enrollment QR code">
+      <p class="muted" style="text-align:center">Tap the Welcome screen 6 times on a factory-reset phone, then scan.<br>Manual enrollment code: <code>${esc(t.token)}</code> · Server: <code>${esc(settings.effectiveBaseUrl)}</code></p>
+      <details><summary class="muted">Provisioning JSON</summary><pre class="code">${esc(typeof json === 'string' ? json : JSON.stringify(json, null, 2))}</pre></details>`,
+    actions: [{ label: 'Print', handler: m => { const w = window.open(''); w.document.write(`<h2 style="font-family:sans-serif">${esc(t.name)}</h2><img src="${$('img', m).src}" style="width:420px">`); w.document.close(); w.onload = () => w.print(); return false; } }, { label: 'Done', cls: 'primary' }]
+  });
+}
+
+// ---------- audit ----------
+on('/audit', async (view, params) => {
+  const page = +(params.get('page') || 1), search = params.get('search') || '';
+  const r = await api(`/api/audit?page=${page}&search=${encodeURIComponent(search)}`);
+  const pages = Math.max(1, Math.ceil(r.total / 50));
+  view.innerHTML = `<div class="page-head"><div><h1>Audit log</h1><div class="sub">Every admin action, sign-in and enrollment. ${r.total} entries.</div></div></div>
+    <div class="panel flush"><div class="toolbar"><input type="search" id="as" placeholder="Search action, user or target" value="${esc(search)}">
+      <span style="flex:1"></span><span class="muted">Page ${page} of ${pages}</span>
+      <button class="small" id="prev" ${page <= 1 ? 'disabled' : ''}>‹ Newer</button><button class="small" id="next" ${page >= pages ? 'disabled' : ''}>Older ›</button></div>
+    <table><thead><tr><th>Time</th><th>Who</th><th>Action</th><th>Target</th><th>Details</th><th>IP</th></tr></thead><tbody>
+    ${r.items.map(a => `<tr><td>${dt(a.at)}</td><td>${esc(a.actor)}</td><td><code>${esc(a.action)}</code></td><td>${esc(a.target || '')}</td><td class="sub">${esc(a.details || '')}</td><td class="sub mono">${esc(a.ip || '')}</td></tr>`).join('')
+      || '<tr><td colspan="6" class="empty">Nothing found.</td></tr>'}</tbody></table></div>`;
+  const nav = (p, s = search) => go(`/audit?page=${p}&search=${encodeURIComponent(s)}`);
+  $('#prev').addEventListener('click', () => nav(page - 1));
+  $('#next').addEventListener('click', () => nav(page + 1));
+  $('#as').addEventListener('change', e => nav(1, e.target.value));
+});
+
+// ---------- settings ----------
+on('/settings', async view => {
+  const [s, users] = await Promise.all([api('/api/settings'), isAdmin() ? api('/api/users') : Promise.resolve([])]);
+  const ro = isAdmin() ? '' : 'disabled';
+  view.innerHTML = `<div class="page-head"><div><h1>Settings</h1></div></div>
+    <div class="grid cols-2"><div>
+      <div class="panel"><h2>Organization</h2><form id="sf">
+        <label class="field"><span>Organization name</span><input name="organizationName" value="${esc(s.organizationName || '')}" ${ro}><small>Shown on devices as "Managed by …".</small></label>
+        <label class="field"><span>Public server URL</span><input name="publicBaseUrl" value="${esc(s.publicBaseUrl || '')}" placeholder="https://mdm.yourcompany.com" ${ro}>
+          <small>The address phones use to reach this server. Must be HTTPS with a valid certificate for QR enrollment. Now: <code>${esc(s.effectiveBaseUrl)}</code></small></label>
+        ${adminOnly('<button class="primary">Save</button>')}</form></div>
+      <div class="panel"><h2>Android agent</h2>
+        ${s.agent.uploaded ? `<dl class="kv"><dt>Status</dt><dd><span class="badge ok">Uploaded</span></dd><dt>Version</dt><dd>${esc(s.agent.version || '—')}</dd>
+          <dt>Uploaded</dt><dd>${dt(s.agent.uploadedAt)}</dd><dt>Checksum</dt><dd class="mono" style="font-size:11px">${esc(s.agent.sha256)}</dd>
+          <dt>Download</dt><dd><a href="/agent/agent.apk">agent.apk</a></dd></dl>` : '<div class="notice">No agent uploaded yet. Enrollment needs it.</div>'}
+        <p class="muted">Package <code>${esc(s.agent.packageName)}</code>. Get the signed APK from the GitHub Actions build of the <code>android</code> folder.</p>
+        ${adminOnly(`<form id="af" class="btn-row"><input type="file" name="file" accept=".apk" required style="flex:2"><input name="version" placeholder="Version, e.g. 1.0.0" style="flex:1"><button class="primary">Upload</button></form>`)}
+      </div></div>
+    <div>
+      ${adminOnly(`<div class="panel"><h2>Console users</h2><table><thead><tr><th>User</th><th>Role</th><th>Last sign-in</th><th></th></tr></thead><tbody>
+        ${users.map(u => `<tr><td><b>${esc(u.displayName)}</b><div class="sub">${esc(u.username)}</div></td><td><span class="badge ${u.role === 'Admin' ? 'info' : ''}">${esc(u.role)}</span></td>
+          <td>${ago(u.lastLoginAt)}</td><td>${u.username === state.me.username ? '' : `<button class="small danger" data-del="${u.id}">Remove</button>`}</td></tr>`).join('')}</tbody></table>
+        <p><button class="small" id="adduser">+ Add user</button></p></div>`)}
+      <div class="panel"><h2>Change your password</h2><form id="pwf">
+        <label class="field"><span>Current password</span><input type="password" name="currentPassword" autocomplete="current-password" required></label>
+        <label class="field"><span>New password</span><input type="password" name="newPassword" autocomplete="new-password" minlength="10" required></label>
+        <button class="primary">Change password</button></form></div>
+    </div></div>`;
+  $('#sf').addEventListener('submit', async e => {
+    e.preventDefault();
+    try { await api('/api/settings', { method: 'PUT', body: Object.fromEntries(new FormData(e.target)) }); toast('Saved'); const me = await api('/api/auth/me'); state.org = me.organizationName; $('#org-name').textContent = state.org; route(); } catch (err) { fail(err); }
+  });
+  $('#af') && $('#af').addEventListener('submit', async e => {
+    e.preventDefault();
+    const btn = $('button', e.target); btn.disabled = true; btn.textContent = 'Uploading…';
+    try { await api('/api/settings/agent-apk', { method: 'POST', body: new FormData(e.target) }); toast('Agent uploaded'); route(); } catch (err) { fail(err); btn.disabled = false; btn.textContent = 'Upload'; }
+  });
+  $('#pwf').addEventListener('submit', async e => {
+    e.preventDefault();
+    try { await api('/api/auth/password', { method: 'POST', body: Object.fromEntries(new FormData(e.target)) }); toast('Password changed'); e.target.reset(); } catch (err) { fail(err); }
+  });
+  $('#adduser') && $('#adduser').addEventListener('click', async () => {
+    const ok = await modal({
+      title: 'Add console user',
+      body: `<form id="uf"><label class="field"><span>Username</span><input name="username" required></label>
+        <label class="field"><span>Display name</span><input name="displayName"></label>
+        <label class="field"><span>Temporary password</span><input name="password" type="text" minlength="10" required autocomplete="off"><small>At least 10 characters. Ask them to change it.</small></label>
+        <label class="field"><span>Role</span><select name="role"><option value="Admin">Admin: full control</option><option value="Viewer">Viewer: read-only</option></select></label></form>`,
+      actions: [{ label: 'Cancel' }, { label: 'Add', cls: 'primary', handler: m => api('/api/users', { method: 'POST', body: Object.fromEntries(new FormData($('#uf', m))) }) }]
+    });
+    if (ok) { toast('User added'); route(); }
+  });
+  $$('[data-del]', view).forEach(b => b.addEventListener('click', async () => {
+    if (!await confirmDialog('Remove user', 'Remove this user from the console?', 'Remove', true)) return;
+    try { await api('/api/users/' + b.dataset.del, { method: 'DELETE' }); route(); } catch (e) { fail(e); }
+  }));
+});
+
+boot();
