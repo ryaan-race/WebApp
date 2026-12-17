@@ -180,8 +180,12 @@ ol.steps { padding-left: 20px; margin: 0; } ol.steps li { margin-bottom: 6px; }
   dl.kv { grid-template-columns: 110px 1fr; }
   h1 { font-size: 19px; }
   .page-head { margin-bottom: 16px; }
-  /* Wide tables scroll horizontally instead of overflowing */
-  .panel.flush { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  /* Wide tables/content scroll inside their card instead of overflowing the page */
+  .panel, .panel.flush { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  /* Tab rows scroll horizontally instead of pushing the page wider */
+  .tabs { overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tabs a { flex: 0 0 auto; }
   .toolbar input[type=search] { max-width: none; flex: 1 1 140px; }
   .map { height: 260px; } .map.tall { height: 340px; }
   .modal, .modal.wide { max-width: 100%; }
@@ -197,6 +201,7 @@ ol.steps { padding-left: 20px; margin: 0; } ol.steps li { margin-bottom: 6px; }
   .page-head { flex-direction: column; align-items: flex-start; }
 }
 .grid { align-items: start; }
+.grid > * { min-width: 0; }  /* let grid items shrink so wide tables scroll instead of widening the page */
 .grid > .panel + .panel { margin-top: 0; }
 .grid + .panel, .panel + .grid, .grid + .grid { margin-top: 16px; }
 .grid > div > .panel + .panel { margin-top: 16px; }
