@@ -1,0 +1,199 @@
+# Prime Fixel MDM — Runbook & SOP
+
+Operations manual for the Prime Fixel Mobile Device Management system: how it is built,
+how to run it, and step-by-step standard operating procedures for everyday tasks.
+
+- **Admin console:** https://mdm.primefixel.com
+- **Server:** Google Cloud VM `mdm-server` (Ubuntu 22.04, Always-Free e2-micro, region us-central1)
+- **Agent package:** `com.webapp.mdmagent` (Android Device Owner)
+- **Source:** https://github.com/ryaan-race/WebApp
+
+---
+
+## 1. System overview
+
+| Layer | What it is |
+|---|---|
+| **Admin console** | ASP.NET Core 8 web app (the dashboard you log into) |
+| **Database** | SQLite file at `/opt/mdm/data/mdm.db` (PostgreSQL optional) |
+| **Web server** | nginx reverse proxy → the app on `127.0.0.1:5000`, HTTPS via Let's Encrypt |
+| **Android agent** | Kotlin app enrolled as **Device Owner**; reports to the server and runs its commands |
+| **Push (optional)** | Firebase Cloud Messaging, for instant command delivery (otherwise phones poll every 60 s) |
+
+**Data flow:** the agent checks in over HTTPS → the server stores telemetry in the database →
+the console reads it live. All management is **transparent** — the device visibly shows it is managed.
+
+### What data the agent collects (transparent, lawful)
+Device info (model, serial, IMEI), OS version + security patch, battery, storage, RAM, network
+(type, IP, Wi-Fi SSID), encryption & lock status, GPS location, installed-app inventory + install/
+uninstall/update history, root detection, SIM-change detection.
+
+### What it does NOT collect (by design)
+Message content (WhatsApp/SMS/email), call logs, covert camera/screenshots. These are intentionally
+excluded: they are unlawful covert surveillance and violate device-user privacy. Do not add them.
+
+---
+
+## 2. Architecture & key locations (on the server)
+
+| Thing | Location / value |
+|---|---|
+| App binaries | `/opt/mdm/app/` |
+| Database + uploads (APK, Firebase keys) | `/opt/mdm/data/` ← **this is what to back up** |
+| systemd service | `mdm.service` |
+| nginx site config | `/etc/nginx/sites-available/mdm` |
+| TLS certificate | `/etc/letsencrypt/live/mdm.primefixel.com/` (auto-renews) |
+| App listens on | `127.0.0.1:5000` (nginx fronts it on 80/443) |
+| .NET runtime | `/opt/dotnet` (ASP.NET Core 8 runtime) |
+
+### DNS
+`mdm.primefixel.com` is an **A record in cPanel → Zone Editor** pointing to the VM's public IP
+(`136.80.75.194`). There must be exactly **one** A record for it.
+
+---
+
+## 3. Deployment & updates
+
+The whole server is installed by one script: `deploy/oracle-setup.sh`
+(see **docs/DEPLOY-ORACLE.md** for the first-time, from-scratch guide).
+
+### Deploy a new version of the server
+After code is pushed and the pre-built app (`deploy/mdm-app.tar.gz`) is rebuilt and committed:
+```bash
+# On the VM (GCP console → SSH):
+curl -fsSL https://raw.githubusercontent.com/ryaan-race/WebApp/claude/project-thread-5dggm7/deploy/oracle-setup.sh \
+  | sudo bash -s -- mdm.primefixel.com <admin-email>
+```
+This re-downloads the app, restarts the service, and keeps the database/uploads in `/opt/mdm/data`.
+
+### Quick front-end-only change (CSS/JS)
+```bash
+sudo curl -fsSL "<raw github url to the file>" -o /opt/mdm/app/wwwroot/<path>
+# then hard-refresh the browser (Ctrl+F5) — no restart needed
+```
+
+---
+
+## 4. Routine operations
+
+### Service health & logs
+```bash
+sudo systemctl status mdm        # is it running?
+sudo journalctl -u mdm -n 80     # recent app logs
+sudo systemctl restart mdm       # restart the app
+sudo nginx -t && sudo systemctl reload nginx   # test + reload web server
+```
+
+### Console roles
+- **Admin** — full control.
+- **Helpdesk** — lock, locate, ring, send message, passcode reset, reboot, lost mode (scoped to assigned groups).
+- **Viewer** — read-only.
+Manage users in **Settings → Console users**. Enable **2FA** per user in **Settings → Your account**.
+
+---
+
+## 5. Standard Operating Procedures (SOP)
+
+### SOP-1 · Enroll a new device
+> Enrolling makes the agent **Device Owner**, which requires a **factory-reset** phone. The device
+> will visibly show it is managed. Only enroll company-owned devices, with the user's knowledge.
+
+1. **Settings → Android agent** → confirm the APK is uploaded (upload the latest from the GitHub
+   Actions *Android agent APK* build if needed).
+2. **Settings → Public base URL** = `https://mdm.primefixel.com`.
+3. **Enrollment → New enrollment token** → name it → a **QR code** appears.
+4. On the phone, either:
+   - **QR:** factory-reset → on the Welcome screen tap 6× → scan the QR. The phone installs the
+     agent as Device Owner and enrolls. **OR**
+   - **adb (test/no Google account):** `adb shell dpm set-device-owner com.webapp.mdmagent/.AdminReceiver`,
+     open the agent, enter the server URL + the enrollment code.
+5. Within ~1 minute the device appears under **Devices** and begins reporting.
+
+### SOP-2 · Assign a policy to devices
+1. **Policies → New policy** → set restrictions (passcode rules, app rules, Wi-Fi, system updates, etc.) → Save.
+2. Mark one policy **Default** (applied to devices with no explicit policy), or assign per-device /
+   per enrollment-token.
+3. Devices apply the policy at their next check-in.
+
+### SOP-3 · Push or require an app
+1. **Apps → Upload** the APK to the private catalog.
+2. Install silently on a device from its detail page, or **require** it in a policy.
+
+### SOP-4 · Respond to a lost or stolen device
+1. **Devices → open the device → Lost mode** → set a message + contact number. The phone locks into
+   a lost-mode screen and reports location.
+2. If unrecoverable: **Factory reset** (wipes the device) from the same screen.
+3. Track **Location** tab for its last positions.
+
+### SOP-5 · Retire / un-enroll a device
+- **Remove management** (keeps data, gives up Device Owner — requires factory reset to re-manage), or
+- **Factory reset** (wipes it). Use Remove management for reassigning a phone to another user.
+
+### SOP-6 · Update the agent APK
+1. Trigger/download the latest **Android agent APK** build from GitHub Actions.
+2. **Settings → Android agent → upload** the new `.apk` (bump the version field).
+3. New enrollments use it immediately; push the update to existing devices via the app catalog if needed.
+
+### SOP-7 · Add / change an admin or helpdesk user
+1. **Settings → Console users → Add user** → set role (Admin / Helpdesk / Viewer).
+2. For Helpdesk, limit to specific device **groups** if desired.
+3. Ask the user to enable **2FA**.
+
+### SOP-8 · Back up (do this regularly)
+Everything important is in `/opt/mdm/data`. On the VM:
+```bash
+sudo tar czf ~/mdm-backup-$(date +%F).tar.gz -C /opt/mdm data
+# copy it off the VM (GCP console → SSH → gear menu → Download file), or to Cloud Storage
+```
+To **restore**: stop the service, extract the backup over `/opt/mdm/data`, start the service:
+```bash
+sudo systemctl stop mdm
+sudo tar xzf mdm-backup-YYYY-MM-DD.tar.gz -C /opt/mdm
+sudo chown -R www-data:www-data /opt/mdm
+sudo systemctl start mdm
+```
+
+### SOP-9 · Enable instant push (optional)
+To deliver commands instantly instead of waiting for the 60 s poll, set up Firebase Cloud Messaging:
+**Settings → Instant push** → upload `google-services.json` and a service-account key. See
+**docs/ANDROID-AGENT.md**.
+
+---
+
+## 6. Troubleshooting
+
+| Symptom | Likely cause / fix |
+|---|---|
+| Console won't load | `sudo systemctl status mdm` → if dead, `journalctl -u mdm -n 80`; `sudo systemctl restart mdm`. Check `sudo nginx -t`. |
+| "Not secure" / cert error | `sudo certbot renew --dry-run`; certs auto-renew, but check the VM's clock and that 80/443 are open. |
+| Phone won't enroll via QR | APK not uploaded (Settings → Android agent); Public base URL wrong; phone not factory-reset; no internet on phone during setup. |
+| `set-device-owner` fails | The phone has a Google account — remove all accounts first, or factory-reset. |
+| Device shows offline | It checks in every 60 s; if longer, the phone is off/no network, or the agent was removed. |
+| Out of disk | `df -h`; clear old backups/logs. The app + runtime are small; the DB grows slowly. |
+| DNS points to wrong server | cPanel → Zone Editor → ensure one A record `mdm.primefixel.com` → `136.80.75.194`. |
+
+---
+
+## 7. Security & compliance notes
+
+- **Transparency is mandatory.** Devices are openly managed; users are informed. This is what keeps
+  the deployment lawful and keeps the agent off malware blocklists.
+- Enroll **only company-owned devices**, or personal devices **with the owner's informed consent**.
+- The system deliberately **does not** capture message content, call logs, or covert camera/screenshots.
+- Keep the admin account on **2FA**; limit Helpdesk users to their device groups.
+- The VM's firewall exposes only 80/443 (and 22 for admin SSH). Keep SSH access restricted.
+
+---
+
+## 8. Quick reference
+
+| Task | Where |
+|---|---|
+| Log in | https://mdm.primefixel.com |
+| See all devices + status | **Overview**, **Devices** |
+| App install/uninstall history | **App activity** |
+| Location history | Device → **Location** |
+| Rules + auto-actions | **Compliance** |
+| Problems & notifications | **Alerts** (forward to Teams/Slack in Settings) |
+| Everything a user did | **Audit log** |
+| Enroll a phone | **Enrollment** |
