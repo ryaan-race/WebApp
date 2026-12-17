@@ -60,9 +60,11 @@ class CommandExecutor(private val context: Context, private val api: ApiClient) 
             "KIOSK_ON" -> {
                 val pkg = payload.getString("packageName")
                 prefs.kioskFromCommand = pkg
-                if (prefs.lostMode) return CommandOutcome(true, "Saved; kiosk starts when lost mode is turned off")
-                val err = Kiosk.apply(context, Kiosk.effectivePackage(context, currentPolicyKiosk()))
-                if (err != null) { prefs.kioskFromCommand = null; CommandOutcome(false, err) } else CommandOutcome(true, "Kiosk mode on: $pkg")
+                if (prefs.lostMode) CommandOutcome(true, "Saved; kiosk starts when lost mode is turned off")
+                else {
+                    val err = Kiosk.apply(context, Kiosk.effectivePackage(context, currentPolicyKiosk()))
+                    if (err != null) { prefs.kioskFromCommand = null; CommandOutcome(false, err) } else CommandOutcome(true, "Kiosk mode on: $pkg")
+                }
             }
             "KIOSK_OFF" -> {
                 prefs.kioskFromCommand = null
