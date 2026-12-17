@@ -74,7 +74,8 @@ object PolicyEnforcer {
         // Restrictions
         step("Camera") { dpm.setCameraDisabled(admin, s.optBoolean("cameraDisabled")) }
         step("Screen capture") { dpm.setScreenCaptureDisabled(admin, s.optBoolean("screenCaptureDisabled")) }
-        step("Status bar") { dpm.setStatusBarDisabled(admin, s.optBoolean("statusBarDisabled")) }
+        val lost = Prefs(context).lostMode
+        step("Status bar") { dpm.setStatusBarDisabled(admin, lost || s.optBoolean("statusBarDisabled")) }
         for ((key, restriction) in RESTRICTIONS) {
             step("Restriction $key") {
                 if (s.optBoolean(key)) dpm.addUserRestriction(admin, restriction) else dpm.clearUserRestriction(admin, restriction)
@@ -86,7 +87,7 @@ object PolicyEnforcer {
         }
 
         // Lock screen message
-        step("Lock screen message") {
+        if (!lost) step("Lock screen message") {
             dpm.setDeviceOwnerLockScreenInfo(admin, s.optString("lockScreenMessage").takeIf { it.isNotBlank() && it != "null" })
         }
 
@@ -119,7 +120,8 @@ object PolicyEnforcer {
         step("Wi-Fi") { applyWifi(context, s.optJSONArray("wifiNetworks") ?: JSONArray()) }
 
         // Kiosk (policy wins over a manual KIOSK_ON command)
-        step("Kiosk") {
+        // Lost mode owns the screen; kiosk is restored when lost mode ends.
+        if (!lost) step("Kiosk") {
             val policyKiosk = s.optString("kioskPackage").takeIf { it.isNotBlank() && it != "null" }
             Kiosk.apply(context, Kiosk.effectivePackage(context, policyKiosk))?.let { throw IllegalStateException(it) }
         }

@@ -44,12 +44,17 @@ function bytes(n) {
   return `${n.toFixed(i > 1 ? 1 : 0)} ${u[i]}`;
 }
 const isAdmin = () => state.me && state.me.role === 'Admin';
+const canOperate = () => state.me && (state.me.role === 'Admin' || state.me.role === 'Helpdesk');
+const HELPDESK_COMMANDS = ['SYNC', 'LOCK', 'RING', 'LOCATE', 'MESSAGE', 'RESET_PASSWORD', 'REBOOT', 'LOST_MODE_ON', 'LOST_MODE_OFF'];
+const maySend = type => isAdmin() || (canOperate() && HELPDESK_COMMANDS.includes(type));
 const adminOnly = html => isAdmin() ? html : '';
+const operatorOnly = html => canOperate() ? html : '';
 
 function onlineBadge(d) {
   if (d.status && d.status !== 'Active') return `<span class="badge">${esc(d.status)}</span>`;
   return d.online ? '<span class="badge ok"><i class="dot"></i>Online</span>' : '<span class="badge"><i class="dot"></i>Offline</span>';
 }
+const riskBadges = d => `${d.lostMode ? '<span class="badge bad">Lost mode</span>' : ''} ${d.isRooted ? '<span class="badge bad">Rooted</span>' : ''} ${d.simChanged ? '<span class="badge warn">SIM changed</span>' : ''}`;
 const complianceBadge = d => d.compliant ? '<span class="badge ok">Compliant</span>' : '<span class="badge warn">Not compliant</span>';
 function battery(d) {
   if (d.batteryLevel == null) return '—';
@@ -95,19 +100,22 @@ const ICONS = {
   apps: icon('<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M17.5 14v7M14 17.5h7"/>'),
   enroll: icon('<rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h-3zM20 14v.01M14 20h.01M17 20h4v-3"/>'),
   audit: icon('<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>'),
+  compliance: icon('<path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>'),
+  alerts: icon('<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/>'),
   settings: icon('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>')
 };
 const NAV = [
-  ['overview', 'Overview'], ['devices', 'Devices'], ['policies', 'Policies'], ['apps', 'Apps'],
+  ['overview', 'Overview'], ['devices', 'Devices'], ['alerts', 'Alerts'], ['compliance', 'Compliance'], ['policies', 'Policies'], ['apps', 'Apps'],
   ['enrollment', 'Enrollment'], ['audit', 'Audit log'], ['settings', 'Settings']
 ];
-const navIcon = { overview: 'overview', devices: 'devices', policies: 'policies', apps: 'apps', enrollment: 'enroll', audit: 'audit', settings: 'settings' };
+const navIcon = { overview: 'overview', devices: 'devices', alerts: 'alerts', compliance: 'compliance', policies: 'policies', apps: 'apps', enrollment: 'enroll', audit: 'audit', settings: 'settings' };
 
 // ---------- auth screens ----------
 async function renderLogin() {
   clearInterval(state.refreshTimer);
-  let needsSetup = false;
-  try { needsSetup = (await api('/api/auth/setup-status')).needsSetup; } catch { }
+  let needsSetup = false, sso = null;
+  try { const st = await api('/api/auth/setup-status'); needsSetup = st.needsSetup; sso = st.ssoEnabled ? st.ssoLabel : null; } catch { }
+  const ssoError = { failed: 'Microsoft sign-in did not complete.', noemail: 'Your Microsoft account has no email address.', notallowed: 'Your Microsoft account has no access to this console. Ask an admin to add your email.' }[new URLSearchParams(location.hash.split('?')[1] || '').get('sso')];
   $('#app').innerHTML = `<div class="auth"><form class="panel" id="auth-form">
     <div class="brand"><div class="brand-mark">${ICONS.devices.replace('stroke="currentColor"', 'stroke="#fff"')}</div><div>MDM Console<small>${needsSetup ? 'First-time setup' : 'Sign in to manage devices'}</small></div></div>
     ${needsSetup ? `<p class="muted" style="margin-top:0">Create the first administrator account.</p>
@@ -116,14 +124,18 @@ async function renderLogin() {
     <label class="field"><span>Username</span><input name="username" autocomplete="username" required></label>
     <label class="field"><span>Password</span><input name="password" type="password" autocomplete="${needsSetup ? 'new-password' : 'current-password'}" required ${needsSetup ? 'minlength="10"' : ''}>
       ${needsSetup ? '<small>At least 10 characters.</small>' : ''}</label>
-    <p class="error" id="auth-error"></p>
+    <label class="field" id="code-field" hidden><span>Authenticator code</span><input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="6-digit code"></label>
+    <p class="error" id="auth-error">${esc(ssoError || '')}</p>
     <button class="primary" style="width:100%;justify-content:center">${needsSetup ? 'Create account' : 'Sign in'}</button>
+    ${sso && !needsSetup ? `<div class="or">or</div><a class="btn" style="width:100%;justify-content:center" href="/api/auth/sso/login">${esc(sso)}</a>` : ''}
   </form></div>`;
   $('#auth-form').addEventListener('submit', async e => {
     e.preventDefault();
     const body = Object.fromEntries(new FormData(e.target));
     try {
-      await api(needsSetup ? '/api/auth/setup' : '/api/auth/login', { method: 'POST', body });
+      const r = await api(needsSetup ? '/api/auth/setup' : '/api/auth/login', { method: 'POST', body });
+      if (r && r.needsCode) { $('#code-field').hidden = false; $('#code-field input').focus(); $('#auth-error').textContent = ''; return; }
+      history.replaceState(null, '', '/#/overview');
       await boot();
     } catch (err) { $('#auth-error').textContent = err.message; }
   });
@@ -134,6 +146,7 @@ async function boot() {
     const me = await api('/api/auth/me');
     state.me = me.user; state.org = me.organizationName;
   } catch { return renderLogin(); }
+  if (location.hash.startsWith('#/login')) history.replaceState(null, '', '/#/overview');
   renderShell();
   route();
 }
@@ -142,11 +155,50 @@ function renderShell() {
   $('#app').innerHTML = `<div class="shell">
     <aside class="side">
       <div class="brand"><div class="brand-mark">${ICONS.devices.replace('stroke="currentColor"', 'stroke="#fff"')}</div><div>MDM Console<small id="org-name">${esc(state.org)}</small></div></div>
-      <nav class="nav">${NAV.map(([k, l]) => `<a href="#/${k}" data-nav="${k}">${ICONS[navIcon[k]]}<span>${l}</span></a>`).join('')}</nav>
-      <div class="side-foot"><b>${esc(state.me.displayName)}</b>${esc(state.me.role)}<br><button class="ghost small" id="logout">Sign out</button></div>
+      <nav class="nav">${NAV.filter(([k]) => k !== 'audit' || !state.me.allowedGroups).map(([k, l]) => `<a href="#/${k}" data-nav="${k}">${ICONS[navIcon[k]]}<span>${l}</span>${k === 'alerts' ? '<em class="count" id="alert-count" hidden></em>' : ''}</a>`).join('')}</nav>
+      <div class="side-foot"><span class="live" id="live" title="Live updates"><i></i><span>Connecting…</span></span>
+        <b>${esc(state.me.displayName)}</b>${esc(state.me.role)}${state.me.allowedGroups ? ` · ${esc(state.me.allowedGroups)}` : ''}<br><button class="ghost small" id="logout">Sign out</button></div>
     </aside>
     <main class="main" id="view"></main></div>`;
-  $('#logout').addEventListener('click', async () => { await api('/api/auth/logout', { method: 'POST' }); state.me = null; renderLogin(); });
+  $('#logout').addEventListener('click', async () => { stopLive(); await api('/api/auth/logout', { method: 'POST' }); state.me = null; renderLogin(); });
+  startLive();
+  refreshAlertCount();
+}
+
+// ---------- live updates (Server-Sent Events) ----------
+function startLive() {
+  stopLive();
+  const es = new EventSource('/api/live');
+  state.live = es;
+  const setStatus = ok => { const el = $('#live'); if (!el) return; el.classList.toggle('on', ok); $('span', el).textContent = ok ? 'Live' : 'Reconnecting…'; };
+  es.onopen = () => setStatus(true);
+  es.onerror = () => setStatus(false);
+  let timer;
+  const kick = (alert) => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      if (alert) refreshAlertCount();
+      if (state.liveRefresh && !document.hidden && !$('#modal-root').innerHTML) state.liveRefresh().catch(() => { });
+    }, 400);
+  };
+  ['device', 'command', 'policy'].forEach(t => es.addEventListener(t, ev => {
+    const data = JSON.parse(ev.data || '{}');
+    if (!state.liveFilter || state.liveFilter(t, data)) kick(false);
+  }));
+  es.addEventListener('alert', ev => {
+    const a = JSON.parse(ev.data || '{}');
+    if (a.severity !== 'info') toast(`Alert: ${a.title}`, a.severity === 'critical');
+    kick(true);
+  });
+}
+function stopLive() { if (state.live) { state.live.close(); state.live = null; } }
+async function refreshAlertCount() {
+  try {
+    const list = await api('/api/alerts');
+    const el = $('#alert-count'); if (!el) return;
+    const n = list.filter(a => a.severity !== 'info').length;
+    el.hidden = n === 0; el.textContent = n > 99 ? '99+' : n;
+  } catch { }
 }
 
 // ---------- router ----------
@@ -155,6 +207,7 @@ const on = (pattern, fn) => routes.push([new RegExp('^' + pattern + '$'), fn]);
 async function route() {
   if (!state.me) return;
   clearInterval(state.refreshTimer);
+  state.liveRefresh = null; state.liveFilter = null;
   const hash = location.hash.replace(/^#/, '') || '/overview';
   const [path, query] = hash.split('?');
   const params = new URLSearchParams(query || '');
@@ -171,10 +224,14 @@ async function route() {
 }
 window.addEventListener('hashchange', route);
 const go = h => { location.hash = h; };
-function autoRefresh(fn, ms = 15000) {
+/** Re-draws the page when a live event arrives (optionally filtered), with a slow polling fallback. */
+function autoRefresh(fn, ms = 60000, filter = null) {
+  state.liveRefresh = fn; state.liveFilter = filter;
   clearInterval(state.refreshTimer);
   state.refreshTimer = setInterval(() => { if (!document.hidden && !$('#modal-root').innerHTML) fn().catch(() => { }); }, ms);
 }
+
+const sevBadge = s => `<span class="badge ${{ critical: 'bad', warning: 'warn', info: 'info' }[s] || ''}">${esc(s)}</span>`;
 
 // ---------- overview ----------
 on('/overview', async view => {
@@ -195,15 +252,22 @@ on('/overview', async view => {
         <div class="tile ${s.nonCompliant ? 'warn' : ''}"><a href="#/devices?status=noncompliant"><div class="label">Not compliant</div><div class="value">${s.nonCompliant}</div></a></div>
         <div class="tile ${s.lowBattery ? 'bad' : ''}"><div class="label">Low battery (&lt;20%)</div><div class="value">${s.lowBattery}</div></div>
         <div class="tile ${s.lowStorage ? 'warn' : ''}"><div class="label">Low storage (&lt;10%)</div><div class="value">${s.lowStorage}</div></div>
+        <div class="tile ${s.openAlerts ? 'warn' : ''}"><a href="#/alerts"><div class="label">Open alerts</div><div class="value">${s.openAlerts}</div></a></div>
+        <div class="tile ${s.lostMode ? 'bad' : ''}"><a href="#/devices?status=lost"><div class="label">Lost mode</div><div class="value">${s.lostMode}</div></a></div>
+        <div class="tile ${s.rooted ? 'bad' : ''}"><div class="label">Rooted</div><div class="value">${s.rooted}</div></div>
         <div class="tile"><div class="label">Kiosk mode</div><div class="value">${s.kiosk}</div></div>
+        <div class="tile"><div class="label">Instant push</div><div class="value">${s.pushEnabled}<span class="of"> / ${s.total}</span></div></div>
         <div class="tile"><div class="label">Pending commands</div><div class="value">${s.pendingCommands}</div></div>
       </div>
       <div class="grid cols-3">
         <div class="panel"><h2>Android versions</h2><div class="bars">${bars(s.byAndroidVersion, 'version')}</div></div>
         <div class="panel"><h2>Models</h2><div class="bars">${bars(s.byModel, 'model')}</div></div>
-        <div class="panel"><h2>Recent activity</h2><ul class="activity">${s.recentActivity.map(a =>
-          `<li><span><b>${esc(a.actor)}</b> ${esc(a.action)}${a.target ? ` · ${esc(a.target)}` : ''}</span><time>${ago(a.at)}</time></li>`).join('') || '<li class="muted">Nothing yet.</li>'}</ul></div>
-      </div>`;
+        <div class="panel"><h2>Recent alerts</h2><ul class="activity">${s.recentAlerts.map(a =>
+          `<li><span>${sevBadge(a.severity)} ${esc(a.title)}</span><time>${ago(a.at)}</time></li>`).join('') || '<li class="muted">No alerts.</li>'}</ul>
+          <a href="#/alerts">All alerts</a></div>
+      </div>
+      ${s.recentActivity.length ? `<div class="panel"><h2>Recent admin activity</h2><ul class="activity">${s.recentActivity.map(a =>
+          `<li><span><b>${esc(a.actor)}</b> ${esc(a.action)}${a.target ? ` · ${esc(a.target)}` : ''}</span><time>${ago(a.at)}</time></li>`).join('')}</ul></div>` : ''}`;
   };
   await draw();
   autoRefresh(draw);
@@ -220,13 +284,13 @@ on('/devices', async (view, params) => {
       <div class="toolbar">
         <input type="search" id="q" placeholder="Search name, serial, IMEI, model…" value="${esc(params.get('search') || '')}">
         <select id="status">
-          ${[['', 'All active'], ['online', 'Online'], ['offline', 'Offline'], ['noncompliant', 'Not compliant'], ['retired', 'Retired / wiped']]
+          ${[['', 'All active'], ['online', 'Online'], ['offline', 'Offline'], ['noncompliant', 'Not compliant'], ['lost', 'Lost mode'], ['retired', 'Retired / wiped']]
             .map(([v, l]) => `<option value="${v}" ${v === status ? 'selected' : ''}>${l}</option>`).join('')}
         </select>
         <select id="group"><option value="">All groups</option>${groups.map(g => `<option>${esc(g)}</option>`).join('')}</select>
       </div>
       <div class="bulkbar" id="bulk" hidden></div>
-      <table><thead><tr>${adminOnly('<th style="width:30px"><input type="checkbox" id="all"></th>')}<th>Device</th><th>Status</th><th>Battery</th><th>Storage</th><th>Policy</th><th>Android</th><th>Last seen</th></tr></thead>
+      <table><thead><tr>${operatorOnly('<th style="width:30px"><input type="checkbox" id="all"></th>')}<th>Device</th><th>Status</th><th>Battery</th><th>Storage</th><th>Policy</th><th>Android</th><th>Last seen</th></tr></thead>
       <tbody id="rows"><tr><td colspan="8" class="empty">Loading…</td></tr></tbody></table>
     </div>`;
   const selected = new Set();
@@ -236,9 +300,9 @@ on('/devices', async (view, params) => {
     devices = await api('/api/devices?' + qs);
     $('#dev-count').textContent = `${devices.length} device${devices.length === 1 ? '' : 's'}`;
     $('#rows').innerHTML = devices.map(d => `<tr class="click" data-id="${d.id}">
-      ${adminOnly(`<td><input type="checkbox" class="sel" value="${d.id}" ${selected.has(d.id) ? 'checked' : ''}></td>`)}
+      ${operatorOnly(`<td><input type="checkbox" class="sel" value="${d.id}" ${selected.has(d.id) ? 'checked' : ''}></td>`)}
       <td><b>${esc(d.name)}</b><div class="sub">${esc([d.manufacturer, d.model].filter(Boolean).join(' '))}${d.group ? ' · ' + esc(d.group) : ''}</div></td>
-      <td>${onlineBadge(d)} ${d.status === 'Active' && !d.compliant ? '<span class="badge warn">!</span>' : ''} ${d.kioskPackage ? '<span class="badge info">Kiosk</span>' : ''}</td>
+      <td>${onlineBadge(d)} ${d.status === 'Active' && !d.compliant ? '<span class="badge warn" title="Not compliant">!</span>' : ''} ${d.kioskPackage ? '<span class="badge info">Kiosk</span>' : ''} ${riskBadges(d)}</td>
       <td>${battery(d)}</td><td>${storage(d)}</td><td>${esc(d.policyName || '—')}</td>
       <td>${esc(d.androidVersion || '—')}</td><td>${ago(d.lastSeenAt)}</td></tr>`).join('')
       || `<tr><td colspan="8" class="empty">No devices match. ${adminOnly('<a href="#/enrollment">Enroll your first device</a>.')}</td></tr>`;
@@ -249,10 +313,9 @@ on('/devices', async (view, params) => {
     const bar = $('#bulk');
     bar.hidden = selected.size === 0;
     bar.innerHTML = `<b>${selected.size} selected</b>
-      <button class="small" data-c="SYNC">Sync</button><button class="small" data-c="LOCK">Lock</button>
-      <button class="small" data-c="RING">Ring</button><button class="small" data-c="LOCATE">Locate</button>
-      <button class="small" data-c="MESSAGE">Message…</button><button class="small" data-c="REBOOT">Reboot</button>
-      <button class="small" data-c="INSTALL_APP">Install app…</button><button class="small" data-c="POLICY">Assign policy…</button>
+      ${[['SYNC', 'Sync'], ['LOCK', 'Lock'], ['RING', 'Ring'], ['LOCATE', 'Locate'], ['MESSAGE', 'Message…'], ['REBOOT', 'Reboot'], ['INSTALL_APP', 'Install app…']]
+        .filter(([c]) => maySend(c)).map(([c, l]) => `<button class="small" data-c="${c}">${l}</button>`).join('')}
+      ${adminOnly('<button class="small" data-c="POLICY">Assign policy…</button>')}
       <button class="small ghost" data-c="CLEAR">Clear</button>`;
     $$('button', bar).forEach(b => b.addEventListener('click', () => bulk(b.dataset.c)));
   };
@@ -326,6 +389,15 @@ async function commandPayload(type, device) {
       actions: [{ label: 'Cancel' }, { label: 'Start kiosk', cls: 'primary', handler: m => ({ packageName: $('#kp', m).value.trim() }) }]
     });
   }
+  if (type === 'LOST_MODE_ON') {
+    return modal({
+      title: 'Turn on lost mode',
+      body: `<p class="muted">Locks the phone to a full-screen message, keeps it from being used, and reports its location every minute until you turn lost mode off.</p>
+        <label class="field"><span>Message on screen</span><textarea id="lm" rows="3">This device is lost. Please call the number below to return it.</textarea></label>
+        <label class="field"><span>Contact phone number</span><input id="lp" placeholder="+91 …"></label>`,
+      actions: [{ label: 'Cancel' }, { label: 'Turn on lost mode', cls: 'danger solid', handler: m => ({ message: $('#lm', m).value.trim(), phone: $('#lp', m).value.trim() }) }]
+    });
+  }
   if (type === 'RING') return { seconds: 30 };
   return {};
 }
@@ -333,7 +405,7 @@ async function commandPayload(type, device) {
 // ---------- device detail ----------
 const COMMAND_LABELS = {
   SYNC: 'Sync now', LOCK: 'Lock screen', RING: 'Ring', LOCATE: 'Locate', MESSAGE: 'Send message', RESET_PASSWORD: 'Reset passcode',
-  REBOOT: 'Reboot', INSTALL_APP: 'Install app', UNINSTALL_APP: 'Uninstall app', HIDE_APP: 'Hide app', UNHIDE_APP: 'Unhide app',
+  REBOOT: 'Reboot', INSTALL_APP: 'Install app', LOST_MODE_ON: 'Lost mode on', LOST_MODE_OFF: 'Lost mode off', UNINSTALL_APP: 'Uninstall app', HIDE_APP: 'Hide app', UNHIDE_APP: 'Unhide app',
   CLEAR_APP_DATA: 'Clear app data', KIOSK_ON: 'Kiosk on', KIOSK_OFF: 'Kiosk off', WIPE: 'Factory reset', RETIRE: 'Remove management'
 };
 const statusBadge = s => `<span class="badge ${{ Succeeded: 'ok', Failed: 'bad', Pending: 'info', Sent: 'info' }[s] || ''}">${esc(s)}</span>`;
@@ -347,14 +419,19 @@ on('/devices/([0-9a-f-]+)', async (view, params, id) => {
     view.innerHTML = `
       <div class="crumb"><a href="#/devices">Devices</a> /</div>
       <div class="page-head"><div><h1>${esc(d.name)} ${adminOnly(`<button class="ghost small" id="rename" title="Rename">✎</button>`)}</h1>
-        <div class="sub">${onlineBadge(d)} ${active ? complianceBadge(d) : ''} ${d.kioskPackage ? `<span class="badge info">Kiosk: ${esc(d.kioskPackage)}</span>` : ''}
+        <div class="sub">${onlineBadge(d)} ${active ? complianceBadge(d) : ''} ${d.kioskPackage ? `<span class="badge info">Kiosk: ${esc(d.kioskPackage)}</span>` : ''} ${riskBadges(d)}
+        ${d.pushEnabled ? '<span class="badge info" title="Commands arrive within seconds">Instant push</span>' : ''}
         · ${esc([d.manufacturer, d.model].filter(Boolean).join(' '))} · last seen ${ago(d.lastSeenAt)}</div></div></div>
-      ${active && isAdmin() ? `<div class="panel"><div class="actions-grid">
-        ${['SYNC', 'LOCK', 'RING', 'LOCATE', 'MESSAGE', 'RESET_PASSWORD', 'INSTALL_APP', 'REBOOT'].map(c => `<button data-cmd="${c}">${COMMAND_LABELS[c]}</button>`).join('')}
-        ${d.kioskPackage ? '<button data-cmd="KIOSK_OFF">Exit kiosk</button>' : '<button data-cmd="KIOSK_ON">Kiosk mode…</button>'}
+      ${d.lostMode ? `<div class="notice bad"><b>Lost mode is on</b> since ${dt(d.lostModeSince)}. ${esc(d.lostModeMessage || '')}${d.lostModePhone ? ` · ${esc(d.lostModePhone)}` : ''}
+        The phone reports its location every minute; see the Location tab. ${maySend('LOST_MODE_OFF') ? '<button class="small" data-cmd="LOST_MODE_OFF">Turn off lost mode</button>' : ''}</div>` : ''}
+      ${active && canOperate() ? `<div class="panel"><div class="actions-grid">
+        ${['SYNC', 'LOCK', 'RING', 'LOCATE', 'MESSAGE', 'RESET_PASSWORD', 'INSTALL_APP', 'REBOOT'].filter(maySend).map(c => `<button data-cmd="${c}">${COMMAND_LABELS[c]}</button>`).join('')}
+        ${isAdmin() ? (d.kioskPackage ? '<button data-cmd="KIOSK_OFF">Exit kiosk</button>' : '<button data-cmd="KIOSK_ON">Kiosk mode…</button>') : ''}
+        ${d.lostMode ? '' : '<button class="danger" data-cmd="LOST_MODE_ON">Lost mode…</button>'}
         <span style="flex:1"></span>
-        <button class="danger" data-cmd="RETIRE">Remove management</button><button class="danger solid" data-cmd="WIPE">Factory reset</button>
+        ${adminOnly('<button class="danger" data-cmd="RETIRE">Remove management</button><button class="danger solid" data-cmd="WIPE">Factory reset</button>')}
       </div></div>` : ''}
+      ${d.simChanged ? `<div class="notice">The SIM card changed. Now: ${esc(d.simInfo || 'no SIM')}. ${adminOnly('<button class="small" id="accept-sim">Accept this SIM</button>')}</div>` : ''}
       ${!active && isAdmin() ? `<div class="notice">This device is ${esc(d.status.toLowerCase())} and no longer checks in. <button class="small danger" id="delete">Delete record</button></div>` : ''}
       ${d.policyError ? `<div class="notice">The device reported a policy problem: ${esc(d.policyError)}</div>` : ''}
       <div class="tabs">${[['overview', 'Overview'], ['apps', `Apps${d.installedApps ? ` (${d.installedApps.filter(a => !a.system).length})` : ''}`], ['commands', 'Commands'], ['location', 'Location']]
@@ -362,6 +439,9 @@ on('/devices/([0-9a-f-]+)', async (view, params, id) => {
       <div id="tab"></div>`;
     $$('[data-cmd]', view).forEach(b => b.addEventListener('click', () => sendCommand(d, b.dataset.cmd, draw)));
     $('#rename') && $('#rename').addEventListener('click', () => editDevice(d, policies, draw));
+    $('#accept-sim') && $('#accept-sim').addEventListener('click', async () => {
+      try { await api(`/api/devices/${id}/accept-sim`, { method: 'POST' }); toast('SIM accepted'); draw(); } catch (e) { fail(e); }
+    });
     $('#delete') && $('#delete').addEventListener('click', async () => {
       if (!await confirmDialog('Delete record', `Delete ${esc(d.name)} and its history from the console?`, 'Delete', true)) return;
       await api('/api/devices/' + id, { method: 'DELETE' }); toast('Deleted'); go('/devices');
@@ -369,7 +449,7 @@ on('/devices/([0-9a-f-]+)', async (view, params, id) => {
     await TABS[tab]($('#tab'), d, draw);
   };
   await draw();
-  autoRefresh(draw, 10000);
+  autoRefresh(draw, 60000, (t, data) => t === 'policy' || data.id === id || data.deviceId === id);
 });
 
 async function sendCommand(d, type, after, payloadOverride) {
@@ -394,7 +474,7 @@ async function sendCommand(d, type, after, payloadOverride) {
     const payload = payloadOverride ?? await commandPayload(type, d);
     if (payload === null) return;
     await api(`/api/devices/${d.id}/commands`, { method: 'POST', body: { type, payload } });
-    toast(`${COMMAND_LABELS[type] || type} sent. ${d.online ? 'The device should act within a minute.' : 'It runs when the device next checks in.'}`);
+    toast(`${COMMAND_LABELS[type] || type} sent. ${d.pushEnabled ? 'The device was woken by push.' : d.online ? 'The device should act within a minute.' : 'It runs when the device next checks in.'}`);
     after && after();
   } catch (e) { fail(e); }
 }
@@ -437,11 +517,23 @@ const TABS = {
         <dt>Encryption</dt><dd>${d.isEncrypted == null ? '—' : d.isEncrypted ? '<span class="badge ok">Encrypted</span>' : '<span class="badge bad">Not encrypted</span>'}</dd>
         <dt>Policy</dt><dd>${d.policyId ? `<a href="#/policies/${d.policyId}">${esc(d.policyName)}</a> · v${d.appliedPolicyVersion} of v${d.policyVersion} applied` : '—'}</dd>
         <dt>Check-in</dt><dd>Every ${d.checkInIntervalSeconds}s · last ${dt(d.lastSeenAt)}</dd>
+        <dt>Push</dt><dd>${d.pushEnabled ? `<span class="badge ok">Registered</span> ${ago(d.fcmTokenAt)}` : '<span class="badge">Not registered</span>'}</dd>
+        <dt>Root check</dt><dd>${d.isRooted == null ? '—' : d.isRooted ? `<span class="badge bad">Rooted</span> ${esc(d.rootReason || '')}` : '<span class="badge ok">Passed</span>'}</dd>
+        <dt>SIM</dt><dd>${esc(d.simInfo || '—')}</dd>
       </dl></div></div>
+      <div class="panel" id="violations"><h2>Compliance</h2><p class="muted">Loading…</p></div>
       <div class="panel"><h2>Last known location</h2>${d.latitude != null
         ? `${mapFrame(d.latitude, d.longitude)}<p class="muted">${d.latitude.toFixed(5)}, ${d.longitude.toFixed(5)} · ±${Math.round(d.locationAccuracy || 0)} m · ${dt(d.locationAt)}
           · <a target="_blank" rel="noopener" href="https://www.google.com/maps?q=${d.latitude},${d.longitude}">Open in Google Maps</a></p>`
         : '<p class="muted">No location reported yet. Use Locate, or turn on location tracking in the policy.</p>'}</div>`;
+    const vs = await api(`/api/devices/${d.id}/violations`);
+    const openV = vs.filter(v => !v.resolvedAt);
+    $('#violations').innerHTML = `<h2>Compliance</h2>
+      ${!d.policyApplied ? `<p><span class="badge warn">Policy</span> ${d.policyError ? esc(d.policyError) : 'The latest policy version has not been applied yet.'}</p>` : ''}
+      ${openV.length ? `<table><thead><tr><th>Rule</th><th>Problem</th><th>Since</th><th>Action</th></tr></thead><tbody>${openV.map(v =>
+        `<tr><td><b>${esc(v.ruleName)}</b></td><td>${esc(v.details)}</td><td>${ago(v.detectedAt)}</td><td>${v.actionTakenAt ? `Taken ${ago(v.actionTakenAt)}` : 'Pending'}</td></tr>`).join('')}</tbody></table>`
+        : d.policyApplied ? '<p class="muted">No problems. The device meets every compliance rule.</p>' : ''}
+      ${vs.length > openV.length ? `<p class="muted">${vs.length - openV.length} resolved issue(s) in history.</p>` : ''}`;
   },
 
   async apps(el, d, after) {
@@ -482,7 +574,7 @@ const TABS = {
       ${cmds.map(c => `<tr><td><b>${esc(COMMAND_LABELS[c.type] || c.type)}</b>${c.payload && c.payload.packageName ? `<div class="sub mono">${esc(c.payload.packageName)}</div>` : ''}${c.payload && c.payload.text ? `<div class="sub">${esc(c.payload.text)}</div>` : ''}</td>
         <td>${statusBadge(c.status)}</td><td class="sub">${esc(c.result || '')}</td><td>${esc(c.createdBy || '')}</td>
         <td>${dt(c.createdAt)}</td><td>${dt(c.completedAt)}</td>
-        <td>${isAdmin() && (c.status === 'Pending' || c.status === 'Sent') ? `<button class="small" data-cancel="${c.id}">Cancel</button>` : ''}</td></tr>`).join('')
+        <td>${maySend(c.type) && (c.status === 'Pending' || c.status === 'Sent') ? `<button class="small" data-cancel="${c.id}">Cancel</button>` : ''}</td></tr>`).join('')
         || '<tr><td colspan="7" class="empty">No commands sent yet.</td></tr>'}</tbody></table></div>`;
     $$('[data-cancel]', el).forEach(b => b.addEventListener('click', async () => {
       try { await api(`/api/commands/${b.dataset.cancel}/cancel`, { method: 'POST' }); toast('Cancelled'); after(); } catch (e) { fail(e); }
@@ -765,17 +857,128 @@ on('/audit', async (view, params) => {
   $('#as').addEventListener('change', e => nav(1, e.target.value));
 });
 
+// ---------- alerts ----------
+on('/alerts', async (view, params) => {
+  const all = params.get('all') === '1';
+  const draw = async () => {
+    const list = await api('/api/alerts' + (all ? '?all=true' : ''));
+    view.innerHTML = `<div class="page-head"><div><h1>Alerts</h1><div class="sub">Compliance problems, automatic actions and enrollments. ${adminOnly('Forward them to Teams or Slack in <a href="#/settings">Settings</a>.')}</div></div>
+      <div class="btn-row"><a class="btn" href="#/alerts${all ? '' : '?all=1'}">${all ? 'Show open only' : 'Show acknowledged too'}</a>
+      ${operatorOnly(list.some(a => !a.acknowledged) ? '<button class="primary" id="ackall">Acknowledge all</button>' : '')}</div></div>
+      <div class="panel flush"><table><thead><tr><th>When</th><th>Severity</th><th>Alert</th><th>Device</th><th></th></tr></thead><tbody>
+      ${list.map(a => `<tr><td>${dt(a.at)}</td><td>${sevBadge(a.severity)}</td><td><b>${esc(a.title)}</b>${a.details ? `<div class="sub">${esc(a.details)}</div>` : ''}</td>
+        <td>${a.deviceId ? `<a href="#/devices/${a.deviceId}">${esc(a.deviceName || 'Device')}</a>` : '—'}</td>
+        <td>${a.acknowledged ? `<span class="sub">Ack by ${esc(a.acknowledgedBy || '')}</span>` : operatorOnly(`<button class="small" data-ack="${a.id}">Acknowledge</button>`)}</td></tr>`).join('')
+        || '<tr><td colspan="5" class="empty">No open alerts. 🎉</td></tr>'}</tbody></table></div>`;
+    const ack = async ids => { try { await api('/api/alerts/ack', { method: 'POST', body: ids }); refreshAlertCount(); draw(); } catch (e) { fail(e); } };
+    $$('[data-ack]', view).forEach(b => b.addEventListener('click', () => ack([+b.dataset.ack])));
+    $('#ackall') && $('#ackall').addEventListener('click', () => ack(list.filter(a => !a.acknowledged).map(a => a.id)));
+  };
+  await draw();
+  autoRefresh(draw, 60000, () => false);
+  state.liveRefresh = draw; state.liveFilter = () => false; // alert events still refresh via kick(true)
+});
+
+// ---------- compliance ----------
+const CONDITIONS = {
+  NO_PASSCODE: ['No screen lock', null], NOT_ENCRYPTED: ['Storage not encrypted', null],
+  PATCH_OLD: ['Security patch older than', 'days'], OFFLINE_HOURS: ['Offline for more than', 'hours'],
+  ROOTED: ['Rooted or tampered', null], SIM_CHANGED: ['SIM card changed', null],
+  POLICY_FAILED: ['Policy could not be applied', null], LOW_STORAGE: ['Free storage below', '%']
+};
+const ACTIONS = { ALERT: 'Alert only', MESSAGE: 'Message the user', LOCK: 'Lock the screen', LOST_MODE: 'Turn on lost mode', WIPE: 'Factory reset (wipe)' };
+const condText = r => { const [l, u] = CONDITIONS[r.condition] || [r.condition]; return u ? `${l} ${r.threshold} ${u}` : l; };
+
+on('/compliance', async view => {
+  const draw = async () => {
+    const [rules, open, groups] = await Promise.all([api('/api/compliance/rules'), api('/api/compliance/violations'), api('/api/devices/groups')]);
+    view.innerHTML = `<div class="page-head"><div><h1>Compliance</h1><div class="sub">Rules every device is checked against on each check-in and every 5 minutes. A rule can act on its own after a grace period.</div></div>
+      ${adminOnly('<button class="primary" id="newrule">+ New rule</button>')}</div>
+      <div class="panel flush"><table><thead><tr><th>Rule</th><th>Condition</th><th>Then</th><th>Applies to</th><th>Failing now</th>${adminOnly('<th></th>')}</tr></thead><tbody>
+      ${rules.map(r => `<tr><td><b>${esc(r.name)}</b> ${r.enabled ? '' : '<span class="badge">Off</span>'}</td><td>${esc(condText(r))}</td>
+        <td>${esc(ACTIONS[r.action])}${r.action !== 'ALERT' ? `<div class="sub">after ${r.graceMinutes} min</div>` : ''}</td><td>${esc(r.group || 'All devices')}</td>
+        <td>${r.openViolations ? `<span class="badge warn">${r.openViolations}</span>` : '<span class="badge ok">0</span>'}</td>
+        ${adminOnly(`<td class="btn-row" style="justify-content:flex-end"><button class="small" data-edit="${r.id}">Edit</button><button class="small danger" data-del="${r.id}">Delete</button></td>`)}</tr>`).join('')
+        || '<tr><td colspan="6" class="empty">No rules.</td></tr>'}</tbody></table></div>
+      <h3>Devices failing right now</h3>
+      <div class="panel flush"><table><thead><tr><th>Device</th><th>Rule</th><th>Problem</th><th>Since</th><th>Automatic action</th></tr></thead><tbody>
+      ${open.map(v => `<tr class="click" data-dev="${v.deviceId}"><td><b>${esc(v.deviceName)}</b></td><td>${esc(v.ruleName)}</td><td class="sub">${esc(v.details)}</td><td>${ago(v.detectedAt)}</td>
+        <td>${v.action === 'ALERT' ? '—' : v.actionTakenAt ? `${esc(ACTIONS[v.action])} sent ${ago(v.actionTakenAt)}` : `${esc(ACTIONS[v.action])} ${graceLeft(v)}`}</td></tr>`).join('')
+        || '<tr><td colspan="5" class="empty">Every device is compliant.</td></tr>'}</tbody></table></div>`;
+    $$('tr[data-dev]', view).forEach(tr => tr.addEventListener('click', () => go('/devices/' + tr.dataset.dev)));
+    $('#newrule') && $('#newrule').addEventListener('click', () => editRule(null, groups, draw));
+    $$('[data-edit]', view).forEach(b => b.addEventListener('click', () => editRule(rules.find(r => r.id === +b.dataset.edit), groups, draw)));
+    $$('[data-del]', view).forEach(b => b.addEventListener('click', async () => {
+      const r = rules.find(x => x.id === +b.dataset.del);
+      if (!await confirmDialog('Delete rule', `Delete "${esc(r.name)}"?`, 'Delete', true)) return;
+      try { await api('/api/compliance/rules/' + r.id, { method: 'DELETE' }); draw(); } catch (e) { fail(e); }
+    }));
+  };
+  await draw();
+  autoRefresh(draw);
+});
+function graceLeft(v) {
+  const left = Math.ceil((new Date(v.detectedAt).getTime() + v.graceMinutes * 60000 - Date.now()) / 60000);
+  return left > 0 ? `in ${left} min` : 'due now';
+}
+
+async function editRule(r, groups, after) {
+  r = r || { name: '', enabled: true, condition: 'NO_PASSCODE', threshold: 0, graceMinutes: 60, action: 'ALERT', actionMessage: '', group: '' };
+  const ok = await modal({
+    title: r.id ? 'Edit rule' : 'New compliance rule',
+    body: `<form id="rf"><label class="field"><span>Name</span><input name="name" value="${esc(r.name)}" required></label>
+      <div class="grid cols-2"><label class="field"><span>When</span><select name="condition">${Object.entries(CONDITIONS).map(([k, [l]]) => `<option value="${k}" ${k === r.condition ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+      <label class="field" id="thr"><span>Threshold</span><input name="threshold" type="number" min="0" value="${r.threshold}"><small id="thru"></small></label></div>
+      <div class="grid cols-2"><label class="field"><span>Then</span><select name="action">${Object.entries(ACTIONS).map(([k, l]) => `<option value="${k}" ${k === r.action ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+      <label class="field"><span>After (minutes)</span><input name="graceMinutes" type="number" min="0" value="${r.graceMinutes}"><small>Time the user has to fix it first.</small></label></div>
+      <label class="field" id="msgf"><span>Message shown on the device</span><input name="actionMessage" value="${esc(r.actionMessage || '')}"></label>
+      <label class="field"><span>Applies to group</span><select name="group"><option value="">All devices</option>${groups.map(g => `<option ${g === r.group ? 'selected' : ''}>${esc(g)}</option>`).join('')}</select></label>
+      <label class="check"><input type="checkbox" name="enabled" ${r.enabled ? 'checked' : ''}><span>Rule is on</span></label>
+      <div class="notice" id="wipewarn" hidden>Automatic wipe erases devices without anyone confirming. Use a long grace period.</div></form>`,
+    onOpen: m => {
+      const f = $('#rf', m);
+      const sync = () => {
+        const unit = CONDITIONS[f.condition.value][1];
+        $('#thr', m).hidden = !unit; $('#thru', m).textContent = unit || '';
+        $('#msgf', m).hidden = !['MESSAGE', 'LOST_MODE'].includes(f.action.value);
+        $('#wipewarn', m).hidden = f.action.value !== 'WIPE';
+      };
+      f.condition.addEventListener('change', sync); f.action.addEventListener('change', sync); sync();
+    },
+    actions: [{ label: 'Cancel' }, { label: 'Save rule', cls: 'primary', handler: m => {
+      const f = $('#rf', m);
+      const body = { name: f.name.value, enabled: f.enabled.checked, condition: f.condition.value, threshold: +f.threshold.value || 0,
+        graceMinutes: +f.graceMinutes.value || 0, action: f.action.value, actionMessage: f.actionMessage.value, group: f.group.value || null };
+      return api(r.id ? '/api/compliance/rules/' + r.id : '/api/compliance/rules', { method: r.id ? 'PUT' : 'POST', body });
+    } }]
+  });
+  if (ok) { toast('Rule saved and checked against all devices'); after(); }
+}
+
 // ---------- settings ----------
 on('/settings', async view => {
-  const [s, users] = await Promise.all([api('/api/settings'), isAdmin() ? api('/api/users') : Promise.resolve([])]);
+  const [s, users, groups] = await Promise.all([api('/api/settings'), isAdmin() ? api('/api/users') : Promise.resolve([]), api('/api/devices/groups')]);
   const ro = isAdmin() ? '' : 'disabled';
+  const fb = s.firebase;
   view.innerHTML = `<div class="page-head"><div><h1>Settings</h1></div></div>
     <div class="grid cols-2"><div>
       <div class="panel"><h2>Organization</h2><form id="sf">
         <label class="field"><span>Organization name</span><input name="organizationName" value="${esc(s.organizationName || '')}" ${ro}><small>Shown on devices as "Managed by …".</small></label>
         <label class="field"><span>Public server URL</span><input name="publicBaseUrl" value="${esc(s.publicBaseUrl || '')}" placeholder="https://mdm.yourcompany.com" ${ro}>
           <small>The address phones use to reach this server. Must be HTTPS with a valid certificate for QR enrollment. Now: <code>${esc(s.effectiveBaseUrl)}</code></small></label>
-        ${adminOnly('<button class="primary">Save</button>')}</form></div>
+        ${adminOnly(`<label class="field"><span>Alert webhook</span><input name="webhookUrl" value="${esc(s.webhookUrl || '')}" placeholder="https://… (Teams, Slack, or any HTTPS endpoint)">
+          <small>Every alert is POSTed here as JSON with a <code>text</code> field.</small></label>`)}
+        ${adminOnly('<div class="btn-row"><button class="primary">Save</button><button type="button" id="testhook">Send test alert</button></div>')}</form></div>
+      <div class="panel"><h2>Instant push (Firebase Cloud Messaging)</h2>
+        <p>${fb.clientConfigured && fb.canSend ? `<span class="badge ok">On</span> Project <code>${esc(fb.projectId)}</code>. Commands reach phones within seconds.`
+          : '<span class="badge">Off</span> Phones pick up commands at their next check-in (default every 60 s).'}</p>
+        <dl class="kv"><dt>App config</dt><dd>${fb.clientConfigured ? '<span class="badge ok">google-services.json uploaded</span>' : 'Not uploaded'}</dd>
+          <dt>Server key</dt><dd>${fb.canSend ? '<span class="badge ok">Service account uploaded</span>' : 'Not uploaded'}</dd></dl>
+        ${adminOnly(`<form id="fbf" style="margin-top:12px">
+          <label class="field"><span>google-services.json</span><input type="file" name="googleServices" accept=".json"><small>Firebase console → Project settings → Add Android app with package <code>com.webapp.mdmagent</code> → download.</small></label>
+          <label class="field"><span>Service account key (.json)</span><input type="file" name="serviceAccount" accept=".json"><small>Project settings → Service accounts → Generate new private key. Stored only on this server.</small></label>
+          <div class="btn-row"><button class="primary">Upload</button>${fb.clientConfigured || fb.canSend ? '<button type="button" class="danger" id="fbdel">Turn off push</button>' : ''}</div></form>`)}
+      </div>
       <div class="panel"><h2>Android agent</h2>
         ${s.agent.uploaded ? `<dl class="kv"><dt>Status</dt><dd><span class="badge ok">Uploaded</span></dd><dt>Version</dt><dd>${esc(s.agent.version || '—')}</dd>
           <dt>Uploaded</dt><dd>${dt(s.agent.uploadedAt)}</dd><dt>Checksum</dt><dd class="mono" style="font-size:11px">${esc(s.agent.sha256)}</dd>
@@ -784,18 +987,37 @@ on('/settings', async view => {
         ${adminOnly(`<form id="af" class="btn-row"><input type="file" name="file" accept=".apk" required style="flex:2"><input name="version" placeholder="Version, e.g. 1.0.0" style="flex:1"><button class="primary">Upload</button></form>`)}
       </div></div>
     <div>
-      ${adminOnly(`<div class="panel"><h2>Console users</h2><table><thead><tr><th>User</th><th>Role</th><th>Last sign-in</th><th></th></tr></thead><tbody>
-        ${users.map(u => `<tr><td><b>${esc(u.displayName)}</b><div class="sub">${esc(u.username)}</div></td><td><span class="badge ${u.role === 'Admin' ? 'info' : ''}">${esc(u.role)}</span></td>
-          <td>${ago(u.lastLoginAt)}</td><td>${u.username === state.me.username ? '' : `<button class="small danger" data-del="${u.id}">Remove</button>`}</td></tr>`).join('')}</tbody></table>
-        <p><button class="small" id="adduser">+ Add user</button></p></div>`)}
-      <div class="panel"><h2>Change your password</h2><form id="pwf">
+      <div class="panel"><h2>Your account</h2>
+        <dl class="kv"><dt>Signed in as</dt><dd>${esc(state.me.username)} (${esc(state.me.role)})</dd>
+          <dt>Two-factor sign-in</dt><dd>${state.me.twoFactor ? '<span class="badge ok">On</span> <button class="small" id="tfa-off">Turn off</button>' : '<span class="badge warn">Off</span> <button class="small primary" id="tfa-on">Set up</button>'}</dd></dl>
+        <h3>Change password</h3><form id="pwf">
         <label class="field"><span>Current password</span><input type="password" name="currentPassword" autocomplete="current-password" required></label>
         <label class="field"><span>New password</span><input type="password" name="newPassword" autocomplete="new-password" minlength="10" required></label>
         <button class="primary">Change password</button></form></div>
+      ${adminOnly(`<div class="panel"><h2>Single sign-on</h2>
+        <p>${s.sso.enabled ? `<span class="badge ok">On</span> Microsoft Entra ID tenant <code>${esc(s.sso.tenantId)}</code>. ${s.sso.autoProvisionRole ? `New users get the ${esc(s.sso.autoProvisionRole)} role.` : 'Only users added below (matched by email) can sign in.'}`
+          : '<span class="badge">Off</span> Set <code>Mdm:EntraId</code> in appsettings.json to let staff sign in with their Microsoft work account. See docs/DEPLOY-IIS.md.'}</p></div>
+      <div class="panel"><h2>Console users</h2><table><thead><tr><th>User</th><th>Role</th><th>Devices</th><th>2FA</th><th>Last sign-in</th><th></th></tr></thead><tbody>
+        ${users.map(u => `<tr><td><b>${esc(u.displayName)}</b><div class="sub">${esc(u.username)}${u.email && u.email !== u.username ? ` · ${esc(u.email)}` : ''}</div></td>
+          <td><span class="badge ${u.role === 'Admin' ? 'info' : ''}">${esc(u.role)}</span></td><td class="sub">${esc(u.allowedGroups || 'All')}</td>
+          <td>${u.twoFactor ? '<span class="badge ok">On</span>' : '<span class="sub">Off</span>'}</td>
+          <td>${ago(u.lastLoginAt)}</td><td class="btn-row" style="justify-content:flex-end"><button class="small" data-edit="${u.id}">Edit</button>${u.username === state.me.username ? '' : `<button class="small danger" data-del="${u.id}">Remove</button>`}</td></tr>`).join('')}</tbody></table>
+        <p><button class="small" id="adduser">+ Add user</button></p>
+        <p class="muted">Admin: everything. Helpdesk: lock, locate, ring, message, passcode reset, reboot, lost mode. Viewer: read-only. Limit any user to certain device groups.</p></div>`)}
     </div></div>`;
+
   $('#sf').addEventListener('submit', async e => {
     e.preventDefault();
     try { await api('/api/settings', { method: 'PUT', body: Object.fromEntries(new FormData(e.target)) }); toast('Saved'); const me = await api('/api/auth/me'); state.org = me.organizationName; $('#org-name').textContent = state.org; route(); } catch (err) { fail(err); }
+  });
+  $('#testhook') && $('#testhook').addEventListener('click', async () => { try { await api('/api/settings/test-webhook', { method: 'POST' }); toast('Test alert sent'); } catch (e) { fail(e); } });
+  $('#fbf') && $('#fbf').addEventListener('submit', async e => {
+    e.preventDefault();
+    try { await api('/api/settings/firebase', { method: 'POST', body: new FormData(e.target) }); toast('Firebase settings saved. Phones register at their next check-in.'); route(); } catch (err) { fail(err); }
+  });
+  $('#fbdel') && $('#fbdel').addEventListener('click', async () => {
+    if (!await confirmDialog('Turn off push', 'Remove the Firebase files? Phones go back to checking in on their timer.', 'Turn off', true)) return;
+    try { await api('/api/settings/firebase', { method: 'DELETE' }); route(); } catch (e) { fail(e); }
   });
   $('#af') && $('#af').addEventListener('submit', async e => {
     e.preventDefault();
@@ -806,17 +1028,55 @@ on('/settings', async view => {
     e.preventDefault();
     try { await api('/api/auth/password', { method: 'POST', body: Object.fromEntries(new FormData(e.target)) }); toast('Password changed'); e.target.reset(); } catch (err) { fail(err); }
   });
+  $('#tfa-on') && $('#tfa-on').addEventListener('click', async () => {
+    try {
+      const setup = await api('/api/auth/2fa/setup', { method: 'POST' });
+      const ok = await modal({
+        title: 'Set up two-factor sign-in',
+        body: `<ol class="steps"><li>Open Microsoft Authenticator, Google Authenticator or a similar app.</li><li>Scan this code (or type the key).</li><li>Enter the 6-digit code it shows.</li></ol>
+          <img class="qr" style="width:220px;margin:14px auto" src="${setup.qr}" alt="Authenticator QR code"><p class="muted" style="text-align:center">Key: <code>${esc(setup.secret)}</code></p>
+          <label class="field"><span>Code</span><input id="tc" inputmode="numeric" maxlength="8" autocomplete="one-time-code"></label>`,
+        actions: [{ label: 'Cancel' }, { label: 'Turn on', cls: 'primary', handler: m => api('/api/auth/2fa/enable', { method: 'POST', body: { code: $('#tc', m).value } }) }]
+      });
+      if (ok) { state.me.twoFactor = true; toast('Two-factor sign-in is on'); route(); }
+    } catch (e) { fail(e); }
+  });
+  $('#tfa-off') && $('#tfa-off').addEventListener('click', async () => {
+    const ok = await modal({
+      title: 'Turn off two-factor sign-in', body: '<label class="field"><span>Your password</span><input id="pw" type="password"></label>',
+      actions: [{ label: 'Cancel' }, { label: 'Turn off', cls: 'danger solid', handler: m => api('/api/auth/2fa/disable', { method: 'POST', body: { password: $('#pw', m).value } }) }]
+    });
+    if (ok) { state.me.twoFactor = false; route(); }
+  });
+  const userForm = (u = {}) => `<form id="uf">
+    ${u.id ? '' : '<label class="field"><span>Username</span><input name="username" required></label>'}
+    <label class="field"><span>Display name</span><input name="displayName" value="${esc(u.displayName || '')}"></label>
+    <label class="field"><span>Work email</span><input name="email" type="email" value="${esc(u.email || '')}"><small>Used to match Microsoft sign-in.</small></label>
+    <label class="field"><span>Role</span><select name="role">${[['Admin', 'Admin: full control'], ['Helpdesk', 'Helpdesk: support actions only'], ['Viewer', 'Viewer: read-only']]
+      .map(([v, l]) => `<option value="${v}" ${u.role === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+    <label class="field"><span>Device groups</span><input name="allowedGroups" value="${esc(u.allowedGroups || '')}" placeholder="All devices" list="grouplist"><datalist id="grouplist">${groups.map(g => `<option>${esc(g)}</option>`).join('')}</datalist>
+      <small>Comma-separated. Leave empty for all devices.</small></label>
+    <label class="field"><span>${u.id ? 'New password (optional)' : 'Temporary password'}</span><input name="${u.id ? 'newPassword' : 'password'}" type="text" minlength="10" ${u.id ? '' : 'required'} autocomplete="off"><small>At least 10 characters.</small></label>
+    ${u.id && u.twoFactor ? '<label class="check"><input type="checkbox" name="resetTwoFactor"><span>Reset two-factor sign-in (lost phone)</span></label>' : ''}</form>`;
   $('#adduser') && $('#adduser').addEventListener('click', async () => {
     const ok = await modal({
-      title: 'Add console user',
-      body: `<form id="uf"><label class="field"><span>Username</span><input name="username" required></label>
-        <label class="field"><span>Display name</span><input name="displayName"></label>
-        <label class="field"><span>Temporary password</span><input name="password" type="text" minlength="10" required autocomplete="off"><small>At least 10 characters. Ask them to change it.</small></label>
-        <label class="field"><span>Role</span><select name="role"><option value="Admin">Admin: full control</option><option value="Viewer">Viewer: read-only</option></select></label></form>`,
+      title: 'Add console user', body: userForm(),
       actions: [{ label: 'Cancel' }, { label: 'Add', cls: 'primary', handler: m => api('/api/users', { method: 'POST', body: Object.fromEntries(new FormData($('#uf', m))) }) }]
     });
     if (ok) { toast('User added'); route(); }
   });
+  $$('[data-edit]', view).forEach(b => b.addEventListener('click', async () => {
+    const u = users.find(x => x.id === +b.dataset.edit);
+    const ok = await modal({
+      title: `Edit ${u.username}`, body: userForm(u),
+      actions: [{ label: 'Cancel' }, { label: 'Save', cls: 'primary', handler: m => {
+        const f = $('#uf', m);
+        return api('/api/users/' + u.id, { method: 'PUT', body: { displayName: f.displayName.value, email: f.email.value, role: f.role.value,
+          allowedGroups: f.allowedGroups.value, newPassword: f.newPassword.value || null, resetTwoFactor: !!(f.resetTwoFactor && f.resetTwoFactor.checked) } });
+      } }]
+    });
+    if (ok) { toast('Saved'); route(); }
+  }));
   $$('[data-del]', view).forEach(b => b.addEventListener('click', async () => {
     if (!await confirmDialog('Remove user', 'Remove this user from the console?', 'Remove', true)) return;
     try { await api('/api/users/' + b.dataset.del, { method: 'DELETE' }); route(); } catch (e) { fail(e); }

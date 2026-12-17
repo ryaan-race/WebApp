@@ -71,7 +71,7 @@ public static class PoliciesApi
             return Results.Ok(ToDto(p, 0));
         }).RequireAuthorization(Roles.Admin);
 
-        g.MapPut("/{id:int}", async (int id, PolicyRequest req, MdmDb db, Audit audit) =>
+        g.MapPut("/{id:int}", async (int id, PolicyRequest req, MdmDb db, Audit audit, Firebase fcm, LiveHub live) =>
         {
             var p = await db.Policies.FindAsync(id);
             if (p == null) return Results.NotFound();
@@ -86,6 +86,11 @@ public static class PoliciesApi
             p.UpdatedAt = DateTime.UtcNow;
             audit.Log("policy.updated", p.Name, $"version {p.Version}");
             await db.SaveChangesAsync();
+            // Wake devices on this policy so they apply it now rather than at their next check-in.
+            var tokens = await db.Devices.Where(d => d.Status == DeviceStatus.Active && (d.PolicyId == id || (d.PolicyId == null && p.IsDefault)))
+                .Select(d => d.FcmToken).ToListAsync();
+            fcm.WakeInBackground(tokens);
+            live.Publish("policy", new { id });
             return Results.Ok(ToDto(p, await db.Devices.CountAsync(d => d.PolicyId == id)));
         }).RequireAuthorization(Roles.Admin);
 

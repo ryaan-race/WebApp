@@ -21,11 +21,17 @@ builder.Services.AddDbContext<MdmDb>((sp, o) =>
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<Audit>();
 builder.Services.AddScoped<SettingsStore>();
+builder.Services.AddHttpClient();
+builder.Services.AddSingleton<LiveHub>();
+builder.Services.AddSingleton<Firebase>();
+builder.Services.AddScoped<Alerts>();
+builder.Services.AddScoped<ComplianceEngine>();
+builder.Services.AddHostedService<ComplianceWorker>();
 
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase);
 
-builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
-    .AddCookie(o =>
+var auth = builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme);
+auth.AddCookie(o =>
     {
         o.Cookie.Name = "mdm_session";
         o.Cookie.HttpOnly = true;
@@ -42,16 +48,47 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
             var db = ctx.HttpContext.RequestServices.GetRequiredService<MdmDb>();
             var name = ctx.Principal?.Identity?.Name;
             var role = ctx.Principal?.FindFirstValue(ClaimTypes.Role);
+            var groups = ctx.Principal?.FindFirstValue(Scope.GroupsClaim) ?? "";
             var user = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Username == name);
-            if (user == null || user.Role != role)
+            if (user == null || user.Role != role || (user.AllowedGroups ?? "") != groups)
             {
                 ctx.RejectPrincipal();
                 await ctx.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
             }
         };
     });
+
+// Optional Microsoft Entra ID (Azure AD) single sign-on. Configure Mdm:EntraId:TenantId / ClientId / ClientSecret.
+auth.AddCookie(AuthApi.ExternalScheme, o =>
+{
+    o.Cookie.Name = "mdm_external";
+    o.Cookie.SameSite = SameSiteMode.Lax;
+    o.ExpireTimeSpan = TimeSpan.FromMinutes(10);
+});
+if (AuthApi.SsoEnabled(builder.Configuration))
+{
+    auth.AddOpenIdConnect(AuthApi.SsoScheme, o =>
+    {
+        var cfg = builder.Configuration.GetSection("Mdm:EntraId");
+        o.SignInScheme = AuthApi.ExternalScheme;
+        o.Authority = $"https://login.microsoftonline.com/{cfg["TenantId"]}/v2.0";
+        o.ClientId = cfg["ClientId"];
+        o.ClientSecret = cfg["ClientSecret"];
+        o.ResponseType = "code";
+        o.UsePkce = true;
+        o.CallbackPath = "/signin-oidc";
+        o.Scope.Clear();
+        o.Scope.Add("openid");
+        o.Scope.Add("profile");
+        o.Scope.Add("email");
+        o.MapInboundClaims = false;
+        o.SaveTokens = false;
+    });
+}
+
 builder.Services.AddAuthorizationBuilder()
-    .AddPolicy(Roles.Admin, p => p.RequireRole(Roles.Admin));
+    .AddPolicy(Roles.Admin, p => p.RequireRole(Roles.Admin))
+    .AddPolicy(DevicesApi.OperatorPolicy, p => p.RequireRole(Roles.Admin, Roles.Helpdesk));
 
 builder.Services.AddRateLimiter(o =>
 {
@@ -80,19 +117,7 @@ var app = builder.Build();
 
 using (var scope = app.Services.CreateScope())
 {
-    var db = scope.ServiceProvider.GetRequiredService<MdmDb>();
-    db.Database.EnsureCreated();
-    if (!db.Policies.Any())
-    {
-        db.Policies.Add(new Policy
-        {
-            Name = "Default",
-            Description = "Applied to devices enrolled without a specific policy.",
-            IsDefault = true,
-            SettingsJson = JsonSerializer.Serialize(new PolicySettings(), PoliciesApi.Json)
-        });
-        db.SaveChanges();
-    }
+    DbBootstrap.Upgrade(scope.ServiceProvider.GetRequiredService<MdmDb>());
 }
 
 app.UseForwardedHeaders();
@@ -110,6 +135,8 @@ AppsApi.Map(app);
 EnrollmentApi.Map(app);
 AdminApi.Map(app);
 AgentApi.Map(app);
+ComplianceApi.Map(app);
+app.MapGet("/api/live", (HttpContext ctx, LiveHub hub, ClaimsPrincipal user) => hub.Stream(ctx, user)).RequireAuthorization();
 
 app.MapFallback(async ctx =>
 {

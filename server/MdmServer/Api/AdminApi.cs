@@ -8,15 +8,20 @@ namespace MdmServer.Api;
 
 public static class AdminApi
 {
-    public record CreateUserRequest(string Username, string? DisplayName, string Password, string Role);
-    public record SettingsRequest(string? OrganizationName, string? PublicBaseUrl);
+    public record CreateUserRequest(string Username, string? DisplayName, string Password, string Role, string? Email, string? AllowedGroups);
+    public record UpdateUserRequest(string? DisplayName, string Role, string? Email, string? AllowedGroups, bool ResetTwoFactor = false, string? NewPassword = null);
+    public record SettingsRequest(string? OrganizationName, string? PublicBaseUrl, string? WebhookUrl);
+
+    static string? CleanGroups(string? g) =>
+        string.IsNullOrWhiteSpace(g) ? null : string.Join(",", g.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct());
 
     public static void Map(WebApplication app)
     {
         var g = app.MapGroup("/api").RequireAuthorization();
 
-        g.MapGet("/audit", async (MdmDb db, string? search, int? page) =>
+        g.MapGet("/audit", async (MdmDb db, ClaimsPrincipal user, string? search, int? page) =>
         {
+            if (Scope.Groups(user) != null) return Results.Json(new { error = "The audit log is only for users who can see all devices." }, statusCode: 403);
             var q = db.Audit.AsQueryable();
             if (!string.IsNullOrWhiteSpace(search))
             {
@@ -24,7 +29,7 @@ public static class AdminApi
                 q = q.Where(a => a.Action.ToLower().Contains(s) || a.Actor.ToLower().Contains(s) || (a.Target ?? "").ToLower().Contains(s));
             }
             var p = Math.Max(1, page ?? 1);
-            return new { total = await q.CountAsync(), items = await q.OrderByDescending(a => a.Id).Skip((p - 1) * 50).Take(50).ToListAsync() };
+            return Results.Ok(new { total = await q.CountAsync(), items = await q.OrderByDescending(a => a.Id).Skip((p - 1) * 50).Take(50).ToListAsync() });
         });
 
         // ---- Users ----
@@ -36,15 +41,37 @@ public static class AdminApi
             var username = (req.Username ?? "").Trim().ToLowerInvariant();
             if (username.Length < 3) return Results.BadRequest(new { error = "Username must be at least 3 characters." });
             if (!AuthApi.IsStrongPassword(req.Password)) return Results.BadRequest(new { error = "Password must be at least 10 characters." });
-            if (req.Role is not (Roles.Admin or Roles.Viewer)) return Results.BadRequest(new { error = "Role must be Admin or Viewer." });
+            if (!Roles.All.Contains(req.Role)) return Results.BadRequest(new { error = "Role must be Admin, Helpdesk or Viewer." });
             if (await db.Users.AnyAsync(u => u.Username == username)) return Results.Conflict(new { error = "That username is taken." });
             var u = new AdminUser
             {
                 Username = username, DisplayName = string.IsNullOrWhiteSpace(req.DisplayName) ? username : req.DisplayName.Trim(),
-                PasswordHash = Security.HashPassword(req.Password), Role = req.Role
+                PasswordHash = Security.HashPassword(req.Password), Role = req.Role,
+                Email = string.IsNullOrWhiteSpace(req.Email) ? null : req.Email.Trim().ToLowerInvariant(),
+                AllowedGroups = CleanGroups(req.AllowedGroups)
             };
             db.Users.Add(u);
             audit.Log("user.created", username, req.Role);
+            await db.SaveChangesAsync();
+            return Results.Ok(AuthApi.ToDto(u));
+        }).RequireAuthorization(Roles.Admin);
+
+        g.MapPut("/users/{id:int}", async (int id, UpdateUserRequest req, MdmDb db, Audit audit, ClaimsPrincipal me) =>
+        {
+            var u = await db.Users.FindAsync(id);
+            if (u == null) return Results.NotFound();
+            if (!Roles.All.Contains(req.Role)) return Results.BadRequest(new { error = "Role must be Admin, Helpdesk or Viewer." });
+            if (u.Username == me.UserName() && (req.Role != Roles.Admin || CleanGroups(req.AllowedGroups) != null))
+                return Results.BadRequest(new { error = "You cannot remove your own admin rights." });
+            if (!string.IsNullOrEmpty(req.NewPassword) && !AuthApi.IsStrongPassword(req.NewPassword))
+                return Results.BadRequest(new { error = "Password must be at least 10 characters." });
+            u.DisplayName = string.IsNullOrWhiteSpace(req.DisplayName) ? u.DisplayName : req.DisplayName.Trim();
+            u.Role = req.Role;
+            u.Email = string.IsNullOrWhiteSpace(req.Email) ? null : req.Email.Trim().ToLowerInvariant();
+            u.AllowedGroups = CleanGroups(req.AllowedGroups);
+            if (req.ResetTwoFactor) { u.TotpEnabled = false; u.TotpSecret = null; }
+            if (!string.IsNullOrEmpty(req.NewPassword)) u.PasswordHash = Security.HashPassword(req.NewPassword);
+            audit.Log("user.updated", u.Username, $"role {u.Role}, groups {u.AllowedGroups ?? "all"}{(req.ResetTwoFactor ? ", 2FA reset" : "")}{(string.IsNullOrEmpty(req.NewPassword) ? "" : ", password reset")}");
             await db.SaveChangesAsync();
             return Results.Ok(AuthApi.ToDto(u));
         }).RequireAuthorization(Roles.Admin);
@@ -61,9 +88,17 @@ public static class AdminApi
         }).RequireAuthorization(Roles.Admin);
 
         // ---- Settings & agent APK ----
-        g.MapGet("/settings", async (SettingsStore s, HttpContext ctx, IConfiguration config, StoragePaths paths) => new
+        g.MapGet("/settings", async (SettingsStore s, HttpContext ctx, IConfiguration config, StoragePaths paths, Firebase fb, ClaimsPrincipal user) => new
         {
             organizationName = await s.Get(SettingKeys.OrganizationName),
+            webhookUrl = user.Role() == Roles.Admin ? await s.Get(SettingKeys.WebhookUrl) : null,
+            sso = new { enabled = AuthApi.SsoEnabled(config), tenantId = config["Mdm:EntraId:TenantId"], autoProvisionRole = config["Mdm:EntraId:AutoProvisionRole"] },
+            firebase = new
+            {
+                canSend = fb.CanSend,
+                clientConfigured = fb.GetClientConfig() != null,
+                projectId = fb.GetClientConfig()?.ProjectId
+            },
             publicBaseUrl = await s.Get(SettingKeys.PublicBaseUrl),
             effectiveBaseUrl = await ctx.BaseUrl(s, config),
             agent = new
@@ -84,9 +119,70 @@ public static class AdminApi
                 return Results.BadRequest(new { error = "Public URL must be a full address like https://mdm.example.com" });
             await s.Set(SettingKeys.OrganizationName, req.OrganizationName?.Trim());
             await s.Set(SettingKeys.PublicBaseUrl, string.IsNullOrEmpty(url) ? null : url);
+            var hook = req.WebhookUrl?.Trim();
+            if (!string.IsNullOrEmpty(hook) && !(Uri.TryCreate(hook, UriKind.Absolute, out var hu) && hu.Scheme == "https"))
+                return Results.BadRequest(new { error = "Webhook URL must start with https://" });
+            await s.Set(SettingKeys.WebhookUrl, string.IsNullOrEmpty(hook) ? null : hook);
             audit.Log("settings.updated");
             await db.SaveChangesAsync();
             return Results.Ok();
+        }).RequireAuthorization(Roles.Admin);
+
+        g.MapPost("/settings/test-webhook", async (Alerts alerts, MdmDb db) =>
+        {
+            await alerts.Raise("info", "Test alert from the MDM console", "If you can read this, alerts reach this channel.", null);
+            await db.SaveChangesAsync();
+            return Results.Ok();
+        }).RequireAuthorization(Roles.Admin);
+
+        // Firebase: google-services.json (for the agent) and a service account key (for the server to send pushes).
+        g.MapPost("/settings/firebase", async (HttpRequest request, StoragePaths paths, Audit audit, MdmDb db) =>
+        {
+            var form = await request.ReadFormAsync();
+            var client = form.Files.GetFile("googleServices");
+            var account = form.Files.GetFile("serviceAccount");
+            if (client == null && account == null) return Results.BadRequest(new { error = "Choose at least one file." });
+            try
+            {
+                if (client != null)
+                {
+                    using var r = new StreamReader(client.OpenReadStream());
+                    var json = await r.ReadToEndAsync();
+                    Firebase.ParseClientConfig(json);
+                    await File.WriteAllTextAsync(paths.FirebaseClientConfig, json);
+                }
+                if (account != null)
+                {
+                    using var r = new StreamReader(account.OpenReadStream());
+                    var json = await r.ReadToEndAsync();
+                    Firebase.ValidateServiceAccount(json);
+                    await File.WriteAllTextAsync(paths.FirebaseServiceAccount, json);
+                }
+            }
+            catch (Exception e) when (e is InvalidOperationException or System.Text.Json.JsonException or NullReferenceException)
+            {
+                return Results.BadRequest(new { error = e is InvalidOperationException ? e.Message : "That file doesn't look right." });
+            }
+            audit.Log("settings.firebase_updated", null, $"{(client != null ? "google-services.json " : "")}{(account != null ? "service account" : "")}");
+            await db.SaveChangesAsync();
+            return Results.Ok();
+        }).RequireAuthorization(Roles.Admin).DisableAntiforgery();
+
+        g.MapDelete("/settings/firebase", (StoragePaths paths, Audit audit, MdmDb db) =>
+        {
+            File.Delete(paths.FirebaseClientConfig);
+            File.Delete(paths.FirebaseServiceAccount);
+            audit.Log("settings.firebase_removed");
+            db.SaveChanges();
+            return Results.Ok();
+        }).RequireAuthorization(Roles.Admin);
+
+        g.MapPost("/settings/firebase/test/{id:guid}", async (Guid id, MdmDb db, Firebase fb) =>
+        {
+            var d = await db.Devices.FindAsync(id);
+            if (d?.FcmToken == null) return Results.BadRequest(new { error = "That device has not registered for push yet." });
+            try { await fb.Send(d.FcmToken); return Results.Ok(); }
+            catch (Exception e) { return Results.BadRequest(new { error = e.Message }); }
         }).RequireAuthorization(Roles.Admin);
 
         g.MapPost("/settings/agent-apk", async (HttpRequest request, StoragePaths paths, SettingsStore s, MdmDb db, Audit audit) =>

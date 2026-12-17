@@ -54,4 +54,6 @@ dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.work:work-runtime-ktx:2.9.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
+    // Push wake-ups. Configured at runtime from the server (no google-services.json baked into the APK).
+    implementation("com.google.firebase:firebase-messaging:24.1.0")
 }

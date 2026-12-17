@@ -9,7 +9,9 @@ namespace MdmServer.Api;
 
 public static class AuthApi
 {
-    public record LoginRequest(string Username, string Password);
+    public record LoginRequest(string Username, string Password, string? Code);
+    public record CodeRequest(string Code);
+    public record PasswordOnly(string Password);
     public record SetupRequest(string Username, string Password, string? DisplayName, string? OrganizationName);
     public record ChangePasswordRequest(string CurrentPassword, string NewPassword);
 
@@ -17,7 +19,12 @@ public static class AuthApi
     {
         var g = app.MapGroup("/api/auth");
 
-        g.MapGet("/setup-status", async (MdmDb db) => new { needsSetup = !await db.Users.AnyAsync() });
+        g.MapGet("/setup-status", async (MdmDb db, IConfiguration config) => new
+        {
+            needsSetup = !await db.Users.AnyAsync(),
+            ssoEnabled = SsoEnabled(config),
+            ssoLabel = config["Mdm:EntraId:ButtonText"] ?? "Sign in with Microsoft"
+        });
 
         // First-run: create the first administrator. Only works while no users exist.
         g.MapPost("/setup", async (SetupRequest req, MdmDb db, Audit audit, SettingsStore settings, HttpContext ctx) =>
@@ -51,12 +58,101 @@ public static class AuthApi
                 await db.SaveChangesAsync();
                 return Results.Json(new { error = "Wrong username or password." }, statusCode: 401);
             }
+            if (user.TotpEnabled)
+            {
+                if (string.IsNullOrWhiteSpace(req.Code))
+                    return Results.Ok(new { needsCode = true });
+                if (!Totp.Verify(user.TotpSecret!, req.Code))
+                {
+                    audit.Log("login.failed_2fa", username, actor: username);
+                    await db.SaveChangesAsync();
+                    return Results.Json(new { error = "That code is wrong or expired.", needsCode = true }, statusCode: 401);
+                }
+            }
             user.LastLoginAt = DateTime.UtcNow;
             audit.Log("login", username, actor: username);
             await db.SaveChangesAsync();
             await SignIn(ctx, user);
             return Results.Ok(ToDto(user));
         }).RequireRateLimiting("login");
+
+        // ---- Two-factor sign-in (authenticator app) ----
+        g.MapPost("/2fa/setup", async (ClaimsPrincipal principal, MdmDb db, SettingsStore settings) =>
+        {
+            var user = await db.Users.FirstAsync(u => u.Username == principal.UserName());
+            if (user.TotpEnabled) return Results.BadRequest(new { error = "Two-factor sign-in is already on." });
+            user.TotpSecret = Totp.NewSecret();
+            await db.SaveChangesAsync();
+            var issuer = await settings.Get(SettingKeys.OrganizationName) ?? "MDM Console";
+            var uri = Totp.Uri(issuer, user.Username, user.TotpSecret);
+            using var gen = new QRCoder.QRCodeGenerator();
+            using var data = gen.CreateQrCode(uri, QRCoder.QRCodeGenerator.ECCLevel.M);
+            var png = new QRCoder.PngByteQRCode(data).GetGraphic(6);
+            return Results.Ok(new { secret = user.TotpSecret, qr = "data:image/png;base64," + Convert.ToBase64String(png) });
+        }).RequireAuthorization();
+
+        g.MapPost("/2fa/enable", async (CodeRequest req, ClaimsPrincipal principal, MdmDb db, Audit audit) =>
+        {
+            var user = await db.Users.FirstAsync(u => u.Username == principal.UserName());
+            if (user.TotpSecret == null || !Totp.Verify(user.TotpSecret, req.Code))
+                return Results.BadRequest(new { error = "That code doesn't match. Check the time on your phone and try again." });
+            user.TotpEnabled = true;
+            audit.Log("user.2fa_enabled", user.Username);
+            await db.SaveChangesAsync();
+            return Results.Ok();
+        }).RequireAuthorization();
+
+        g.MapPost("/2fa/disable", async (PasswordOnly req, ClaimsPrincipal principal, MdmDb db, Audit audit) =>
+        {
+            var user = await db.Users.FirstAsync(u => u.Username == principal.UserName());
+            if (!Security.VerifyPassword(req.Password, user.PasswordHash)) return Results.BadRequest(new { error = "Password is wrong." });
+            user.TotpEnabled = false;
+            user.TotpSecret = null;
+            audit.Log("user.2fa_disabled", user.Username);
+            await db.SaveChangesAsync();
+            return Results.Ok();
+        }).RequireAuthorization();
+
+        // ---- Microsoft Entra ID single sign-on ----
+        g.MapGet("/sso/login", (HttpContext ctx, IConfiguration config) =>
+        {
+            if (!SsoEnabled(config)) return Results.NotFound();
+            return Results.Challenge(new AuthenticationProperties { RedirectUri = "/api/auth/sso/complete" }, new[] { SsoScheme });
+        });
+
+        g.MapGet("/sso/complete", async (HttpContext ctx, MdmDb db, Audit audit, IConfiguration config) =>
+        {
+            var ext = await ctx.AuthenticateAsync(ExternalScheme);
+            await ctx.SignOutAsync(ExternalScheme);
+            if (!ext.Succeeded || ext.Principal == null) return Results.Redirect("/#/login?sso=failed");
+            var p = ext.Principal;
+            var email = (p.FindFirstValue("preferred_username") ?? p.FindFirstValue(ClaimTypes.Email) ?? p.FindFirstValue("email") ?? p.FindFirstValue(ClaimTypes.Upn) ?? "").Trim().ToLowerInvariant();
+            if (email == "") return Results.Redirect("/#/login?sso=noemail");
+            var user = await db.Users.FirstOrDefaultAsync(u => u.Email == email || u.Username == email);
+            if (user == null)
+            {
+                var role = config["Mdm:EntraId:AutoProvisionRole"];
+                if (role is not (Roles.Admin or Roles.Helpdesk or Roles.Viewer))
+                {
+                    audit.Log("login.sso_unknown_user", email, actor: email);
+                    await db.SaveChangesAsync();
+                    return Results.Redirect("/#/login?sso=notallowed");
+                }
+                user = new AdminUser
+                {
+                    Username = email, Email = email, Role = role,
+                    DisplayName = p.FindFirstValue("name") ?? email,
+                    PasswordHash = Security.HashPassword(Security.NewToken()) // unusable local password
+                };
+                db.Users.Add(user);
+                audit.Log("user.sso_provisioned", email, role, actor: email);
+            }
+            user.LastLoginAt = DateTime.UtcNow;
+            audit.Log("login.sso", user.Username, actor: user.Username);
+            await db.SaveChangesAsync();
+            await SignIn(ctx, user);
+            return Results.Redirect("/");
+        });
 
         g.MapPost("/logout", async (HttpContext ctx) =>
         {
@@ -91,15 +187,25 @@ public static class AuthApi
 
     public static bool IsStrongPassword(string? p) => !string.IsNullOrEmpty(p) && p.Length >= 10;
 
-    public static object ToDto(AdminUser u) => new { u.Id, u.Username, u.DisplayName, u.Role, u.CreatedAt, u.LastLoginAt };
+    public const string SsoScheme = "entra";
+    public const string ExternalScheme = "external";
 
-    private static async Task SignIn(HttpContext ctx, AdminUser user)
+    public static bool SsoEnabled(IConfiguration config) =>
+        !string.IsNullOrWhiteSpace(config["Mdm:EntraId:TenantId"]) && !string.IsNullOrWhiteSpace(config["Mdm:EntraId:ClientId"]);
+
+    public static object ToDto(AdminUser u) => new
+    {
+        u.Id, u.Username, u.DisplayName, u.Role, u.Email, u.AllowedGroups, TwoFactor = u.TotpEnabled, u.CreatedAt, u.LastLoginAt
+    };
+
+    public static async Task SignIn(HttpContext ctx, AdminUser user)
     {
         var claims = new List<Claim>
         {
             new(ClaimTypes.Name, user.Username),
             new(ClaimTypes.Role, user.Role),
-            new("display_name", user.DisplayName)
+            new("display_name", user.DisplayName),
+            new(Scope.GroupsClaim, user.AllowedGroups ?? "")
         };
         var identity = new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme);
         await ctx.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, new ClaimsPrincipal(identity),

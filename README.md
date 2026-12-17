@@ -15,7 +15,13 @@ A self-hosted mobile device management system for company-owned Android phones.
 - **Policies:** passcode complexity, auto-lock, wipe after failed attempts, camera, screenshots, USB, factory reset, safe boot, developer options, unknown sources, Bluetooth, Wi‑Fi changes, SD cards, calls, SMS, status bar, accounts; OS update windows; required apps; blocked apps; kiosk app; pushed Wi‑Fi networks; lock screen message; check-in and location intervals.
 - **App catalog:** upload private APKs, install them silently, require them by policy.
 - **Enrollment:** QR codes with optional Wi‑Fi, policy, group, expiry and use limits.
-- **Admin users** with Admin or read-only Viewer roles, and a full **audit log**.
+- **Instant commands** through Firebase Cloud Messaging (optional): phones act within seconds instead of at their next check-in.
+- **Live dashboard:** pages update the moment a phone reports, over Server-Sent Events.
+- **Compliance rules** (no screen lock, not encrypted, old security patch, offline too long, rooted, SIM changed, policy failed, low storage) with automatic actions after a grace period: alert, message, lock, lost mode or wipe.
+- **Alerts** in the console, forwarded to Teams, Slack or any HTTPS webhook.
+- **Lost mode:** the phone shows only your message and phone number, can't be used, and reports its location every minute.
+- **Tamper and SIM-swap detection** reported by the agent.
+- **Admin access:** Admin, Helpdesk (support actions only) and read-only Viewer roles, optionally limited to device groups; two-factor sign-in with an authenticator app; Microsoft Entra ID single sign-on; full **audit log**.
 
 ## How it works
 

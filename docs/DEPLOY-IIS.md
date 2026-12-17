@@ -37,9 +37,51 @@ dotnet publish server\MdmServer\MdmServer.csproj -c Release -o C:\inetpub\WebApp
 4. **Policies:** adjust the Default policy.
 5. **Enrollment:** create a QR code and enroll a phone.
 
+## Optional: instant commands with Firebase
+
+Without this, phones check in on a timer (60 s by default). With it, the server wakes a phone the moment you send a command or change its policy.
+
+1. Create a project at console.firebase.google.com (the free Spark plan is enough; only Cloud Messaging is used, no Firebase database).
+2. **Project settings → General → Add app → Android**, package name `com.webapp.mdmagent`. Download `google-services.json`.
+3. **Project settings → Service accounts → Generate new private key.** This downloads a JSON key.
+4. In the console: **Settings → Instant push**, upload both files.
+
+Phones pick up the settings at their next check-in and show "Instant push" on their device page. Phones without Google Play services keep working on the timer.
+The service account key is stored in `App_Data/firebase/`; protect that folder like the database.
+
+## Optional: Microsoft Entra ID (Azure AD) sign-in
+
+1. Entra admin center → **App registrations → New registration**. Redirect URI (Web): `https://mdm.yourcompany.com/signin-oidc`.
+2. **Certificates & secrets → New client secret.**
+3. Add to `appsettings.json` (or environment variables such as `Mdm__EntraId__ClientSecret`):
+
+   ```json
+   "Mdm": {
+     "EntraId": {
+       "TenantId": "<directory (tenant) id>",
+       "ClientId": "<application (client) id>",
+       "ClientSecret": "<secret value>",
+       "AutoProvisionRole": ""
+     }
+   }
+   ```
+
+4. Restart the site. The sign-in page shows **Sign in with Microsoft**.
+
+Users are matched by the **Work email** on their console account (Settings → Console users). Set `AutoProvisionRole` to `Viewer` (or `Helpdesk`) to let anyone in your tenant in automatically with that role; leave it empty to allow only users you added.
+
+## Alerts to Teams or Slack
+
+Settings → **Alert webhook**: paste an incoming-webhook URL. Each alert is POSTed as JSON with `text`, `title`, `severity`, `details` and `device`. Use **Send test alert** to check it.
+
+## Upgrading
+
+Copy the new build over the site folder (keep `App_Data` and your `appsettings.json` changes). The database is upgraded automatically on start, including databases from the first release. Back up `App_Data` first.
+
 ## Security notes
 
 - Admin sessions use HTTP-only, SameSite=Strict cookies; sign-in is rate limited; passwords are PBKDF2-hashed.
 - Each phone authenticates with its own random token (only a hash is stored). Deleting, retiring or wiping a device revokes it.
 - Always serve over HTTPS. The agent allows plain HTTP only so you can test on a LAN.
-- The database schema is created on first start. Before upgrading to a version that changes it, back up `App_Data`.
+- Turn on two-factor sign-in for every admin (Settings → Your account), or use Entra ID with your tenant's MFA.
+- Give support staff the Helpdesk role and limit them to their device groups; they cannot wipe devices, change policies or see settings.

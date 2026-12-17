@@ -14,6 +14,7 @@ class MdmApp : Application() {
         nm.createNotificationChannel(
             NotificationChannel(CHANNEL_MESSAGES, getString(R.string.channel_messages), NotificationManager.IMPORTANCE_HIGH)
         )
+        Push.init(this)
         if (Dpm.isDeviceOwner(this)) MdmService.start(this)
         CheckInWorker.schedule(this)
     }

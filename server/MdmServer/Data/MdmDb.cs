@@ -13,6 +13,9 @@ public class MdmDb(DbContextOptions<MdmDb> options) : DbContext(options)
     public DbSet<LocationPoint> Locations => Set<LocationPoint>();
     public DbSet<AuditEntry> Audit => Set<AuditEntry>();
     public DbSet<Setting> Settings => Set<Setting>();
+    public DbSet<ComplianceRule> ComplianceRules => Set<ComplianceRule>();
+    public DbSet<ComplianceViolation> Violations => Set<ComplianceViolation>();
+    public DbSet<Alert> Alerts => Set<Alert>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder c)
     {
@@ -35,5 +38,7 @@ public class MdmDb(DbContextOptions<MdmDb> options) : DbContext(options)
         b.Entity<AuditEntry>().HasIndex(a => a.At);
         b.Entity<Setting>().HasKey(s => s.Key);
         b.Entity<ManagedApp>().HasIndex(a => a.PackageName);
+        b.Entity<ComplianceViolation>().HasIndex(v => new { v.DeviceId, v.RuleId, v.ResolvedAt });
+        b.Entity<Alert>().HasIndex(a => new { a.Acknowledged, a.At });
     }
 }

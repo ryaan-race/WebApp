@@ -60,6 +60,7 @@ class CommandExecutor(private val context: Context, private val api: ApiClient) 
             "KIOSK_ON" -> {
                 val pkg = payload.getString("packageName")
                 prefs.kioskFromCommand = pkg
+                if (prefs.lostMode) return CommandOutcome(true, "Saved; kiosk starts when lost mode is turned off")
                 val err = Kiosk.apply(context, Kiosk.effectivePackage(context, currentPolicyKiosk()))
                 if (err != null) { prefs.kioskFromCommand = null; CommandOutcome(false, err) } else CommandOutcome(true, "Kiosk mode on: $pkg")
             }
@@ -70,7 +71,17 @@ class CommandExecutor(private val context: Context, private val api: ApiClient) 
                 if (policyKiosk != null) CommandOutcome(false, "Kiosk is required by the policy; change the policy to turn it off.")
                 else CommandOutcome(true, "Kiosk mode off")
             }
+            "LOST_MODE_ON" -> {
+                LostMode.enable(context, payload.optString("message").ifBlank { "This device is lost. Please return it." },
+                    payload.optString("phone").takeIf { it.isNotBlank() })
+                CommandOutcome(true, "Lost mode on")
+            }
+            "LOST_MODE_OFF" -> {
+                LostMode.disable(context)
+                CommandOutcome(true, "Lost mode off")
+            }
             "RETIRE" -> CommandOutcome(true, "Management removed") {
+                if (prefs.lostMode) LostMode.disable(context)
                 PolicyEnforcer.clearAll(context)
                 prefs.clearEnrollment()
                 @Suppress("DEPRECATION")

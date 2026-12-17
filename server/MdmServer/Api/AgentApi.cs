@@ -25,7 +25,9 @@ public static class AgentApi
         int? BatteryLevel, bool? Charging, long? StorageTotal, long? StorageFree, long? RamTotal,
         string? WifiSsid, string? IpAddress, string? NetworkType, bool? IsDeviceSecure, bool? IsEncrypted,
         string? KioskPackage, int AppliedPolicyVersion, string? PolicyError,
-        List<AppInfo>? InstalledApps, LocationInfo? Location, List<CommandResult>? Results);
+        List<AppInfo>? InstalledApps, LocationInfo? Location, List<CommandResult>? Results,
+        bool? IsRooted = null, string? RootReason = null, string? SimInfo = null, string? SimFingerprint = null,
+        string? FcmToken = null, bool? LostMode = null);
 
     static async Task<Device?> Authenticate(HttpContext ctx, MdmDb db)
     {
@@ -46,7 +48,7 @@ public static class AgentApi
 
         var g = app.MapGroup("/api/agent");
 
-        g.MapPost("/enroll", async (EnrollRequest req, MdmDb db, Audit audit) =>
+        g.MapPost("/enroll", async (EnrollRequest req, MdmDb db, Audit audit, Alerts alerts, LiveHub live) =>
         {
             var token = await db.EnrollmentTokens.FirstOrDefaultAsync(t => t.Token == req.EnrollmentToken);
             if (token == null || !EnrollmentApi.IsUsable(token))
@@ -83,12 +85,16 @@ public static class AgentApi
             device.LastSeenAt = DateTime.UtcNow;
             ApplyInfo(device, info);
             token.Uses++;
+            device.SimBaseline = null;
+            device.LostMode = false;
             audit.Log("device.enrolled", device.Name, $"token '{token.Name}', serial {info.Serial}", actor: "agent");
+            await alerts.Raise("info", "Device enrolled", $"Enrollment code '{token.Name}'", device);
             await db.SaveChangesAsync();
+            live.Publish("device", new { id = device.Id }, device.Group);
             return Results.Ok(new { deviceId = device.Id, deviceToken, deviceName = device.Name });
         }).RequireRateLimiting("agent");
 
-        g.MapPost("/checkin", async (CheckInRequest req, HttpContext ctx, MdmDb db, Audit audit) =>
+        g.MapPost("/checkin", async (CheckInRequest req, HttpContext ctx, MdmDb db, Audit audit, ComplianceEngine compliance, Firebase firebase, LiveHub live) =>
         {
             var device = await Authenticate(ctx, db);
             if (device == null) return Results.Unauthorized();
@@ -108,6 +114,23 @@ public static class AgentApi
             device.KioskPackage = string.IsNullOrEmpty(req.KioskPackage) ? null : req.KioskPackage;
             device.AppliedPolicyVersion = req.AppliedPolicyVersion;
             device.PolicyError = string.IsNullOrWhiteSpace(req.PolicyError) ? null : req.PolicyError;
+            if (req.IsRooted.HasValue) { device.IsRooted = req.IsRooted; device.RootReason = req.RootReason; }
+            if (req.SimFingerprint != null)
+            {
+                device.SimFingerprint = req.SimFingerprint;
+                device.SimInfo = req.SimInfo;
+                device.SimBaseline ??= req.SimFingerprint;
+            }
+            if (!string.IsNullOrEmpty(req.FcmToken) && req.FcmToken != device.FcmToken)
+            {
+                device.FcmToken = req.FcmToken;
+                device.FcmTokenAt = DateTime.UtcNow;
+            }
+            if (req.LostMode.HasValue && req.LostMode != device.LostMode)
+            {
+                device.LostMode = req.LostMode.Value;
+                device.LostModeSince = device.LostMode ? device.LostModeSince ?? DateTime.UtcNow : null;
+            }
             if (req.InstalledApps != null)
                 device.InstalledAppsJson = JsonSerializer.Serialize(req.InstalledApps.OrderBy(a => a.Label ?? a.PackageName), PoliciesApi.Json);
             if (req.Location != null)
@@ -166,13 +189,17 @@ public static class AgentApi
             device.CheckInIntervalSeconds = settings.CheckInIntervalSeconds;
             var requiredApps = await db.Apps.Where(a => settings.RequiredAppIds.Contains(a.Id)).ToListAsync();
 
+            await compliance.Evaluate(device);
             await db.SaveChangesAsync();
+            live.Publish("device", new { id = device.Id }, device.Group);
+            var fb = firebase.GetClientConfig();
 
             return Results.Ok(new
             {
                 serverTime = DateTime.UtcNow,
                 deviceName = device.Name,
                 organizationName = (await db.Settings.FindAsync(SettingKeys.OrganizationName))?.Value,
+                firebase = fb == null ? null : new { fb.ProjectId, fb.AppId, fb.ApiKey, fb.SenderId },
                 policy = new
                 {
                     id = policy?.Id,
@@ -189,12 +216,13 @@ public static class AgentApi
             });
         }).RequireRateLimiting("agent");
 
-        g.MapPost("/results", async (List<CommandResult> results, HttpContext ctx, MdmDb db, Audit audit) =>
+        g.MapPost("/results", async (List<CommandResult> results, HttpContext ctx, MdmDb db, Audit audit, LiveHub live) =>
         {
             var device = await Authenticate(ctx, db);
             if (device == null) return Results.Unauthorized();
             await ApplyResults(db, audit, device, results);
             await db.SaveChangesAsync();
+            live.Publish("command", new { deviceId = device.Id }, device.Group);
             return Results.Ok();
         });
 
@@ -219,6 +247,19 @@ public static class AgentApi
             c.CompletedAt = DateTime.UtcNow;
             if (c.Status == CommandStatus.Succeeded && c.Type == CommandTypes.Wipe) device.Status = DeviceStatus.Wiped;
             if (c.Status == CommandStatus.Succeeded && c.Type == CommandTypes.Retire) device.Status = DeviceStatus.Retired;
+            if (c.Status == CommandStatus.Succeeded && c.Type == CommandTypes.LostModeOn)
+            {
+                var p = c.PayloadJson == null ? null : JsonNode.Parse(c.PayloadJson);
+                device.LostMode = true;
+                device.LostModeSince = DateTime.UtcNow;
+                device.LostModeMessage = (string?)p?["message"];
+                device.LostModePhone = (string?)p?["phone"];
+            }
+            if (c.Status == CommandStatus.Succeeded && c.Type == CommandTypes.LostModeOff)
+            {
+                device.LostMode = false;
+                device.LostModeSince = null;
+            }
             if (c.Status == CommandStatus.Failed)
                 audit.Log("command.failed", device.Name, $"{c.Type}: {r.Message}", actor: "agent");
         }

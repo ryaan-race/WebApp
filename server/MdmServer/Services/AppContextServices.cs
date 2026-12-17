@@ -9,6 +9,9 @@ public class StoragePaths
     public string Root { get; }
     public string Apps => Path.Combine(Root, "apps");
     public string AgentApk => Path.Combine(Root, "agent", "agent.apk");
+    public string FirebaseDir => Path.Combine(Root, "firebase");
+    public string FirebaseServiceAccount => Path.Combine(FirebaseDir, "service-account.json");
+    public string FirebaseClientConfig => Path.Combine(FirebaseDir, "google-services.json");
 
     public StoragePaths(IConfiguration config, IWebHostEnvironment env)
     {
@@ -19,6 +22,7 @@ public class StoragePaths
         Directory.CreateDirectory(Root);
         Directory.CreateDirectory(Apps);
         Directory.CreateDirectory(Path.GetDirectoryName(AgentApk)!);
+        Directory.CreateDirectory(FirebaseDir);
     }
 }
 
@@ -57,6 +61,7 @@ public static class SettingKeys
     public const string AgentApkSha256 = "AgentApkSha256";
     public const string AgentApkVersion = "AgentApkVersion";
     public const string AgentApkUploadedAt = "AgentApkUploadedAt";
+    public const string WebhookUrl = "WebhookUrl";
 }
 
 public static class AgentInfo

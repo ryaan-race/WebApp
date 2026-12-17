@@ -8,6 +8,12 @@ public class AdminUser
     public string PasswordHash { get; set; } = "";
     /// <summary>"Admin" can change everything; "Viewer" is read-only.</summary>
     public string Role { get; set; } = Roles.Admin;
+    /// <summary>Email used to match Microsoft Entra ID (SSO) sign-ins.</summary>
+    public string? Email { get; set; }
+    /// <summary>Comma-separated device groups this user may see. Empty = all devices.</summary>
+    public string? AllowedGroups { get; set; }
+    public string? TotpSecret { get; set; }
+    public bool TotpEnabled { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime? LastLoginAt { get; set; }
 }
@@ -15,7 +21,10 @@ public class AdminUser
 public static class Roles
 {
     public const string Admin = "Admin";
+    /// <summary>Day-to-day support: lock, locate, ring, message, passcode reset, lost mode. No wipe, policies, apps or settings.</summary>
+    public const string Helpdesk = "Helpdesk";
     public const string Viewer = "Viewer";
+    public static readonly string[] All = { Admin, Helpdesk, Viewer };
 }
 
 public class Device
@@ -55,6 +64,24 @@ public class Device
     public DateTime? LocationAt { get; set; }
     public string? InstalledAppsJson { get; set; }
     public string? KioskPackage { get; set; }
+
+    // Security signals
+    public bool? IsRooted { get; set; }
+    public string? RootReason { get; set; }
+    public string? SimInfo { get; set; }
+    public string? SimFingerprint { get; set; }
+    /// <summary>The SIM fingerprint accepted as normal (first one seen, or accepted by an admin).</summary>
+    public string? SimBaseline { get; set; }
+
+    // Lost mode
+    public bool LostMode { get; set; }
+    public string? LostModeMessage { get; set; }
+    public string? LostModePhone { get; set; }
+    public DateTime? LostModeSince { get; set; }
+
+    /// <summary>Firebase Cloud Messaging registration token, for instant wake-ups.</summary>
+    public string? FcmToken { get; set; }
+    public DateTime? FcmTokenAt { get; set; }
 
     // Policy
     public int? PolicyId { get; set; }
@@ -164,4 +191,49 @@ public class Setting
 {
     public string Key { get; set; } = "";
     public string? Value { get; set; }
+}
+
+public class ComplianceRule
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = "";
+    public bool Enabled { get; set; } = true;
+    /// <summary>See <see cref="MdmServer.Services.ComplianceConditions"/>.</summary>
+    public string Condition { get; set; } = "";
+    /// <summary>Meaning depends on the condition (days, hours, percent).</summary>
+    public int Threshold { get; set; }
+    /// <summary>How long a device may stay in violation before the action runs.</summary>
+    public int GraceMinutes { get; set; }
+    /// <summary>See <see cref="MdmServer.Services.ComplianceActions"/>.</summary>
+    public string Action { get; set; } = "ALERT";
+    /// <summary>Text for MESSAGE and LOST_MODE actions.</summary>
+    public string? ActionMessage { get; set; }
+    /// <summary>Only devices in this group; empty = all devices.</summary>
+    public string? Group { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+}
+
+public class ComplianceViolation
+{
+    public long Id { get; set; }
+    public Guid DeviceId { get; set; }
+    public int RuleId { get; set; }
+    public string Details { get; set; } = "";
+    public DateTime DetectedAt { get; set; } = DateTime.UtcNow;
+    public DateTime? ActionTakenAt { get; set; }
+    public DateTime? ResolvedAt { get; set; }
+}
+
+public class Alert
+{
+    public long Id { get; set; }
+    public DateTime At { get; set; } = DateTime.UtcNow;
+    /// <summary>info | warning | critical</summary>
+    public string Severity { get; set; } = "warning";
+    public string Title { get; set; } = "";
+    public string? Details { get; set; }
+    public Guid? DeviceId { get; set; }
+    public string? DeviceGroup { get; set; }
+    public bool Acknowledged { get; set; }
+    public string? AcknowledgedBy { get; set; }
 }

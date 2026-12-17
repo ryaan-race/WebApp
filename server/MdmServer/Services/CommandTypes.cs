@@ -18,11 +18,13 @@ public static class CommandTypes
     public const string KioskOn = "KIOSK_ON";
     public const string KioskOff = "KIOSK_OFF";
     public const string Retire = "RETIRE";
+    public const string LostModeOn = "LOST_MODE_ON";
+    public const string LostModeOff = "LOST_MODE_OFF";
 
     public static readonly HashSet<string> All = new()
     {
         Sync, Lock, Reboot, Wipe, ResetPassword, Ring, Locate, Message, InstallApp, UninstallApp,
-        HideApp, UnhideApp, ClearAppData, KioskOn, KioskOff, Retire
+        HideApp, UnhideApp, ClearAppData, KioskOn, KioskOff, Retire, LostModeOn, LostModeOff
     };
 
     /// <summary>Commands that destroy data or remove management; need a confirmation on the dashboard.</summary>

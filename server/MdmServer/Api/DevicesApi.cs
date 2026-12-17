@@ -17,25 +17,35 @@ public static class DevicesApi
         d.LastSeenAt.HasValue &&
         d.LastSeenAt.Value > DateTime.UtcNow.AddSeconds(-Math.Max(180, d.CheckInIntervalSeconds * 3));
 
-    public static bool IsCompliant(Device d) =>
+    public static bool PolicyApplied(Device d) =>
         d.PolicyError == null && (d.Policy == null || d.AppliedPolicyVersion >= d.Policy.Version);
 
-    public static object ToSummary(Device d) => new
+    /// <summary>Compliant = latest policy applied cleanly and no open compliance-rule violations.</summary>
+    public static bool IsCompliant(Device d, ISet<Guid>? violating = null) =>
+        PolicyApplied(d) && (violating == null || !violating.Contains(d.Id));
+
+    public static async Task<HashSet<Guid>> Violating(MdmDb db) =>
+        (await db.Violations.Where(v => v.ResolvedAt == null).Select(v => v.DeviceId).Distinct().ToListAsync()).ToHashSet();
+
+    public static object ToSummary(Device d, ISet<Guid> violating) => new
     {
         d.Id, d.Name, d.Group, d.Status, d.Manufacturer, d.Model, d.Serial, d.AndroidVersion,
         d.BatteryLevel, d.Charging, d.StorageTotal, d.StorageFree, d.LastSeenAt, d.EnrolledAt,
         d.PolicyId, PolicyName = d.Policy?.Name, d.KioskPackage, d.AgentVersion,
-        Online = IsOnline(d), Compliant = IsCompliant(d), d.Latitude, d.Longitude
+        Online = IsOnline(d), Compliant = IsCompliant(d, violating), d.Latitude, d.Longitude, d.LostMode, d.IsRooted,
+        PushEnabled = d.FcmToken != null
     };
 
-    public static object ToDetail(Device d) => new
+    public static object ToDetail(Device d, ISet<Guid> violating) => new
     {
         d.Id, d.Name, d.Group, d.Notes, d.Status, d.Manufacturer, d.Model, d.Serial, d.Imei, d.AndroidVersion,
         d.SdkInt, d.SecurityPatch, d.AgentVersion, d.ManagementMode, d.BatteryLevel, d.Charging, d.StorageTotal,
         d.StorageFree, d.RamTotal, d.WifiSsid, d.IpAddress, d.NetworkType, d.IsDeviceSecure, d.IsEncrypted,
         d.Latitude, d.Longitude, d.LocationAccuracy, d.LocationAt, d.KioskPackage, d.PolicyId,
         PolicyName = d.Policy?.Name, PolicyVersion = d.Policy?.Version, d.AppliedPolicyVersion, d.PolicyError,
-        d.CheckInIntervalSeconds, d.EnrolledAt, d.LastSeenAt, Online = IsOnline(d), Compliant = IsCompliant(d),
+        d.CheckInIntervalSeconds, d.EnrolledAt, d.LastSeenAt, Online = IsOnline(d), Compliant = IsCompliant(d, violating),
+        PolicyApplied = PolicyApplied(d), d.IsRooted, d.RootReason, d.SimInfo, SimChanged = d.SimBaseline != null && d.SimFingerprint != null && d.SimBaseline != d.SimFingerprint,
+        d.LostMode, d.LostModeMessage, d.LostModePhone, d.LostModeSince, PushEnabled = d.FcmToken != null, d.FcmTokenAt,
         InstalledApps = string.IsNullOrEmpty(d.InstalledAppsJson) ? null : JsonNode.Parse(d.InstalledAppsJson)
     };
 
@@ -50,34 +60,44 @@ public static class DevicesApi
     {
         var g = app.MapGroup("/api").RequireAuthorization();
 
-        g.MapGet("/dashboard/summary", async (MdmDb db) =>
+        g.MapGet("/dashboard/summary", async (MdmDb db, ClaimsPrincipal user) =>
         {
-            var devices = await db.Devices.Include(d => d.Policy).Where(d => d.Status == DeviceStatus.Active).ToListAsync();
+            var devices = await db.Devices.Filter(user).Include(d => d.Policy).Where(d => d.Status == DeviceStatus.Active).ToListAsync();
+            var ids = devices.Select(d => d.Id).ToHashSet();
+            var violating = await Violating(db);
             var since = DateTime.UtcNow.AddHours(-24);
+            var scoped = Scope.Groups(user) != null;
             return new
             {
                 total = devices.Count,
                 online = devices.Count(IsOnline),
                 offline = devices.Count(d => !IsOnline(d)),
-                nonCompliant = devices.Count(d => !IsCompliant(d)),
+                nonCompliant = devices.Count(d => !IsCompliant(d, violating)),
+                lostMode = devices.Count(d => d.LostMode),
+                rooted = devices.Count(d => d.IsRooted == true),
+                pushEnabled = devices.Count(d => d.FcmToken != null),
+                openAlerts = scoped
+                    ? (await db.Alerts.Where(a => !a.Acknowledged && a.DeviceId != null).Select(a => a.DeviceId!.Value).ToListAsync()).Count(ids.Contains)
+                    : await db.Alerts.CountAsync(a => !a.Acknowledged),
                 lowBattery = devices.Count(d => d.BatteryLevel is < 20 && d.Charging != true),
                 lowStorage = devices.Count(d => d.StorageTotal > 0 && d.StorageFree * 10 < d.StorageTotal),
                 kiosk = devices.Count(d => !string.IsNullOrEmpty(d.KioskPackage)),
-                pendingCommands = await db.Commands.CountAsync(c => c.Status == CommandStatus.Pending || c.Status == CommandStatus.Sent),
-                commandsLast24h = await db.Commands.CountAsync(c => c.CreatedAt > since),
+                pendingCommands = (await db.Commands.Where(c => c.Status == CommandStatus.Pending || c.Status == CommandStatus.Sent).Select(c => c.DeviceId).ToListAsync()).Count(ids.Contains),
                 enrolledLast24h = devices.Count(d => d.EnrolledAt > since),
                 byAndroidVersion = devices.GroupBy(d => d.AndroidVersion ?? "Unknown")
                     .Select(x => new { version = x.Key, count = x.Count() }).OrderByDescending(x => x.count),
                 byModel = devices.GroupBy(d => $"{d.Manufacturer} {d.Model}".Trim())
                     .Select(x => new { model = x.Key == "" ? "Unknown" : x.Key, count = x.Count() })
                     .OrderByDescending(x => x.count).Take(8),
-                recentActivity = await db.Audit.OrderByDescending(a => a.Id).Take(10).ToListAsync()
+                recentActivity = scoped ? new List<AuditEntry>() : await db.Audit.OrderByDescending(a => a.Id).Take(10).ToListAsync(),
+                recentAlerts = (await db.Alerts.OrderByDescending(a => a.Id).Take(50).ToListAsync())
+                    .Where(a => !scoped || (a.DeviceId != null && ids.Contains(a.DeviceId.Value))).Take(8)
             };
         });
 
-        g.MapGet("/devices", async (MdmDb db, string? search, string? status, string? group) =>
+        g.MapGet("/devices", async (MdmDb db, ClaimsPrincipal user, string? search, string? status, string? group) =>
         {
-            var q = db.Devices.Include(d => d.Policy).AsQueryable();
+            var q = db.Devices.Filter(user).Include(d => d.Policy).AsQueryable();
             q = status == "retired"
                 ? q.Where(d => d.Status != DeviceStatus.Active)
                 : q.Where(d => d.Status == DeviceStatus.Active);
@@ -90,25 +110,50 @@ public static class DevicesApi
                                  (d.Group ?? "").ToLower().Contains(s));
             }
             var list = await q.OrderBy(d => d.Name).ToListAsync();
+            var violating = await Violating(db);
             if (status == "online") list = list.Where(IsOnline).ToList();
             if (status == "offline") list = list.Where(d => !IsOnline(d)).ToList();
-            if (status == "noncompliant") list = list.Where(d => !IsCompliant(d)).ToList();
-            return list.Select(ToSummary);
+            if (status == "noncompliant") list = list.Where(d => !IsCompliant(d, violating)).ToList();
+            if (status == "lost") list = list.Where(d => d.LostMode).ToList();
+            return list.Select(d => ToSummary(d, violating));
         });
 
-        g.MapGet("/devices/groups", async (MdmDb db) =>
-            await db.Devices.Where(d => d.Group != null && d.Group != "").Select(d => d.Group!).Distinct().OrderBy(x => x).ToListAsync());
+        g.MapGet("/devices/groups", async (MdmDb db, ClaimsPrincipal user) =>
+            await db.Devices.Filter(user).Where(d => d.Group != null && d.Group != "").Select(d => d.Group!).Distinct().OrderBy(x => x).ToListAsync());
 
-        g.MapGet("/devices/{id:guid}", async (Guid id, MdmDb db) =>
+        g.MapGet("/devices/{id:guid}", async (Guid id, MdmDb db, ClaimsPrincipal user) =>
         {
             var d = await db.Devices.Include(x => x.Policy).FirstOrDefaultAsync(x => x.Id == id);
-            return d == null ? Results.NotFound() : Results.Ok(ToDetail(d));
+            return !user.CanAccess(d) ? Results.NotFound() : Results.Ok(ToDetail(d!, await Violating(db)));
         });
 
-        g.MapPatch("/devices/{id:guid}", async (Guid id, UpdateDeviceRequest req, MdmDb db, Audit audit) =>
+        g.MapGet("/devices/{id:guid}/violations", async (Guid id, MdmDb db, ClaimsPrincipal user) =>
+        {
+            if (!user.CanAccess(await db.Devices.FindAsync(id))) return Results.NotFound();
+            var rules = await db.ComplianceRules.ToDictionaryAsync(r => r.Id, r => r.Name);
+            var list = await db.Violations.Where(v => v.DeviceId == id).OrderByDescending(v => v.Id).Take(50).ToListAsync();
+            return Results.Ok(list.Select(v => new { v.Id, v.RuleId, RuleName = rules.GetValueOrDefault(v.RuleId, "(deleted rule)"), v.Details, v.DetectedAt, v.ActionTakenAt, v.ResolvedAt }));
+        });
+
+        // The current SIM becomes the expected one (e.g. after a legitimate SIM replacement).
+        g.MapPost("/devices/{id:guid}/accept-sim", async (Guid id, MdmDb db, Audit audit, ComplianceEngine compliance, ClaimsPrincipal user) =>
         {
             var d = await db.Devices.FindAsync(id);
-            if (d == null) return Results.NotFound();
+            if (!user.CanAccess(d)) return Results.NotFound();
+            d!.SimBaseline = d.SimFingerprint;
+            audit.Log("device.sim_accepted", d.Name, d.SimInfo);
+            await compliance.Evaluate(d);
+            await db.SaveChangesAsync();
+            return Results.Ok();
+        }).RequireAuthorization(Roles.Admin);
+
+        g.MapPatch("/devices/{id:guid}", async (Guid id, UpdateDeviceRequest req, MdmDb db, Audit audit, ClaimsPrincipal user, LiveHub live) =>
+        {
+            var d = await db.Devices.FindAsync(id);
+            if (!user.CanAccess(d)) return Results.NotFound();
+            d = d!;
+            if (req.Group != null && !user.CanSeeGroup(req.Group.Trim() == "" ? null : req.Group.Trim()))
+                return Results.BadRequest(new { error = "You can only move devices into your own groups." });
             if (req.Name != null) d.Name = req.Name.Trim();
             if (req.Group != null) d.Group = req.Group.Trim() == "" ? null : req.Group.Trim();
             if (req.Notes != null) d.Notes = req.Notes;
@@ -120,15 +165,18 @@ public static class DevicesApi
             }
             audit.Log("device.updated", d.Name, JsonSerializer.Serialize(req));
             await db.SaveChangesAsync();
+            live.Publish("device", new { id = d.Id }, d.Group);
             return Results.Ok();
         }).RequireAuthorization(Roles.Admin);
 
         // Removes the record only. Use the RETIRE or WIPE command to act on the phone itself.
-        g.MapDelete("/devices/{id:guid}", async (Guid id, MdmDb db, Audit audit) =>
+        g.MapDelete("/devices/{id:guid}", async (Guid id, MdmDb db, Audit audit, ClaimsPrincipal user) =>
         {
             var d = await db.Devices.FindAsync(id);
-            if (d == null) return Results.NotFound();
+            if (!user.CanAccess(d)) return Results.NotFound();
+            d = d!;
             await db.Commands.Where(c => c.DeviceId == id).ExecuteDeleteAsync();
+            await db.Violations.Where(c => c.DeviceId == id).ExecuteDeleteAsync();
             await db.Locations.Where(c => c.DeviceId == id).ExecuteDeleteAsync();
             db.Devices.Remove(d);
             audit.Log("device.deleted", d.Name);
@@ -136,31 +184,36 @@ public static class DevicesApi
             return Results.Ok();
         }).RequireAuthorization(Roles.Admin);
 
-        g.MapGet("/devices/{id:guid}/commands", async (Guid id, MdmDb db) =>
-            (await db.Commands.Where(c => c.DeviceId == id).OrderByDescending(c => c.Id).Take(100).ToListAsync()).Select(ToDto));
+        g.MapGet("/devices/{id:guid}/commands", async (Guid id, MdmDb db, ClaimsPrincipal user) =>
+            !user.CanAccess(await db.Devices.FindAsync(id)) ? Results.NotFound() : Results.Ok((await db.Commands.Where(c => c.DeviceId == id).OrderByDescending(c => c.Id).Take(100).ToListAsync()).Select(ToDto)));
 
-        g.MapGet("/devices/{id:guid}/locations", async (Guid id, MdmDb db, int? hours) =>
+        g.MapGet("/devices/{id:guid}/locations", async (Guid id, MdmDb db, ClaimsPrincipal user, int? hours) =>
         {
+            if (!user.CanAccess(await db.Devices.FindAsync(id))) return Results.NotFound();
             var since = DateTime.UtcNow.AddHours(-(hours ?? 24));
-            return await db.Locations.Where(l => l.DeviceId == id && l.At > since).OrderByDescending(l => l.At).Take(500).ToListAsync();
+            return Results.Ok(await db.Locations.Where(l => l.DeviceId == id && l.At > since).OrderByDescending(l => l.At).Take(1000).ToListAsync());
         });
 
-        g.MapPost("/devices/{id:guid}/commands", async (Guid id, CommandRequest req, MdmDb db, Audit audit, ClaimsPrincipal user) =>
+        g.MapPost("/devices/{id:guid}/commands", async (Guid id, CommandRequest req, MdmDb db, Audit audit, ClaimsPrincipal user, Firebase fcm, LiveHub live) =>
         {
             var d = await db.Devices.FindAsync(id);
-            if (d == null) return Results.NotFound();
-            var (cmd, error) = await CreateCommand(db, d, req.Type, req.Payload, user.UserName());
+            if (!user.CanAccess(d)) return Results.NotFound();
+            if (!user.MaySend(req.Type ?? "")) return Results.Json(new { error = "Your role cannot send that command." }, statusCode: 403);
+            var (cmd, error) = await CreateCommand(db, d!, req.Type!, req.Payload, user.UserName());
             if (error != null) return Results.BadRequest(new { error });
-            audit.Log($"command.{req.Type.ToLowerInvariant()}", d.Name, Redact(req.Payload));
+            audit.Log($"command.{req.Type!.ToLowerInvariant()}", d!.Name, Redact(req.Payload));
             await db.SaveChangesAsync();
+            fcm.WakeInBackground(new[] { d.FcmToken });
+            live.Publish("command", new { deviceId = d.Id }, d.Group);
             return Results.Ok(ToDto(cmd!));
-        }).RequireAuthorization(Roles.Admin);
+        }).RequireAuthorization(OperatorPolicy);
 
-        g.MapPost("/commands/bulk", async (BulkCommandRequest req, MdmDb db, Audit audit, ClaimsPrincipal user) =>
+        g.MapPost("/commands/bulk", async (BulkCommandRequest req, MdmDb db, Audit audit, ClaimsPrincipal user, Firebase fcm, LiveHub live) =>
         {
             if (CommandTypes.Destructive.Contains(req.Type))
                 return Results.BadRequest(new { error = "Wipe and retire must be sent one device at a time." });
-            var devices = await db.Devices.Where(d => req.DeviceIds.Contains(d.Id)).ToListAsync();
+            if (!user.MaySend(req.Type)) return Results.Json(new { error = "Your role cannot send that command." }, statusCode: 403);
+            var devices = await db.Devices.Filter(user).Where(d => req.DeviceIds.Contains(d.Id)).ToListAsync();
             foreach (var d in devices)
             {
                 var (_, error) = await CreateCommand(db, d, req.Type, req.Payload, user.UserName());
@@ -168,13 +221,16 @@ public static class DevicesApi
             }
             audit.Log($"command.bulk.{req.Type.ToLowerInvariant()}", $"{devices.Count} devices", Redact(req.Payload));
             await db.SaveChangesAsync();
+            fcm.WakeInBackground(devices.Select(d => d.FcmToken));
+            foreach (var d in devices) live.Publish("command", new { deviceId = d.Id }, d.Group);
             return Results.Ok(new { queued = devices.Count });
-        }).RequireAuthorization(Roles.Admin);
+        }).RequireAuthorization(OperatorPolicy);
 
-        g.MapPost("/commands/{id:long}/cancel", async (long id, MdmDb db, Audit audit) =>
+        g.MapPost("/commands/{id:long}/cancel", async (long id, MdmDb db, Audit audit, ClaimsPrincipal user) =>
         {
             var c = await db.Commands.FindAsync(id);
-            if (c == null) return Results.NotFound();
+            if (c == null || !user.CanAccess(await db.Devices.FindAsync(c.DeviceId))) return Results.NotFound();
+            if (!user.MaySend(c.Type)) return Results.Json(new { error = "Your role cannot cancel that command." }, statusCode: 403);
             if (c.Status != CommandStatus.Pending && c.Status != CommandStatus.Sent)
                 return Results.BadRequest(new { error = "Only pending commands can be cancelled." });
             c.Status = CommandStatus.Cancelled;
@@ -182,8 +238,10 @@ public static class DevicesApi
             audit.Log("command.cancelled", c.Type, $"command {c.Id}");
             await db.SaveChangesAsync();
             return Results.Ok();
-        }).RequireAuthorization(Roles.Admin);
+        }).RequireAuthorization(OperatorPolicy);
     }
+
+    public const string OperatorPolicy = "Operator";
 
     private static string? Redact(JsonObject? payload)
     {
@@ -210,6 +268,9 @@ public static class DevicesApi
                 break;
             case CommandTypes.Message:
                 if (string.IsNullOrWhiteSpace(Str("text"))) return (null, "Message text is required.");
+                break;
+            case CommandTypes.LostModeOn:
+                if (string.IsNullOrWhiteSpace(Str("message"))) payload["message"] = "This device has been reported lost. Please return it to its owner.";
                 break;
             case CommandTypes.InstallApp:
                 var appId = payload.TryGetPropertyValue("appId", out var a) ? a?.GetValue<int>() : null;

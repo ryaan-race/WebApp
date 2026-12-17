@@ -101,6 +101,25 @@ class Prefs(context: Context) {
     fun requiredAttemptAt(pkg: String) = sp.getLong("req_$pkg", 0)
     fun setRequiredAttemptAt(pkg: String, t: Long) = sp.edit().putLong("req_$pkg", t).apply()
 
+    // Push
+    var firebaseConfig: String?
+        get() = sp.getString("firebase_config", null)
+        set(v) = sp.edit().putString("firebase_config", v).apply()
+    var fcmToken: String?
+        get() = sp.getString("fcm_token", null)
+        set(v) = sp.edit().putString("fcm_token", v).apply()
+
+    // Lost mode
+    var lostMode: Boolean
+        get() = sp.getBoolean("lost_mode", false)
+        set(v) = sp.edit().putBoolean("lost_mode", v).commit().let { }
+    var lostMessage: String?
+        get() = sp.getString("lost_message", null)
+        set(v) = sp.edit().putString("lost_message", v).apply()
+    var lostPhone: String?
+        get() = sp.getString("lost_phone", null)
+        set(v) = sp.edit().putString("lost_phone", v).apply()
+
     val isEnrolled get() = deviceToken != null && serverUrl != null
 
     fun clearEnrollment() {

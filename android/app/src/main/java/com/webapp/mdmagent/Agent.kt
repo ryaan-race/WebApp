@@ -65,6 +65,7 @@ object Agent {
             prefs.rejected = false
             res.optString("deviceName").takeIf { it.isNotEmpty() }?.let { prefs.deviceName = it }
             res.optString("organizationName").takeIf { it.isNotEmpty() && it != "null" }?.let { prefs.organizationName = it }
+            Push.configure(context, res.optJSONObject("firebase"))
 
             val policy = res.getJSONObject("policy")
             applyPolicy(context, api, policy)
@@ -79,7 +80,11 @@ object Agent {
         }
         notifyListeners()
         MdmService.updateNotification(context)
-        return if (prefs.rejected) 900 else prefs.checkInIntervalSeconds
+        return when {
+            prefs.rejected -> 900
+            prefs.lostMode -> minOf(prefs.checkInIntervalSeconds, 60)
+            else -> prefs.checkInIntervalSeconds
+        }
     }
 
     private suspend fun buildCheckIn(context: Context, prefs: Prefs): JSONObject {
@@ -89,6 +94,15 @@ object Agent {
         json.put("kioskPackage", prefs.kioskActive ?: JSONObject.NULL)
         json.put("appliedPolicyVersion", prefs.appliedPolicyVersion)
         json.put("policyError", prefs.policyError ?: JSONObject.NULL)
+        json.put("lostMode", prefs.lostMode)
+        prefs.fcmToken?.let { json.put("fcmToken", it) }
+        val root = SecurityChecks.rootReason(context)
+        json.put("isRooted", root != null)
+        json.put("rootReason", root ?: JSONObject.NULL)
+        SecurityChecks.sim(context)?.let { (info, fingerprint) ->
+            json.put("simInfo", info)
+            json.put("simFingerprint", fingerprint)
+        }
 
         // App inventory: only when it changed, or every 6 hours.
         val apps = Telemetry.installedApps(context)
@@ -103,7 +117,9 @@ object Agent {
         val policy = prefs.policyJson?.let { JSONObject(it) }
         val tracking = policy?.optBoolean("locationTracking", true) ?: true
         val intervalMs = (policy?.optInt("locationIntervalMinutes", 15) ?: 15) * 60_000L
-        val loc = pendingLocation ?: if (tracking && System.currentTimeMillis() - prefs.lastLocationAt >= intervalMs) {
+        // In lost mode, report location on every check-in regardless of policy.
+        val due = if (prefs.lostMode) true else tracking && System.currentTimeMillis() - prefs.lastLocationAt >= intervalMs
+        val loc = pendingLocation ?: if (due) {
             prefs.lastLocationAt = System.currentTimeMillis()
             LocationHelper.current(context)
         } else null
@@ -160,7 +176,7 @@ object Agent {
             prefs.executedCommands = prefs.executedCommands + id.toString()
             results.put(JSONObject().put("id", id).put("status", if (outcome.ok) "Succeeded" else "Failed").put("message", outcome.message))
             outcome.after?.let { afterActions += it }
-            if (type == "LOCATE" || type.endsWith("_APP") || type.startsWith("KIOSK")) needsResync = true
+            if (type == "LOCATE" || type.endsWith("_APP") || type.startsWith("KIOSK") || type.startsWith("LOST_MODE")) needsResync = true
         }
         // Store results first, so they survive if sending fails or the device reboots.
         prefs.pendingResults = (0 until results.length()).map { results.getJSONObject(it).toString() }.toSet()

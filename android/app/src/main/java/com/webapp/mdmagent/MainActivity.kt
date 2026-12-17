@@ -85,6 +85,7 @@ class MainActivity : Activity() {
         card("Status", "$status\nLast contact: $last\nDevice name: ${prefs.deviceName ?: "—"}\nServer: ${prefs.serverUrl}")
         prefs.policyError?.let { card("Policy notes", it) }
         prefs.kioskActive?.let { card("Kiosk mode", "Locked to $it") }
+        card("Instant commands", if (prefs.fcmToken != null) "On (push notifications)" else "Off: checks in every ${prefs.checkInIntervalSeconds} s")
         card(
             "What your organization can see and do",
             "• Device model, serial number, Android version and battery\n" +
