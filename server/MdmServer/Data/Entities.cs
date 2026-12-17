@@ -187,6 +187,20 @@ public class AuditEntry
     public string? Ip { get; set; }
 }
 
+public class AppEvent
+{
+    public long Id { get; set; }
+    public Guid DeviceId { get; set; }
+    /// <summary>INSTALLED | UNINSTALLED | UPDATED</summary>
+    public string Type { get; set; } = "";
+    public string PackageName { get; set; } = "";
+    public string? Label { get; set; }
+    public string? VersionName { get; set; }
+    public long? VersionCode { get; set; }
+    public bool System { get; set; }
+    public DateTime At { get; set; } = DateTime.UtcNow;
+}
+
 public class Setting
 {
     public string Key { get; set; } = "";

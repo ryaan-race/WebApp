@@ -4,7 +4,7 @@ A self-hosted mobile device management system for company-owned Android phones.
 
 | Part | Folder | What it is |
 |---|---|---|
-| **Server + admin dashboard** | `server/MdmServer` | ASP.NET Core 8 app (runs on IIS). REST API, SQLite database and the web console. |
+| **Server + admin dashboard** | `server/MdmServer` | ASP.NET Core 8 app (runs on IIS). REST API, SQLite (or PostgreSQL) database and the web console. |
 | **Android agent** | `android` | Kotlin app that becomes the phone's **Device Owner** through QR enrollment and enforces what the console sets. |
 
 ## What admins can do
@@ -21,6 +21,8 @@ A self-hosted mobile device management system for company-owned Android phones.
 - **Alerts** in the console, forwarded to Teams, Slack or any HTTPS webhook.
 - **Lost mode:** the phone shows only your message and phone number, can't be used, and reports its location every minute.
 - **Tamper and SIM-swap detection** reported by the agent.
+- **Live location tracking** on an OpenStreetMap map (free, no API key), with a location trail and a live-follow mode.
+- **App activity history:** a timeline of every app installed, updated or removed, per device and fleet-wide.
 - **Admin access:** Admin, Helpdesk (support actions only) and read-only Viewer roles, optionally limited to device groups; two-factor sign-in with an authenticator app; Microsoft Entra ID single sign-on; full **audit log**.
 
 ## How it works

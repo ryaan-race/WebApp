@@ -78,6 +78,37 @@ Settings → **Alert webhook**: paste an incoming-webhook URL. Each alert is POS
 
 Copy the new build over the site folder (keep `App_Data` and your `appsettings.json` changes). The database is upgraded automatically on start, including databases from the first release. Back up `App_Data` first.
 
+## Database choice
+
+The server ships with **SQLite** (a single file in `App_Data`), which needs no setup and is fine for up to a few hundred devices on one server. It is the recommended default.
+
+To use **PostgreSQL** (the best free option when you grow — no size or licence limits), set in `appsettings.json`:
+
+```json
+"Mdm": { "DbProvider": "postgres" },
+"ConnectionStrings": { "Mdm": "Host=localhost;Database=mdm;Username=mdm;Password=…" }
+```
+
+The schema is created automatically on first start. Switching providers starts an empty database; it does not copy your existing SQLite data.
+
+**SQL Server Express** is also free (10 GB per database limit) if you prefer to stay all-Microsoft. It isn't wired in yet — ask and I'll add it.
+
+## Automatic deployment (push to deploy)
+
+The **Deploy to IIS** workflow (`.github/workflows/deploy-iis.yml`) publishes to your Windows server automatically whenever you push a server change. It uses a **GitHub Actions self-hosted runner** on that server — free, and it needs no inbound firewall ports (the runner connects out to GitHub).
+
+Set it up once on the IIS machine:
+
+1. In GitHub: **repo → Settings → Actions → Runners → New self-hosted runner → Windows.** Follow the shown commands to download and configure it. When it asks for labels, add **`mdm`** (so the full set is `self-hosted`, `windows`, `mdm`).
+2. Install it as a service when prompted (`svc install`), so it runs in the background. Run it as an account that can write to `C:\inetpub\WebApp` and manage IIS (or grant those rights).
+3. Make sure the **.NET 8 SDK** is installed on the server (the build runs there).
+4. Optional: set repo **Variables** (`Settings → Secrets and variables → Actions → Variables`) if your paths differ:
+   - `MDM_SITE_PATH` (default `C:\inetpub\WebApp`)
+   - `MDM_APP_POOL` (default `WebApp`)
+   - `MDM_HEALTH_URL` (default `http://localhost/api/health`)
+
+After that, every push that changes `server/**` stops the app pool, copies the new build (keeping `App_Data` and your `appsettings.json`), restarts the pool and checks `/api/health`. You can also run it by hand from the **Actions** tab. GitHub always holds the latest code, and the server follows it.
+
 ## Security notes
 
 - Admin sessions use HTTP-only, SameSite=Strict cookies; sign-in is rate limited; passwords are PBKDF2-hashed.

@@ -16,6 +16,7 @@ public class MdmDb(DbContextOptions<MdmDb> options) : DbContext(options)
     public DbSet<ComplianceRule> ComplianceRules => Set<ComplianceRule>();
     public DbSet<ComplianceViolation> Violations => Set<ComplianceViolation>();
     public DbSet<Alert> Alerts => Set<Alert>();
+    public DbSet<AppEvent> AppEvents => Set<AppEvent>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder c)
     {
@@ -40,5 +41,7 @@ public class MdmDb(DbContextOptions<MdmDb> options) : DbContext(options)
         b.Entity<ManagedApp>().HasIndex(a => a.PackageName);
         b.Entity<ComplianceViolation>().HasIndex(v => new { v.DeviceId, v.RuleId, v.ResolvedAt });
         b.Entity<Alert>().HasIndex(a => new { a.Acknowledged, a.At });
+        b.Entity<AppEvent>().HasIndex(e => new { e.DeviceId, e.At });
+        b.Entity<AppEvent>().HasIndex(e => e.At);
     }
 }

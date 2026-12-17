@@ -104,6 +104,47 @@ namespace MdmServer.Data.Migrations
                     b.ToTable("Alerts");
                 });
 
+            modelBuilder.Entity("MdmServer.Data.AppEvent", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("At")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("DeviceId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Label")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PackageName")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("System")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<long?>("VersionCode")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("VersionName")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("At");
+
+                    b.HasIndex("DeviceId", "At");
+
+                    b.ToTable("AppEvents");
+                });
+
             modelBuilder.Entity("MdmServer.Data.AuditEntry", b =>
                 {
                     b.Property<long>("Id")

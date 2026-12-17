@@ -60,6 +60,20 @@ public static class DevicesApi
     {
         var g = app.MapGroup("/api").RequireAuthorization();
 
+        g.MapGet("/app-events", async (MdmDb db, ClaimsPrincipal user, string? type, string? search) =>
+        {
+            var ids = await db.Devices.Filter(user).ToDictionaryAsync(d => d.Id, d => d.Name);
+            var q = db.AppEvents.Where(e => ids.Keys.Contains(e.DeviceId));
+            if (!string.IsNullOrWhiteSpace(type)) q = q.Where(e => e.Type == type);
+            if (!string.IsNullOrWhiteSpace(search))
+            {
+                var t = search.Trim().ToLower();
+                q = q.Where(e => e.PackageName.ToLower().Contains(t) || (e.Label ?? "").ToLower().Contains(t));
+            }
+            var list = await q.OrderByDescending(e => e.Id).Take(300).ToListAsync();
+            return list.Select(e => new { e.Id, e.DeviceId, DeviceName = ids.GetValueOrDefault(e.DeviceId), e.Type, e.PackageName, e.Label, e.VersionName, e.System, e.At });
+        });
+
         g.MapGet("/dashboard/summary", async (MdmDb db, ClaimsPrincipal user) =>
         {
             var devices = await db.Devices.Filter(user).Include(d => d.Policy).Where(d => d.Status == DeviceStatus.Active).ToListAsync();
@@ -186,6 +200,12 @@ public static class DevicesApi
 
         g.MapGet("/devices/{id:guid}/commands", async (Guid id, MdmDb db, ClaimsPrincipal user) =>
             !user.CanAccess(await db.Devices.FindAsync(id)) ? Results.NotFound() : Results.Ok((await db.Commands.Where(c => c.DeviceId == id).OrderByDescending(c => c.Id).Take(100).ToListAsync()).Select(ToDto)));
+
+        g.MapGet("/devices/{id:guid}/app-events", async (Guid id, MdmDb db, ClaimsPrincipal user) =>
+        {
+            if (!user.CanAccess(await db.Devices.FindAsync(id))) return Results.NotFound();
+            return Results.Ok(await db.AppEvents.Where(e => e.DeviceId == id).OrderByDescending(e => e.Id).Take(300).ToListAsync());
+        });
 
         g.MapGet("/devices/{id:guid}/locations", async (Guid id, MdmDb db, ClaimsPrincipal user, int? hours) =>
         {

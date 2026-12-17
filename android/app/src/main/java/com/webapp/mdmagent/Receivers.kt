@@ -42,6 +42,14 @@ object Provisioning {
     }
 }
 
+/** An app was installed or removed: check in soon so the server can log it. */
+class PackageChangeReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)) return
+        if (Dpm.isDeviceOwner(context)) MdmService.syncSoon(context)
+    }
+}
+
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (Dpm.isDeviceOwner(context)) MdmService.start(context)

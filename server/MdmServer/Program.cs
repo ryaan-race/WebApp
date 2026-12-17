@@ -16,7 +16,17 @@ builder.Services.AddDbContext<MdmDb>((sp, o) =>
 {
     var paths = sp.GetRequiredService<StoragePaths>();
     var cs = builder.Configuration.GetConnectionString("Mdm");
-    o.UseSqlite(string.IsNullOrWhiteSpace(cs) ? $"Data Source={Path.Combine(paths.Root, "mdm.db")}" : cs);
+    var provider = (builder.Configuration["Mdm:DbProvider"] ?? "sqlite").Trim().ToLowerInvariant();
+    if (provider is "postgres" or "postgresql" or "npgsql")
+    {
+        if (string.IsNullOrWhiteSpace(cs))
+            throw new InvalidOperationException("Mdm:DbProvider is postgres, so set ConnectionStrings:Mdm to your PostgreSQL connection string.");
+        o.UseNpgsql(cs);
+    }
+    else
+    {
+        o.UseSqlite(string.IsNullOrWhiteSpace(cs) ? $"Data Source={Path.Combine(paths.Root, "mdm.db")}" : cs);
+    }
 });
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<Audit>();
@@ -117,7 +127,7 @@ var app = builder.Build();
 
 using (var scope = app.Services.CreateScope())
 {
-    DbBootstrap.Upgrade(scope.ServiceProvider.GetRequiredService<MdmDb>());
+    DbBootstrap.Upgrade(scope.ServiceProvider.GetRequiredService<MdmDb>(), app.Configuration["Mdm:DbProvider"]);
 }
 
 app.UseForwardedHeaders();

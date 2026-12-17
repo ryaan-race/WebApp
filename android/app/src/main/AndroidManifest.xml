@@ -141,5 +141,17 @@
             android:name=".PackageResultReceiver"
             android:exported="false" />
 
+        <!-- Nudges a quick check-in when an app is added or removed, so the console sees it fast. -->
+        <receiver
+            android:name=".PackageChangeReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.PACKAGE_ADDED" />
+                <action android:name="android.intent.action.PACKAGE_REMOVED" />
+                <action android:name="android.intent.action.PACKAGE_FULLY_REMOVED" />
+                <data android:scheme="package" />
+            </intent-filter>
+        </receiver>
+
     </application>
 </manifest>

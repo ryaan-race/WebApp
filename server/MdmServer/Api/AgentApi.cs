@@ -132,7 +132,12 @@ public static class AgentApi
                 device.LostModeSince = device.LostMode ? device.LostModeSince ?? DateTime.UtcNow : null;
             }
             if (req.InstalledApps != null)
+            {
+                // First inventory after enrollment is the baseline; don't log every pre-installed app as "installed".
+                if (device.InstalledAppsJson != null)
+                    RecordAppChanges(db, device, req.InstalledApps);
                 device.InstalledAppsJson = JsonSerializer.Serialize(req.InstalledApps.OrderBy(a => a.Label ?? a.PackageName), PoliciesApi.Json);
+            }
             if (req.Location != null)
             {
                 var at = req.Location.TimeMillis is > 0
@@ -263,6 +268,33 @@ public static class AgentApi
             if (c.Status == CommandStatus.Failed)
                 audit.Log("command.failed", device.Name, $"{c.Type}: {r.Message}", actor: "agent");
         }
+    }
+
+    /// <summary>Compares the new app inventory against the stored one and logs install / uninstall / update events.</summary>
+    static void RecordAppChanges(MdmDb db, Device device, List<AppInfo> current)
+    {
+        Dictionary<string, AppInfo> old;
+        try
+        {
+            old = (JsonSerializer.Deserialize<List<AppInfo>>(device.InstalledAppsJson!, PoliciesApi.Json) ?? new())
+                .GroupBy(a => a.PackageName).ToDictionary(g => g.Key, g => g.First());
+        }
+        catch { return; }
+        var now = current.GroupBy(a => a.PackageName).ToDictionary(g => g.Key, g => g.First());
+
+        void Add(string type, AppInfo a) => db.AppEvents.Add(new AppEvent
+        {
+            DeviceId = device.Id, Type = type, PackageName = a.PackageName, Label = a.Label,
+            VersionName = a.VersionName, VersionCode = a.VersionCode, System = a.System
+        });
+
+        foreach (var (pkg, a) in now)
+        {
+            if (!old.TryGetValue(pkg, out var before)) Add(AppEventTypes.Installed, a);
+            else if (before.VersionCode != a.VersionCode) Add(AppEventTypes.Updated, a);
+        }
+        foreach (var (pkg, a) in old)
+            if (!now.ContainsKey(pkg)) Add(AppEventTypes.Uninstalled, a);
     }
 
     static void ApplyInfo(Device d, DeviceInfo i)

@@ -10,8 +10,16 @@ public static class DbBootstrap
     /// Brings the database schema up to date. Databases made by the first release (created without
     /// migrations) are recognised and marked as being at the V1 baseline, so upgrading keeps their data.
     /// </summary>
-    public static void Upgrade(MdmDb db)
+    public static void Upgrade(MdmDb db, string? provider = null)
     {
+        var isSqlite = (provider ?? "sqlite").Trim().ToLowerInvariant() is not ("postgres" or "postgresql" or "npgsql");
+        if (!isSqlite)
+        {
+            // PostgreSQL: build the current schema directly on a fresh database.
+            db.Database.EnsureCreated();
+            Seed(db);
+            return;
+        }
         var conn = db.Database.GetDbConnection();
         conn.Open();
         try
@@ -35,7 +43,11 @@ public static class DbBootstrap
         finally { conn.Close(); }
 
         db.Database.Migrate();
+        Seed(db);
+    }
 
+    static void Seed(MdmDb db)
+    {
         if (!db.Policies.Any())
         {
             db.Policies.Add(new Policy

@@ -30,3 +30,10 @@ public static class CommandTypes
     /// <summary>Commands that destroy data or remove management; need a confirmation on the dashboard.</summary>
     public static readonly HashSet<string> Destructive = new() { Wipe, Retire };
 }
+
+public static class AppEventTypes
+{
+    public const string Installed = "INSTALLED";
+    public const string Uninstalled = "UNINSTALLED";
+    public const string Updated = "UPDATED";
+}

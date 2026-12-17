@@ -105,10 +105,10 @@ const ICONS = {
   settings: icon('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>')
 };
 const NAV = [
-  ['overview', 'Overview'], ['devices', 'Devices'], ['alerts', 'Alerts'], ['compliance', 'Compliance'], ['policies', 'Policies'], ['apps', 'Apps'],
+  ['overview', 'Overview'], ['devices', 'Devices'], ['alerts', 'Alerts'], ['compliance', 'Compliance'], ['policies', 'Policies'], ['apps', 'Apps'], ['app-events', 'App activity'],
   ['enrollment', 'Enrollment'], ['audit', 'Audit log'], ['settings', 'Settings']
 ];
-const navIcon = { overview: 'overview', devices: 'devices', alerts: 'alerts', compliance: 'compliance', policies: 'policies', apps: 'apps', enrollment: 'enroll', audit: 'audit', settings: 'settings' };
+const navIcon = { overview: 'overview', devices: 'devices', alerts: 'alerts', compliance: 'compliance', policies: 'policies', apps: 'apps', 'app-events': 'apps', enrollment: 'enroll', audit: 'audit', settings: 'settings' };
 
 // ---------- auth screens ----------
 async function renderLogin() {
@@ -208,6 +208,7 @@ async function route() {
   if (!state.me) return;
   clearInterval(state.refreshTimer);
   state.liveRefresh = null; state.liveFilter = null;
+  if (state.cleanup) { try { state.cleanup(); } catch { } state.cleanup = null; }
   const hash = location.hash.replace(/^#/, '') || '/overview';
   const [path, query] = hash.split('?');
   const params = new URLSearchParams(query || '');
@@ -434,7 +435,7 @@ on('/devices/([0-9a-f-]+)', async (view, params, id) => {
       ${d.simChanged ? `<div class="notice">The SIM card changed. Now: ${esc(d.simInfo || 'no SIM')}. ${adminOnly('<button class="small" id="accept-sim">Accept this SIM</button>')}</div>` : ''}
       ${!active && isAdmin() ? `<div class="notice">This device is ${esc(d.status.toLowerCase())} and no longer checks in. <button class="small danger" id="delete">Delete record</button></div>` : ''}
       ${d.policyError ? `<div class="notice">The device reported a policy problem: ${esc(d.policyError)}</div>` : ''}
-      <div class="tabs">${[['overview', 'Overview'], ['apps', `Apps${d.installedApps ? ` (${d.installedApps.filter(a => !a.system).length})` : ''}`], ['commands', 'Commands'], ['location', 'Location']]
+      <div class="tabs">${[['overview', 'Overview'], ['apps', `Apps${d.installedApps ? ` (${d.installedApps.filter(a => !a.system).length})` : ''}`], ['history', 'App history'], ['commands', 'Commands'], ['location', 'Location']]
         .map(([k, l]) => `<a href="#/devices/${id}?tab=${k}" class="${k === tab ? 'active' : ''}">${l}</a>`).join('')}</div>
       <div id="tab"></div>`;
     $$('[data-cmd]', view).forEach(b => b.addEventListener('click', () => sendCommand(d, b.dataset.cmd, draw)));
@@ -493,10 +494,45 @@ async function editDevice(d, policies, after) {
   if (ok) { toast('Saved'); after(); }
 }
 
-const mapFrame = (lat, lon) => {
-  const dlat = 0.01, dlon = 0.015;
-  return `<iframe class="map" loading="lazy" src="https://www.openstreetmap.org/export/embed.html?bbox=${lon - dlon}%2C${lat - dlat}%2C${lon + dlon}%2C${lat + dlat}&layer=mapnik&marker=${lat}%2C${lon}"></iframe>`;
-};
+/**
+ * Leaflet map over free OpenStreetMap tiles (no API key). Returns a small controller so a live
+ * view can keep moving the marker. Tracks are drawn newest-first (index 0 is the latest point).
+ */
+function makeMap(el, points, { follow = false } = {}) {
+  if (typeof L === 'undefined') { el.innerHTML = '<p class="muted" style="padding:16px">Map library did not load.</p>'; return null; }
+  const map = L.map(el, { zoomControl: true, attributionControl: true });
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19, attribution: '© OpenStreetMap'
+  }).addTo(map);
+  let marker = null, accuracy = null, trail = null;
+  const api = {
+    update(pts) {
+      if (!pts || !pts.length) { map.setView([20, 0], 2); return; }
+      const latest = pts[0];
+      const latlng = [latest.latitude, latest.longitude];
+      if (!marker) {
+        marker = L.marker(latlng).addTo(map);
+        map.setView(latlng, 16);
+      } else {
+        marker.setLatLng(latlng);
+        if (follow) map.panTo(latlng);
+      }
+      marker.bindPopup(`${dt(latest.at)}<br>±${Math.round(latest.accuracy || 0)} m`);
+      if (accuracy) map.removeLayer(accuracy);
+      if (latest.accuracy) accuracy = L.circle(latlng, { radius: latest.accuracy, color: '#2563eb', weight: 1, fillOpacity: 0.08 }).addTo(map);
+      if (trail) map.removeLayer(trail);
+      if (pts.length > 1) trail = L.polyline(pts.map(p => [p.latitude, p.longitude]), { color: '#2563eb', weight: 2, opacity: 0.6 }).addTo(map);
+    },
+    fit(pts) {
+      if (pts && pts.length > 1) map.fitBounds(L.latLngBounds(pts.map(p => [p.latitude, p.longitude])).pad(0.2));
+    },
+    destroy() { map.remove(); }
+  };
+  api.update(points);
+  setTimeout(() => map.invalidateSize(), 50);
+  return api;
+}
+const APP_EVENT_LABEL = { INSTALLED: ['Installed', 'ok'], UNINSTALLED: ['Uninstalled', 'bad'], UPDATED: ['Updated', 'info'] };
 
 const TABS = {
   async overview(el, d) {
@@ -523,9 +559,11 @@ const TABS = {
       </dl></div></div>
       <div class="panel" id="violations"><h2>Compliance</h2><p class="muted">Loading…</p></div>
       <div class="panel"><h2>Last known location</h2>${d.latitude != null
-        ? `${mapFrame(d.latitude, d.longitude)}<p class="muted">${d.latitude.toFixed(5)}, ${d.longitude.toFixed(5)} · ±${Math.round(d.locationAccuracy || 0)} m · ${dt(d.locationAt)}
+        ? `<div class="map" id="ov-map"></div><p class="muted">${d.latitude.toFixed(5)}, ${d.longitude.toFixed(5)} · ±${Math.round(d.locationAccuracy || 0)} m · ${dt(d.locationAt)}
+          · <a href="#/devices/${d.id}?tab=location">Live tracking</a>
           · <a target="_blank" rel="noopener" href="https://www.google.com/maps?q=${d.latitude},${d.longitude}">Open in Google Maps</a></p>`
         : '<p class="muted">No location reported yet. Use Locate, or turn on location tracking in the policy.</p>'}</div>`;
+    if (d.latitude != null && $('#ov-map')) makeMap($('#ov-map'), [{ latitude: d.latitude, longitude: d.longitude, accuracy: d.locationAccuracy, at: d.locationAt }]);
     const vs = await api(`/api/devices/${d.id}/violations`);
     const openV = vs.filter(v => !v.resolvedAt);
     $('#violations').innerHTML = `<h2>Compliance</h2>
@@ -581,13 +619,56 @@ const TABS = {
     }));
   },
 
-  async location(el, d) {
-    const pts = await api(`/api/devices/${d.id}/locations?hours=72`);
-    el.innerHTML = `<div class="panel">${d.latitude != null ? mapFrame(d.latitude, d.longitude) : ''}</div>
-      <div class="panel flush"><table><thead><tr><th>Time</th><th>Coordinates</th><th>Accuracy</th><th></th></tr></thead><tbody>
-      ${pts.map(p => `<tr><td>${dt(p.at)}</td><td class="mono">${p.latitude.toFixed(5)}, ${p.longitude.toFixed(5)}</td><td>±${Math.round(p.accuracy || 0)} m</td>
+  async location(el, d, after) {
+    let hours = 24, live = false, mapCtl = null, timer = null;
+    el.innerHTML = `<div class="panel flush">
+        <div class="toolbar">
+          <select id="hours">${[[6, 'Last 6 hours'], [24, 'Last 24 hours'], [72, 'Last 3 days'], [168, 'Last week']].map(([v, l]) => `<option value="${v}" ${v === hours ? 'selected' : ''}>${l}</option>`).join('')}</select>
+          ${maySend('LOCATE') ? '<button class="small" id="locate">Locate now</button>' : ''}
+          <label class="check" style="padding:0"><input type="checkbox" id="livechk"><span>Live tracking</span></label>
+          <span class="muted" id="locinfo"></span>
+        </div>
+        <div class="map tall" id="loc-map"></div>
+      </div>
+      <div class="panel flush"><table><thead><tr><th>Time</th><th>Coordinates</th><th>Accuracy</th><th></th></tr></thead><tbody id="locrows"></tbody></table></div>`;
+    const load = async (fit) => {
+      const pts = await api(`/api/devices/${d.id}/locations?hours=${hours}`);
+      if (!$('#loc-map')) return;
+      if (!mapCtl) mapCtl = makeMap($('#loc-map'), pts, { follow: live });
+      else mapCtl.update(pts);
+      if (fit) mapCtl.fit(pts);
+      $('#locinfo').textContent = pts.length ? `${pts.length} points · latest ${ago(pts[0].at)}` : 'No location history in this period.';
+      $('#locrows').innerHTML = pts.map(p => `<tr><td>${dt(p.at)}</td><td class="mono">${p.latitude.toFixed(5)}, ${p.longitude.toFixed(5)}</td><td>±${Math.round(p.accuracy || 0)} m</td>
         <td><a target="_blank" rel="noopener" href="https://www.google.com/maps?q=${p.latitude},${p.longitude}">Map</a></td></tr>`).join('')
-        || '<tr><td colspan="4" class="empty">No location history in the last 3 days.</td></tr>'}</tbody></table></div>`;
+        || '<tr><td colspan="4" class="empty">No location history in this period.</td></tr>';
+    };
+    await load(true);
+    $('#hours').addEventListener('change', e => { hours = +e.target.value; load(true); });
+    $('#locate') && $('#locate').addEventListener('click', () => sendCommand(d, 'LOCATE', () => setTimeout(() => load(false), 2000)));
+    $('#livechk').addEventListener('change', e => {
+      live = e.target.checked;
+      clearInterval(timer);
+      // Stop the page's own 60 s redraw so it doesn't tear down the live map.
+      if (live) { clearInterval(state.refreshTimer); state.liveRefresh = null; }
+      // Live mode asks the phone to report its location every 20 s.
+      if (live) {
+        if (maySend('LOCATE')) api(`/api/devices/${d.id}/commands`, { method: 'POST', body: { type: 'LOCATE' } }).catch(() => {});
+        timer = setInterval(() => {
+          if (maySend('LOCATE')) api(`/api/devices/${d.id}/commands`, { method: 'POST', body: { type: 'LOCATE' } }).catch(() => {});
+          load(false);
+        }, 20000);
+        toast('Live tracking on. The phone reports its location every 20 seconds.');
+      }
+    });
+    state.cleanup = () => { clearInterval(timer); mapCtl && mapCtl.destroy(); };
+  },
+
+  async history(el, d) {
+    const events = await api(`/api/devices/${d.id}/app-events`);
+    el.innerHTML = `<div class="panel flush"><table><thead><tr><th>When</th><th>Change</th><th>App</th><th>Version</th></tr></thead><tbody>
+      ${events.map(e => { const [l, c] = APP_EVENT_LABEL[e.type] || [e.type, '']; return `<tr><td>${dt(e.at)}</td><td><span class="badge ${c}">${l}</span></td>
+        <td><b>${esc(e.label || e.packageName)}</b><div class="sub mono">${esc(e.packageName)}</div>${e.system ? '<span class="badge">System</span>' : ''}</td><td>${esc(e.versionName || '')}</td></tr>`; }).join('')
+        || '<tr><td colspan="4" class="empty">No app changes recorded yet. Changes are logged from the device\'s second check-in onward.</td></tr>'}</tbody></table></div>`;
   }
 };
 
@@ -954,6 +1035,28 @@ async function editRule(r, groups, after) {
   });
   if (ok) { toast('Rule saved and checked against all devices'); after(); }
 }
+
+// ---------- app activity (fleet-wide install/uninstall feed) ----------
+on('/app-events', async (view, params) => {
+  const draw = async () => {
+    const type = $('#aetype') ? $('#aetype').value : (params.get('type') || '');
+    const search = $('#aeq') ? $('#aeq').value : '';
+    const events = await api('/api/app-events?' + new URLSearchParams({ type, search }));
+    const body = events.map(e => { const [l, c] = APP_EVENT_LABEL[e.type] || [e.type, '']; return `<tr class="click" data-dev="${e.deviceId}"><td>${dt(e.at)}</td><td><span class="badge ${c}">${l}</span></td>
+      <td><b>${esc(e.label || e.packageName)}</b><div class="sub mono">${esc(e.packageName)}</div></td><td>${esc(e.deviceName || '')}</td><td>${esc(e.versionName || '')}</td></tr>`; }).join('')
+      || '<tr><td colspan="5" class="empty">No app changes recorded yet.</td></tr>';
+    if ($('#aerows')) { $('#aerows').innerHTML = body; $$('#aerows tr.click').forEach(tr => tr.addEventListener('click', () => go('/devices/' + tr.dataset.dev))); return; }
+    view.innerHTML = `<div class="page-head"><div><h1>App activity</h1><div class="sub">Every app installed, updated or removed across your devices.</div></div></div>
+      <div class="panel flush"><div class="toolbar"><input type="search" id="aeq" placeholder="Search app or package" value="${esc(search)}">
+        <select id="aetype"><option value="">All changes</option><option value="INSTALLED">Installed</option><option value="UNINSTALLED">Uninstalled</option><option value="UPDATED">Updated</option></select></div>
+        <table><thead><tr><th>When</th><th>Change</th><th>App</th><th>Device</th><th>Version</th></tr></thead><tbody id="aerows">${body}</tbody></table></div>`;
+    $$('#aerows tr.click', view).forEach(tr => tr.addEventListener('click', () => go('/devices/' + tr.dataset.dev)));
+    let t; $('#aeq').addEventListener('input', () => { clearTimeout(t); t = setTimeout(draw, 250); });
+    $('#aetype').addEventListener('change', draw);
+  };
+  await draw();
+  autoRefresh(draw, 60000, t => t === 'device');
+});
 
 // ---------- settings ----------
 on('/settings', async view => {
