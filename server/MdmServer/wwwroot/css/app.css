@@ -28,6 +28,13 @@ code, .mono { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12.5
 .side-foot b { color: #fff; display: block; font-weight: 600; }
 .side-foot button { margin-top: 8px; }
 .main { padding: 24px 32px 48px; min-width: 0; }
+/* Mobile top bar + drawer controls — hidden on desktop */
+.topbar { display: none; }
+.side-scrim { display: none; }
+.icon-btn { display: inline-grid; place-items: center; width: 38px; height: 38px; padding: 0; border: 1px solid var(--border); background: #fff; border-radius: 8px; cursor: pointer; color: var(--text); }
+.icon-btn svg { width: 20px; height: 20px; }
+.drawer-close { display: none; }
+.brand-mark.sm { width: 26px; height: 26px; }
 .page-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 20px; flex-wrap: wrap; }
 .page-head .sub { color: var(--muted); margin-top: 4px; }
 .crumb { color: var(--muted); font-size: 13px; margin-bottom: 6px; }
@@ -139,13 +146,55 @@ ol.steps { padding-left: 20px; margin: 0; } ol.steps li { margin-bottom: 6px; }
 .toast { background: #111827; color: #fff; padding: 10px 14px; border-radius: 8px; box-shadow: 0 8px 20px rgba(0,0,0,.2); max-width: 380px; }
 .toast.bad { background: var(--bad); }
 
-@media (max-width: 900px) {
+/* ---- Tablet: narrower sidebar, 2-up panels collapse ---- */
+@media (max-width: 1100px) {
+  .shell { grid-template-columns: 200px 1fr; }
+  .main { padding: 22px 22px 40px; }
+  .grid.cols-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* ---- Phone / small tablet: off-canvas drawer ---- */
+@media (max-width: 820px) {
   .shell { grid-template-columns: 1fr; }
-  .side { position: static; height: auto; flex-direction: row; flex-wrap: wrap; }
-  .side-foot, .brand small { display: none; }
-  .main { padding: 18px; }
+  /* Sticky top bar with hamburger */
+  .topbar { display: flex; align-items: center; gap: 12px; position: sticky; top: 0; z-index: 40;
+    background: var(--side); color: #fff; padding: 10px 14px; height: 56px; }
+  .topbar .icon-btn { background: rgba(255,255,255,.1); border-color: transparent; color: #fff; }
+  .topbar-brand { display: flex; align-items: center; gap: 9px; font-weight: 650; font-size: 15px; }
+  /* Sidebar becomes a left drawer */
+  .side { position: fixed; top: 0; left: 0; bottom: 0; width: 264px; max-width: 84vw; height: 100dvh;
+    z-index: 60; transform: translateX(-100%); transition: transform .22s ease; overflow-y: auto;
+    box-shadow: 0 10px 40px rgba(0,0,0,.35); }
+  body.drawer-open .side { transform: translateX(0); }
+  .side-scrim { display: block; position: fixed; inset: 0; background: rgba(15,23,42,.5);
+    z-index: 55; opacity: 0; pointer-events: none; transition: opacity .22s ease; }
+  body.drawer-open .side-scrim { opacity: 1; pointer-events: auto; }
+  .drawer-close { display: inline-grid; margin-left: auto; background: rgba(255,255,255,.1);
+    border-color: transparent; color: #fff; width: 34px; height: 34px; }
+  .side .brand { padding: 4px 6px 16px; }
+  body.drawer-open { overflow: hidden; }
+  /* Content */
+  .main { padding: 16px 14px 40px; }
   .grid.cols-2, .grid.cols-3 { grid-template-columns: 1fr; }
-  dl.kv { grid-template-columns: 120px 1fr; }
+  .tiles { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
+  dl.kv { grid-template-columns: 110px 1fr; }
+  h1 { font-size: 19px; }
+  .page-head { margin-bottom: 16px; }
+  /* Wide tables scroll horizontally instead of overflowing */
+  .panel.flush { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .toolbar input[type=search] { max-width: none; flex: 1 1 140px; }
+  .map { height: 260px; } .map.tall { height: 340px; }
+  .modal, .modal.wide { max-width: 100%; }
+  .bars .bar-row { grid-template-columns: 96px 1fr 32px; }
+}
+
+/* ---- Very small phones ---- */
+@media (max-width: 420px) {
+  .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  dl.kv { grid-template-columns: 1fr; gap: 2px 0; }
+  dl.kv dt { margin-top: 8px; }
+  .tile .value { font-size: 22px; }
+  .page-head { flex-direction: column; align-items: flex-start; }
 }
 .grid { align-items: start; }
 .grid > .panel + .panel { margin-top: 0; }

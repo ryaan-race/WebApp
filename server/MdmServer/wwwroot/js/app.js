@@ -102,7 +102,9 @@ const ICONS = {
   audit: icon('<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>'),
   compliance: icon('<path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>'),
   alerts: icon('<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/>'),
-  settings: icon('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>')
+  settings: icon('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'),
+  menu: icon('<path d="M3 6h18M3 12h18M3 18h18"/>'),
+  close: icon('<path d="M18 6L6 18M6 6l12 12"/>')
 };
 const NAV = [
   ['overview', 'Overview'], ['devices', 'Devices'], ['alerts', 'Alerts'], ['compliance', 'Compliance'], ['policies', 'Policies'], ['apps', 'Apps'], ['app-events', 'App activity'],
@@ -153,13 +155,25 @@ async function boot() {
 
 function renderShell() {
   $('#app').innerHTML = `<div class="shell">
-    <aside class="side">
-      <div class="brand"><div class="brand-mark">${ICONS.devices.replace('stroke="currentColor"', 'stroke="#fff"')}</div><div>MDM Console<small id="org-name">${esc(state.org)}</small></div></div>
+    <header class="topbar">
+      <button class="icon-btn" id="menu-btn" aria-label="Open menu" aria-expanded="false">${ICONS.menu}</button>
+      <div class="topbar-brand"><div class="brand-mark sm">${ICONS.devices.replace('stroke="currentColor"', 'stroke="#fff"')}</div><span>MDM Console</span></div>
+    </header>
+    <aside class="side" id="side">
+      <div class="brand"><div class="brand-mark">${ICONS.devices.replace('stroke="currentColor"', 'stroke="#fff"')}</div><div>MDM Console<small id="org-name">${esc(state.org)}</small></div>
+        <button class="icon-btn drawer-close" id="menu-close" aria-label="Close menu">${ICONS.close}</button></div>
       <nav class="nav">${NAV.filter(([k]) => k !== 'audit' || !state.me.allowedGroups).map(([k, l]) => `<a href="#/${k}" data-nav="${k}">${ICONS[navIcon[k]]}<span>${l}</span>${k === 'alerts' ? '<em class="count" id="alert-count" hidden></em>' : ''}</a>`).join('')}</nav>
       <div class="side-foot"><span class="live" id="live" title="Live updates"><i></i><span>Connecting…</span></span>
         <b>${esc(state.me.displayName)}</b>${esc(state.me.role)}${state.me.allowedGroups ? ` · ${esc(state.me.allowedGroups)}` : ''}<br><button class="ghost small" id="logout">Sign out</button></div>
     </aside>
+    <div class="side-scrim" id="side-scrim"></div>
     <main class="main" id="view"></main></div>`;
+  const setDrawer = open => { document.body.classList.toggle('drawer-open', open); const b = $('#menu-btn'); if (b) b.setAttribute('aria-expanded', open ? 'true' : 'false'); };
+  $('#menu-btn').addEventListener('click', () => setDrawer(true));
+  $('#menu-close').addEventListener('click', () => setDrawer(false));
+  $('#side-scrim').addEventListener('click', () => setDrawer(false));
+  $('.nav').addEventListener('click', e => { if (e.target.closest('a')) setDrawer(false); });
+  window.addEventListener('keydown', e => { if (e.key === 'Escape') setDrawer(false); });
   $('#logout').addEventListener('click', async () => { stopLive(); await api('/api/auth/logout', { method: 'POST' }); state.me = null; renderLogin(); });
   startLive();
   refreshAlertCount();
