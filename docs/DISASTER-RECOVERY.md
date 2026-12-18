@@ -38,7 +38,21 @@ not take the backups with it.
 
 ### Copy backups off-box (recommended)
 
-Any of these, on a cron schedule, gives you an off-server copy:
+**Easiest on the Google Cloud VM — `deploy/offsite-backup.sh`.** It ships the newest package to a
+Google Cloud Storage bucket and keeps the last N remote copies. One-time setup: create a bucket
+(`gsutil mb gs://primefixel-mdm-backups`) and give the VM's service account *Storage Object Admin* on
+it. Then put it on a daily cron:
+
+```bash
+# copy the helper to the VM
+sudo curl -fsSL https://raw.githubusercontent.com/ryaan-race/WebApp/claude/project-thread-5dggm7/deploy/offsite-backup.sh -o /opt/mdm/offsite-backup.sh
+# run it once to test
+sudo bash /opt/mdm/offsite-backup.sh gs://primefixel-mdm-backups
+# then daily at 02:30 (sudo crontab -e):
+30 2 * * * /bin/bash /opt/mdm/offsite-backup.sh gs://primefixel-mdm-backups >> /var/log/mdm-offsite.log 2>&1
+```
+
+Or roll your own with any of these on a schedule:
 
 ```bash
 # scp the newest backup to another host

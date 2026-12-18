@@ -56,7 +56,9 @@ Open **Device Management** on the phone and enter the server URL and the enrollm
 | Lost mode | Full-screen message pinned with lock task mode, status bar off, location on every check-in (at most every 60 s). |
 | Security signals | Root/tamper heuristics (su binaries, Magisk/SuperSU apps, test-keys or debuggable builds) and a SIM fingerprint, reported each check-in. |
 | Policies | `DevicePolicyManager`: password complexity, max failed attempts, auto-lock, camera, screen capture, status bar, user restrictions, system update policy, lock screen info, hidden apps, Wi‑Fi networks, location on. Re-applied every 30 min. |
-| Commands | lost mode on/off, lock, reboot, wipe, passcode reset (escrow token), ring (alarm stream at max volume), locate, message (notification), silent install/uninstall (PackageInstaller), hide/unhide, clear data, kiosk on/off, retire. |
+| Commands | lost mode on/off, lock, reboot, wipe, passcode reset (escrow token), ring (alarm stream at max volume), locate, message (notification), silent install/uninstall (PackageInstaller), hide/unhide, clear data, kiosk on/off, transparent remote screen view (user-approved, with the system recording indicator), retire. |
+| Usage & health | Per-app foreground-time stats (one-time "Usage access" grant) and a battery health/temperature trend, reported on check-in. |
+| Certificates & VPN | Installs CA certificates and sets an always-on VPN from the policy. |
 | Kiosk | Lock task mode with the agent as persistent home activity that relaunches the kiosk app. |
 | Updates | Upload a newer, same-key agent APK to the app catalog and install it like any app. |
 
