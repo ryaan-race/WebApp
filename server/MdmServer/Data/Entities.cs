@@ -97,6 +97,10 @@ public class Device
     public int CheckInIntervalSeconds { get; set; } = 60;
     public DateTime EnrolledAt { get; set; } = DateTime.UtcNow;
     public DateTime? LastSeenAt { get; set; }
+
+    /// <summary>Optional end-user self-service code. When set, the holder can look up this
+    /// device on the public portal and trigger safe self-help actions (ring, locate, lock, report lost).</summary>
+    public string? PortalCode { get; set; }
 }
 
 public static class DeviceStatus

@@ -382,3 +382,6 @@ td.btn-row > * + * { margin-left: 6px; }
   .panel, .tile { box-shadow: none; break-inside: avoid; }
   a[href]::after { content: ""; }
 }
+
+.kv-inline { display: flex; align-items: center; gap: 10px; margin: 10px 0; flex-wrap: wrap; }
+.ss-code { font-size: 20px; font-weight: 700; letter-spacing: .18em; background: var(--accent-soft); color: var(--accent); padding: 6px 14px; border-radius: 8px; }

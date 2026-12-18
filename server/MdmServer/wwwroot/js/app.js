@@ -674,6 +674,30 @@ function makeMap(el, points, { follow = false } = {}) {
 }
 const APP_EVENT_LABEL = { INSTALLED: ['Installed', 'ok'], UNINSTALLED: ['Uninstalled', 'bad'], UPDATED: ['Updated', 'info'] };
 
+function renderSelfService(d) {
+  const el = $('#selfservice'); if (!el) return;
+  const portalUrl = location.origin + '/portal';
+  const code = d.portalCode;
+  el.innerHTML = `<h2>Self-service portal</h2>
+    <p class="muted">Give the device holder a one-time code so they can locate, ring, lock or report this phone lost from <a href="${esc(portalUrl)}" target="_blank" rel="noopener">${esc(portalUrl)}</a> — no login, no destructive actions.</p>
+    ${code
+      ? `<div class="kv-inline"><span class="muted">Access code</span> <code class="ss-code">${esc(code)}</code></div>
+         <div class="btn-row"><button class="small" id="ss-copy">Copy link + code</button><button class="small" id="ss-regen">Regenerate</button><button class="small danger" id="ss-off">Turn off</button></div>`
+      : `<div class="btn-row"><button id="ss-on">Create access code</button></div>`}`;
+  const gen = async () => { try { const r = await api(`/api/devices/${d.id}/portal-code`, { method: 'POST' }); d.portalCode = r.portalCode; toast('Access code created'); renderSelfService(d); } catch (e) { fail(e); } };
+  $('#ss-on') && $('#ss-on').addEventListener('click', gen);
+  $('#ss-regen') && $('#ss-regen').addEventListener('click', async () => {
+    if (!await confirmDialog('Regenerate code', 'The current code will stop working immediately.', 'Regenerate')) return; gen();
+  });
+  $('#ss-off') && $('#ss-off').addEventListener('click', async () => {
+    if (!await confirmDialog('Turn off self-service', 'The access code will stop working.', 'Turn off', true)) return;
+    try { await api(`/api/devices/${d.id}/portal-code`, { method: 'DELETE' }); d.portalCode = null; toast('Self-service turned off'); renderSelfService(d); } catch (e) { fail(e); }
+  });
+  $('#ss-copy') && $('#ss-copy').addEventListener('click', () => {
+    navigator.clipboard?.writeText(`${portalUrl}  —  code: ${code}`).then(() => toast('Copied'), () => toast('Copy failed'));
+  });
+}
+
 const TABS = {
   async overview(el, d) {
     el.innerHTML = `<div class="grid cols-2">
@@ -703,9 +727,11 @@ const TABS = {
           · <a href="#/devices/${d.id}?tab=location">Live tracking</a>
           · <a target="_blank" rel="noopener" href="https://www.google.com/maps?q=${d.latitude},${d.longitude}">Open in Google Maps</a></p>`
         : '<p class="muted">No location reported yet. Use Locate, or turn on location tracking in the policy.</p>'}</div>
-      <div class="panel" id="battery-trend"><h2>Battery health</h2><p class="muted">Loading…</p></div>`;
+      <div class="panel" id="battery-trend"><h2>Battery health</h2><p class="muted">Loading…</p></div>
+      ${canOperate() ? '<div class="panel" id="selfservice"><h2>Self-service portal</h2><p class="muted">Loading…</p></div>' : ''}`;
     if (d.latitude != null && $('#ov-map')) makeMap($('#ov-map'), [{ latitude: d.latitude, longitude: d.longitude, accuracy: d.locationAccuracy, at: d.locationAt }]);
     loadBatteryTrend(d);
+    if (canOperate() && $('#selfservice')) renderSelfService(d);
     const vs = await api(`/api/devices/${d.id}/violations`);
     const openV = vs.filter(v => !v.resolvedAt);
     $('#violations').innerHTML = `<h2>Compliance</h2>
@@ -2040,7 +2066,7 @@ on('/settings', async view => {
 const TOUR_STEPS = [
   { title: 'Welcome to your MDM console', text: 'A quick one-minute tour of what you can do here. You can replay it anytime from “Take a tour” on the Overview.' },
   { nav: 'overview', title: 'Overview', text: 'Fleet health at a glance — device counts, alerts and recent activity. Tap any tile to drill in.' },
-  { nav: 'devices', title: 'Devices', text: 'Every enrolled phone. Open one for live details, location and installed apps, and to send commands — lock, wipe, ring, message and more.' },
+  { nav: 'devices', title: 'Devices', text: 'Every enrolled phone. Open one for live details, location and installed apps, and to send commands — lock, wipe, ring, message and more. Each device can also issue a self-service code so its holder can locate, ring, lock or report it lost from a public page, with no login.' },
   { nav: 'alerts', title: 'Alerts', text: 'Everything needing attention: rooted devices, SIM swaps, geofence breaches, offline devices and more.' },
   { nav: 'compliance', title: 'Compliance', text: 'Rules every device is checked against, with automatic actions after a grace period.' },
   { nav: 'geofences', title: 'Geofences', text: 'Draw map zones that raise an alert when a device enters or leaves.' },

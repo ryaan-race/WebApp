@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Find my device</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect x='6' y='2' width='12' height='20' rx='2.5' fill='%232563eb'/%3E%3Ccircle cx='12' cy='18' r='1.2' fill='white'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/css/app.css">
+  <style>
+    body { min-height: 100vh; display: flex; align-items: flex-start; justify-content: center; padding: 24px 16px 48px; box-sizing: border-box; }
+    .portal { width: 100%; max-width: 460px; }
+    .portal-head { text-align: center; margin: 24px 0 20px; }
+    .portal-mark { display: inline-flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 700; color: var(--text); }
+    .portal-mark img { height: 34px; width: auto; border-radius: 8px; }
+    .portal-logo-tile { width: 34px; height: 34px; border-radius: 9px; background: var(--accent); color: #fff; display: inline-flex; align-items: center; justify-content: center; }
+    .portal-sub { color: var(--muted); margin-top: 6px; font-size: 13.5px; }
+    .card { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 22px; box-shadow: 0 1px 3px rgba(16,24,40,.04); }
+    .card h2 { margin: 0 0 4px; font-size: 18px; }
+    .card .hint { color: var(--muted); font-size: 13px; margin: 0 0 16px; }
+    label.fld { display: block; font-size: 12.5px; font-weight: 600; color: var(--muted); margin-bottom: 6px; }
+    input[type=text] { width: 100%; box-sizing: border-box; padding: 12px 14px; font-size: 18px; letter-spacing: .14em; text-transform: uppercase; border: 1px solid var(--border); border-radius: 9px; background: #fff; text-align: center; font-family: Consolas, "Cascadia Mono", monospace; }
+    input[type=text]:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+    .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: 100%; box-sizing: border-box; padding: 12px 14px; font-size: 15px; font-weight: 600; border-radius: 9px; border: 1px solid var(--accent); background: var(--accent); color: #fff; cursor: pointer; }
+    .btn:disabled { opacity: .55; cursor: default; }
+    .btn.ghost { background: #fff; color: var(--text); border-color: var(--border); }
+    .err { background: var(--bad-soft); color: var(--bad); border-radius: 8px; padding: 10px 12px; font-size: 13px; margin-top: 14px; }
+    .ok { background: var(--ok-soft); color: var(--ok); border-radius: 8px; padding: 10px 12px; font-size: 13px; margin-top: 14px; }
+    .dev-top { display: flex; align-items: center; gap: 14px; }
+    .dev-ico { width: 46px; height: 46px; border-radius: 12px; background: var(--accent-soft); color: var(--accent); display: flex; align-items: center; justify-content: center; flex: 0 0 auto; }
+    .dev-name { font-size: 17px; font-weight: 700; }
+    .dev-model { color: var(--muted); font-size: 13px; }
+    .pill { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 999px; }
+    .pill.on { background: var(--ok-soft); color: var(--ok); }
+    .pill.off { background: #eef1f5; color: var(--muted); }
+    .pill.lost { background: var(--warn-soft); color: var(--warn); }
+    .facts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 18px 0; }
+    .fact { background: var(--bg); border-radius: 9px; padding: 10px 12px; }
+    .fact .k { font-size: 11.5px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .03em; }
+    .fact .v { font-size: 15px; font-weight: 650; margin-top: 2px; }
+    .actions { display: grid; gap: 10px; margin-top: 6px; }
+    .act { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; padding: 13px 14px; border: 1px solid var(--border); border-radius: 10px; background: #fff; cursor: pointer; font-size: 14px; }
+    .act:hover { border-color: var(--accent); }
+    .act:disabled { opacity: .5; cursor: default; }
+    .act .ai { width: 36px; height: 36px; border-radius: 9px; background: var(--accent-soft); color: var(--accent); display: flex; align-items: center; justify-content: center; flex: 0 0 auto; }
+    .act .at { font-weight: 650; }
+    .act .ad { color: var(--muted); font-size: 12.5px; }
+    .foot { text-align: center; color: var(--faint); font-size: 12px; margin-top: 20px; }
+    .back { margin-top: 16px; }
+    .spin { width: 16px; height: 16px; border: 2px solid rgba(255,255,255,.4); border-top-color: #fff; border-radius: 50%; animation: s .7s linear infinite; }
+    @keyframes s { to { transform: rotate(360deg); } }
+    svg { width: 22px; height: 22px; }
+  </style>
+</head>
+<body>
+  <div class="portal">
+    <div class="portal-head">
+      <div class="portal-mark" id="mark"></div>
+      <div class="portal-sub">Device self-service</div>
+    </div>
+    <div id="view"></div>
+    <div class="foot">Secured self-service portal. Keep your access code private.</div>
+  </div>
+
+<script>
+const ICONS = {
+  phone: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="6" y="2" width="12" height="20" rx="2.5"/><line x1="10" y1="18" x2="14" y2="18"/></svg>',
+  ring:  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>',
+  pin:   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 21s-7-6-7-11a7 7 0 0 1 14 0c0 5-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>',
+  lock:  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>',
+  lost:  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M10.3 3.3 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.3a2 2 0 0 0-3.4 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>'
+};
+const ACTIONS = {
+  RING:        { icon: 'ring', title: 'Play a sound',      desc: 'Ring at full volume, even if silent.' },
+  LOCATE:      { icon: 'pin',  title: 'Locate on a map',   desc: 'Ask the device for its current location.' },
+  LOCK:        { icon: 'lock', title: 'Lock the device',   desc: 'Lock the screen right away.' },
+  LOST_MODE_ON:{ icon: 'lost', title: 'Mark as lost',      desc: 'Lock it and show a return message.' }
+};
+const esc = s => (s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const $ = s => document.querySelector(s);
+const view = $('#view');
+let BRAND = {}, CODE = '';
+
+async function boot() {
+  try { BRAND = await (await fetch('/api/branding')).json(); } catch { BRAND = {}; }
+  const name = (BRAND.name && BRAND.name.trim()) || BRAND.organizationName || 'Device portal';
+  if (BRAND.accent && /^#[0-9a-fA-F]{6}$/.test(BRAND.accent)) {
+    document.documentElement.style.setProperty('--accent', BRAND.accent);
+    document.documentElement.style.setProperty('--accent-soft', BRAND.accent + '1f');
+  }
+  const mark = BRAND.hasLogo
+    ? `<img src="/brand/logo?v=${encodeURIComponent(BRAND.logoVersion||'')}" alt=""><span>${esc(name)}</span>`
+    : `<span class="portal-logo-tile">${ICONS.phone}</span><span>${esc(name)}</span>`;
+  $('#mark').innerHTML = mark;
+  renderLookup();
+}
+
+function renderLookup(error) {
+  view.innerHTML = `
+    <div class="card">
+      <h2>Find my device</h2>
+      <p class="hint">Enter the access code you were given to locate your device and keep it safe.</p>
+      <label class="fld" for="code">Access code</label>
+      <input id="code" type="text" maxlength="8" autocomplete="one-time-code" placeholder="XXXXXXXX" value="${esc(CODE)}">
+      <div style="height:14px"></div>
+      <button class="btn" id="go">Continue</button>
+      ${error ? `<div class="err">${esc(error)}</div>` : ''}
+    </div>`;
+  const input = $('#code'), go = $('#go');
+  input.focus();
+  input.addEventListener('input', () => CODE = input.value.trim().toUpperCase());
+  input.addEventListener('keydown', e => { if (e.key === 'Enter') lookup(); });
+  go.addEventListener('click', lookup);
+}
+
+async function lookup() {
+  CODE = ($('#code')?.value || CODE).trim().toUpperCase();
+  if (CODE.length < 6) return renderLookup('Please enter the full access code.');
+  const go = $('#go'); if (go) { go.disabled = true; go.innerHTML = '<span class="spin"></span>'; }
+  try {
+    const r = await fetch('/api/portal/device', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: CODE }) });
+    const d = await r.json();
+    if (!r.ok) return renderLookup(d.error || 'That code did not work.');
+    renderDevice(d);
+  } catch { renderLookup('Something went wrong. Please try again.'); }
+}
+
+function fmtAgo(iso) {
+  if (!iso) return 'never';
+  const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
+  if (s < 60) return 'just now';
+  if (s < 3600) return Math.floor(s/60) + ' min ago';
+  if (s < 86400) return Math.floor(s/3600) + ' h ago';
+  return Math.floor(s/86400) + ' d ago';
+}
+
+function renderDevice(d, flash) {
+  const status = d.lostMode ? `<span class="pill lost">${ICONS.lost} Lost mode</span>`
+    : d.online ? `<span class="pill on">● Online</span>` : `<span class="pill off">○ Offline</span>`;
+  const acts = (d.actions || []).map(t => {
+    const a = ACTIONS[t]; if (!a) return '';
+    return `<button class="act" data-act="${t}"><span class="ai">${ICONS[a.icon]}</span>
+      <span><span class="at">${esc(a.title)}</span><br><span class="ad">${esc(a.desc)}</span></span></button>`;
+  }).join('');
+  view.innerHTML = `
+    <div class="card">
+      <div class="dev-top">
+        <span class="dev-ico">${ICONS.phone}</span>
+        <div><div class="dev-name">${esc(d.name || 'Your device')}</div>
+          <div class="dev-model">${esc(d.model || '')}</div></div>
+        <div style="margin-left:auto">${status}</div>
+      </div>
+      <div class="facts">
+        <div class="fact"><div class="k">Battery</div><div class="v">${d.batteryLevel != null ? d.batteryLevel + '%' : '—'}</div></div>
+        <div class="fact"><div class="k">Last seen</div><div class="v">${esc(fmtAgo(d.lastSeenAt))}</div></div>
+      </div>
+      ${flash ? `<div class="ok">${esc(flash)}</div>` : ''}
+      ${d.active ? `<h3 style="margin-top:4px">What would you like to do?</h3><div class="actions">${acts}</div>`
+                 : `<div class="err">This device is no longer managed, so remote actions are unavailable.</div>`}
+      <button class="btn ghost back" id="back">Use a different code</button>
+    </div>`;
+  view.querySelectorAll('.act').forEach(b => b.addEventListener('click', () => doAction(b.dataset.act, b)));
+  $('#back').addEventListener('click', () => { CODE = ''; renderLookup(); });
+}
+
+async function doAction(type, btn) {
+  if (type === 'LOST_MODE_ON' && !confirm('Mark this device as lost? It will lock and show a return message.')) return;
+  view.querySelectorAll('.act').forEach(b => b.disabled = true);
+  const label = btn.querySelector('.at').textContent;
+  try {
+    const r = await fetch('/api/portal/action', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: CODE, type }) });
+    const res = await r.json();
+    if (!r.ok) { view.querySelectorAll('.act').forEach(b => b.disabled = false); return fail(res.error || 'That did not work.'); }
+    // refresh the status card with a success note
+    const dr = await fetch('/api/portal/device', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: CODE }) });
+    const d = await dr.json();
+    if (dr.ok) renderDevice(d, `“${label}” sent. It runs the next time the device checks in.`);
+  } catch { view.querySelectorAll('.act').forEach(b => b.disabled = false); fail('Something went wrong. Please try again.'); }
+}
+
+function fail(msg) {
+  const old = view.querySelector('.err'); if (old) old.remove();
+  const el = document.createElement('div'); el.className = 'err'; el.textContent = msg;
+  view.querySelector('.card').appendChild(el);
+}
+
+boot();
+</script>
+</body>
+</html>

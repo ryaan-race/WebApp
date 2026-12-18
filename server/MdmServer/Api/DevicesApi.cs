@@ -48,6 +48,7 @@ public static class DevicesApi
         d.CheckInIntervalSeconds, d.EnrolledAt, d.LastSeenAt, Online = IsOnline(d), Compliant = IsCompliant(d, violating),
         PolicyApplied = PolicyApplied(d), d.IsRooted, d.RootReason, d.SimInfo, SimChanged = d.SimBaseline != null && d.SimFingerprint != null && d.SimBaseline != d.SimFingerprint,
         d.LostMode, d.LostModeMessage, d.LostModePhone, d.LostModeSince, PushEnabled = d.FcmToken != null, d.FcmTokenAt,
+        d.PortalCode,
         InstalledApps = string.IsNullOrEmpty(d.InstalledAppsJson) ? null : JsonNode.Parse(d.InstalledAppsJson)
     };
 

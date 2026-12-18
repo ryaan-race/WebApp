@@ -487,6 +487,9 @@ namespace MdmServer.Data.Migrations
                     b.Property<int?>("PolicyId")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("PortalCode")
+                        .HasColumnType("TEXT");
+
                     b.Property<long?>("RamTotal")
                         .HasColumnType("INTEGER");
 

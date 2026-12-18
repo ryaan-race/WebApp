@@ -116,6 +116,10 @@ builder.Services.AddRateLimiter(o =>
     o.AddPolicy("agent", ctx => RateLimitPartition.GetFixedWindowLimiter(
         ctx.Request.Headers.Authorization.ToString() is { Length: > 0 } a ? a : ctx.Connection.RemoteIpAddress?.ToString() ?? "x",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(1) }));
+    // Public self-service portal: the code is a bearer secret, so throttle guessing by IP.
+    o.AddPolicy("portal", ctx => RateLimitPartition.GetFixedWindowLimiter(
+        ctx.Connection.RemoteIpAddress?.ToString() ?? "x",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromMinutes(1) }));
 });
 
 // Uploads: APKs can be large.
@@ -140,6 +144,13 @@ using (var scope = app.Services.CreateScope())
 app.UseForwardedHeaders();
 app.UseDefaultFiles();
 app.UseStaticFiles();
+
+// Friendly URL for the public self-service portal.
+app.MapGet("/portal", async ctx =>
+{
+    ctx.Response.ContentType = "text/html";
+    await ctx.Response.SendFileAsync(Path.Combine(app.Environment.WebRootPath, "portal.html"));
+});
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
@@ -156,6 +167,7 @@ ComplianceApi.Map(app);
 GeofencesApi.Map(app);
 SmartGroupsApi.Map(app);
 DrApi.Map(app);
+PortalApi.Map(app);
 ScheduledTasksApi.Map(app);
 ReportsApi.Map(app);
 app.MapGet("/api/live", (HttpContext ctx, LiveHub hub, ClaimsPrincipal user) => hub.Stream(ctx, user)).RequireAuthorization();
