@@ -217,6 +217,40 @@ namespace MdmServer.Data.Migrations
                     b.ToTable("Audit");
                 });
 
+            modelBuilder.Entity("MdmServer.Data.BatterySample", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("At")
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool?>("Charging")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("DeviceId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Health")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("Level")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<double?>("TemperatureC")
+                        .HasColumnType("REAL");
+
+                    b.Property<int?>("VoltageMv")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DeviceId", "At");
+
+                    b.ToTable("BatterySamples");
+                });
+
             modelBuilder.Entity("MdmServer.Data.Command", b =>
                 {
                     b.Property<long>("Id")
@@ -347,7 +381,16 @@ namespace MdmServer.Data.Migrations
                     b.Property<int>("AppliedPolicyVersion")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("BatteryHealth")
+                        .HasColumnType("TEXT");
+
                     b.Property<int?>("BatteryLevel")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<double?>("BatteryTemperatureC")
+                        .HasColumnType("REAL");
+
+                    b.Property<int?>("BatteryVoltageMv")
                         .HasColumnType("INTEGER");
 
                     b.Property<bool?>("Charging")

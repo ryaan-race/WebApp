@@ -53,6 +53,26 @@ object Telemetry {
         json.put("batteryLevel", bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY))
         json.put("charging", bm.isCharging)
 
+        // Battery health details from the sticky ACTION_BATTERY_CHANGED broadcast.
+        runCatching {
+            val bi = context.registerReceiver(null, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))
+            if (bi != null) {
+                val tempTenths = bi.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)
+                if (tempTenths != Int.MIN_VALUE) json.put("batteryTemperatureC", tempTenths / 10.0)
+                val mv = bi.getIntExtra(BatteryManager.EXTRA_VOLTAGE, -1)
+                if (mv > 0) json.put("batteryVoltageMv", mv)
+                json.put("batteryHealth", when (bi.getIntExtra(BatteryManager.EXTRA_HEALTH, BatteryManager.BATTERY_HEALTH_UNKNOWN)) {
+                    BatteryManager.BATTERY_HEALTH_GOOD -> "GOOD"
+                    BatteryManager.BATTERY_HEALTH_OVERHEAT -> "OVERHEAT"
+                    BatteryManager.BATTERY_HEALTH_DEAD -> "DEAD"
+                    BatteryManager.BATTERY_HEALTH_OVER_VOLTAGE -> "OVER_VOLTAGE"
+                    BatteryManager.BATTERY_HEALTH_COLD -> "COLD"
+                    BatteryManager.BATTERY_HEALTH_UNSPECIFIED_FAILURE -> "FAILURE"
+                    else -> "UNKNOWN"
+                })
+            }
+        }
+
         runCatching {
             val stat = StatFs(Environment.getDataDirectory().path)
             json.put("storageTotal", stat.totalBytes)

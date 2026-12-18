@@ -50,6 +50,9 @@ public class Device
     // Telemetry
     public int? BatteryLevel { get; set; }
     public bool? Charging { get; set; }
+    public double? BatteryTemperatureC { get; set; }
+    public int? BatteryVoltageMv { get; set; }
+    public string? BatteryHealth { get; set; }
     public long? StorageTotal { get; set; }
     public long? StorageFree { get; set; }
     public long? RamTotal { get; set; }
@@ -259,6 +262,19 @@ public class AppEvent
     public long? VersionCode { get; set; }
     public bool System { get; set; }
     public DateTime At { get; set; } = DateTime.UtcNow;
+}
+
+/// <summary>A point-in-time battery reading, for health/charge trend charts.</summary>
+public class BatterySample
+{
+    public long Id { get; set; }
+    public Guid DeviceId { get; set; }
+    public DateTime At { get; set; } = DateTime.UtcNow;
+    public int? Level { get; set; }
+    public bool? Charging { get; set; }
+    public double? TemperatureC { get; set; }
+    public int? VoltageMv { get; set; }
+    public string? Health { get; set; }
 }
 
 /// <summary>Aggregate daily foreground time for one app on one device. No message content — just how long each app was used.</summary>

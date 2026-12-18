@@ -24,7 +24,8 @@ public static class AgentApi
 
     public record CheckInRequest(
         DeviceInfo? Device,
-        int? BatteryLevel, bool? Charging, long? StorageTotal, long? StorageFree, long? RamTotal,
+        int? BatteryLevel, bool? Charging, double? BatteryTemperatureC, int? BatteryVoltageMv, string? BatteryHealth,
+        long? StorageTotal, long? StorageFree, long? RamTotal,
         string? WifiSsid, string? IpAddress, string? NetworkType, bool? IsDeviceSecure, bool? IsEncrypted,
         string? KioskPackage, int AppliedPolicyVersion, string? PolicyError,
         List<AppInfo>? InstalledApps, LocationInfo? Location, List<CommandResult>? Results,
@@ -105,6 +106,21 @@ public static class AgentApi
             device.LastSeenAt = DateTime.UtcNow;
             device.BatteryLevel = req.BatteryLevel ?? device.BatteryLevel;
             device.Charging = req.Charging ?? device.Charging;
+            device.BatteryTemperatureC = req.BatteryTemperatureC ?? device.BatteryTemperatureC;
+            device.BatteryVoltageMv = req.BatteryVoltageMv ?? device.BatteryVoltageMv;
+            device.BatteryHealth = req.BatteryHealth ?? device.BatteryHealth;
+            // Keep a battery history point, but at most one every ~10 minutes to bound storage.
+            if (req.BatteryLevel.HasValue)
+            {
+                var lastSample = await db.BatterySamples.Where(s => s.DeviceId == device.Id)
+                    .OrderByDescending(s => s.At).Select(s => s.At).FirstOrDefaultAsync();
+                if (lastSample == default || DateTime.UtcNow - lastSample > TimeSpan.FromMinutes(10))
+                    db.BatterySamples.Add(new BatterySample
+                    {
+                        DeviceId = device.Id, Level = req.BatteryLevel, Charging = req.Charging,
+                        TemperatureC = req.BatteryTemperatureC, VoltageMv = req.BatteryVoltageMv, Health = req.BatteryHealth
+                    });
+            }
             device.StorageTotal = req.StorageTotal ?? device.StorageTotal;
             device.StorageFree = req.StorageFree ?? device.StorageFree;
             device.RamTotal = req.RamTotal ?? device.RamTotal;

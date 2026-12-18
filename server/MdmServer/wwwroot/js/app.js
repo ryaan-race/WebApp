@@ -68,6 +68,43 @@ function battery(d) {
   const cls = d.batteryLevel < 15 ? 'bad' : d.batteryLevel < 30 ? 'warn' : '';
   return `<span class="meter ${cls}"><i style="width:${d.batteryLevel}%"></i></span> ${d.batteryLevel}%${d.charging ? ' ⚡' : ''}`;
 }
+const BATTERY_HEALTH = { GOOD: ['Good', 'ok'], OVERHEAT: ['Overheating', 'bad'], DEAD: ['Dead', 'bad'], OVER_VOLTAGE: ['Over-voltage', 'bad'], COLD: ['Cold', 'warn'], FAILURE: ['Failure', 'bad'] };
+function batteryHealthBadge(d) {
+  const parts = [];
+  const h = BATTERY_HEALTH[d.batteryHealth];
+  if (h) parts.push(`<span class="badge ${h[1]}">${h[0]}</span>`);
+  if (d.batteryTemperatureC != null) parts.push(`${d.batteryTemperatureC.toFixed(1)}°C`);
+  return parts.length ? ' · ' + parts.join(' · ') : '';
+}
+async function loadBatteryTrend(d) {
+  const el = $('#battery-trend');
+  if (!el) return;
+  let samples;
+  try { samples = await api(`/api/devices/${d.id}/battery?hours=48`); } catch { return; }
+  if (!$('#battery-trend')) return;
+  if (!samples.length) {
+    el.innerHTML = `<h2>Battery health</h2><p class="muted">No battery history yet. Trends appear after a few check-ins.</p>`;
+    return;
+  }
+  // Simple SVG line chart of charge level over the last 48h, with charging spans highlighted.
+  const W = 600, H = 120, pad = 6;
+  const t0 = new Date(samples[0].at).getTime(), t1 = new Date(samples[samples.length - 1].at).getTime();
+  const span = Math.max(1, t1 - t0);
+  const x = s => pad + (new Date(s.at).getTime() - t0) / span * (W - 2 * pad);
+  const y = lvl => H - pad - (lvl || 0) / 100 * (H - 2 * pad);
+  const pts = samples.map(s => `${x(s).toFixed(1)},${y(s.level).toFixed(1)}`).join(' ');
+  const area = `${pad},${H - pad} ${pts} ${(W - pad)},${H - pad}`;
+  const charging = samples.filter(s => s.charging).map(s => `<circle cx="${x(s).toFixed(1)}" cy="${y(s.level).toFixed(1)}" r="2.4" fill="#12805c"/>`).join('');
+  const temps = samples.map(s => s.temperatureC).filter(t => t != null);
+  const tempNote = temps.length ? ` · temp ${Math.min(...temps).toFixed(0)}–${Math.max(...temps).toFixed(0)}°C` : '';
+  el.innerHTML = `<h2>Battery health</h2>
+    <svg viewBox="0 0 ${W} ${H}" class="spark" preserveAspectRatio="none" role="img" aria-label="Battery charge over 48 hours">
+      <polyline points="${area}" fill="rgba(37,99,235,.10)" stroke="none"/>
+      <polyline points="${pts}" fill="none" stroke="#2563eb" stroke-width="2" stroke-linejoin="round"/>
+      ${charging}
+    </svg>
+    <p class="muted">Charge level, last 48h · ${samples.length} readings${tempNote}. Green dots = charging.${d.batteryVoltageMv ? ` · ${(d.batteryVoltageMv / 1000).toFixed(2)} V` : ''}</p>`;
+}
 function storage(d) {
   if (!d.storageTotal) return '—';
   const used = d.storageTotal - d.storageFree, pct = Math.round(used * 100 / d.storageTotal);
@@ -623,7 +660,7 @@ const TABS = {
         ${d.notes ? `<dt>Notes</dt><dd>${esc(d.notes)}</dd>` : ''}
       </dl></div>
       <div class="panel"><h2>Status</h2><dl class="kv">
-        <dt>Battery</dt><dd>${battery(d)}</dd><dt>Storage</dt><dd>${storage(d)} of ${bytes(d.storageTotal)}</dd>
+        <dt>Battery</dt><dd>${battery(d)}${batteryHealthBadge(d)}</dd><dt>Storage</dt><dd>${storage(d)} of ${bytes(d.storageTotal)}</dd>
         <dt>Memory</dt><dd>${bytes(d.ramTotal)}</dd><dt>Network</dt><dd>${esc(d.networkType || '—')}${d.wifiSsid ? ` · ${esc(d.wifiSsid)}` : ''}</dd>
         <dt>IP address</dt><dd class="mono">${esc(d.ipAddress || '—')}</dd>
         <dt>Screen lock</dt><dd>${d.isDeviceSecure == null ? '—' : d.isDeviceSecure ? '<span class="badge ok">Set</span>' : '<span class="badge warn">None</span>'}</dd>
@@ -639,8 +676,10 @@ const TABS = {
         ? `<div class="map" id="ov-map"></div><p class="muted">${d.latitude.toFixed(5)}, ${d.longitude.toFixed(5)} · ±${Math.round(d.locationAccuracy || 0)} m · ${dt(d.locationAt)}
           · <a href="#/devices/${d.id}?tab=location">Live tracking</a>
           · <a target="_blank" rel="noopener" href="https://www.google.com/maps?q=${d.latitude},${d.longitude}">Open in Google Maps</a></p>`
-        : '<p class="muted">No location reported yet. Use Locate, or turn on location tracking in the policy.</p>'}</div>`;
+        : '<p class="muted">No location reported yet. Use Locate, or turn on location tracking in the policy.</p>'}</div>
+      <div class="panel" id="battery-trend"><h2>Battery health</h2><p class="muted">Loading…</p></div>`;
     if (d.latitude != null && $('#ov-map')) makeMap($('#ov-map'), [{ latitude: d.latitude, longitude: d.longitude, accuracy: d.locationAccuracy, at: d.locationAt }]);
+    loadBatteryTrend(d);
     const vs = await api(`/api/devices/${d.id}/violations`);
     const openV = vs.filter(v => !v.resolvedAt);
     $('#violations').innerHTML = `<h2>Compliance</h2>

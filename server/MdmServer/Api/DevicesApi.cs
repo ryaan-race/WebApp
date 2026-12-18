@@ -39,7 +39,8 @@ public static class DevicesApi
     public static object ToDetail(Device d, ISet<Guid> violating) => new
     {
         d.Id, d.Name, d.Group, d.Notes, d.Status, d.Manufacturer, d.Model, d.Serial, d.Imei, d.AndroidVersion,
-        d.SdkInt, d.SecurityPatch, d.AgentVersion, d.ManagementMode, d.BatteryLevel, d.Charging, d.StorageTotal,
+        d.SdkInt, d.SecurityPatch, d.AgentVersion, d.ManagementMode, d.BatteryLevel, d.Charging,
+        d.BatteryTemperatureC, d.BatteryVoltageMv, d.BatteryHealth, d.StorageTotal,
         d.StorageFree, d.RamTotal, d.WifiSsid, d.IpAddress, d.NetworkType, d.IsDeviceSecure, d.IsEncrypted,
         d.Latitude, d.Longitude, d.LocationAccuracy, d.LocationAt, d.KioskPackage, d.PolicyId,
         PolicyName = d.Policy?.Name, PolicyVersion = d.Policy?.Version, d.AppliedPolicyVersion, d.PolicyError,
@@ -193,6 +194,7 @@ public static class DevicesApi
             await db.Violations.Where(c => c.DeviceId == id).ExecuteDeleteAsync();
             await db.Locations.Where(c => c.DeviceId == id).ExecuteDeleteAsync();
             await db.AppUsage.Where(c => c.DeviceId == id).ExecuteDeleteAsync();
+            await db.BatterySamples.Where(c => c.DeviceId == id).ExecuteDeleteAsync();
             db.Devices.Remove(d);
             audit.Log("device.deleted", d.Name);
             await db.SaveChangesAsync();
@@ -222,6 +224,17 @@ public static class DevicesApi
             if (!user.CanAccess(await db.Devices.FindAsync(id))) return Results.NotFound();
             var frame = screen.Get(id);
             return frame == null ? Results.NoContent() : Results.File(frame.Jpeg, "image/jpeg");
+        });
+
+        // Battery history for the health/charge trend chart.
+        g.MapGet("/devices/{id:guid}/battery", async (Guid id, MdmDb db, ClaimsPrincipal user, int? hours) =>
+        {
+            if (!user.CanAccess(await db.Devices.FindAsync(id))) return Results.NotFound();
+            var since = DateTime.UtcNow.AddHours(-Math.Clamp(hours ?? 48, 1, 720));
+            var rows = await db.BatterySamples.Where(s => s.DeviceId == id && s.At > since)
+                .OrderBy(s => s.At).Take(2000)
+                .Select(s => new { s.At, s.Level, s.Charging, s.TemperatureC, s.VoltageMv, s.Health }).ToListAsync();
+            return Results.Ok(rows);
         });
 
         // Aggregate app-usage (foreground time) for a device over the last N days. No message content — just time per app.
