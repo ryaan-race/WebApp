@@ -205,6 +205,7 @@ function renderShell() {
   $('#logout').addEventListener('click', async () => { stopLive(); await api('/api/auth/logout', { method: 'POST' }); state.me = null; renderLogin(); });
   startLive();
   refreshAlertCount();
+  maybeAutoTour();
 }
 
 // ---------- live updates (Server-Sent Events) ----------
@@ -287,7 +288,7 @@ on('/overview', async view => {
     };
     view.innerHTML = `
       <div class="page-head"><div><h1>Overview</h1><div class="sub">${esc(state.org)} · fleet status right now</div></div>
-        ${adminOnly('<a class="btn" href="#/enrollment">+ Enroll a device</a>')}</div>
+        <div class="btn-row"><button class="btn" id="take-tour">Take a tour</button>${adminOnly('<a class="btn primary" href="#/enrollment">+ Enroll a device</a>')}</div></div>
       <div class="tiles">
         <div class="tile"><a href="#/devices"><div class="label">Managed devices</div><div class="value">${s.total}</div></a></div>
         <div class="tile ok"><a href="#/devices?status=online"><div class="label">Online</div><div class="value">${s.online}</div></a></div>
@@ -311,6 +312,7 @@ on('/overview', async view => {
       </div>
       ${s.recentActivity.length ? `<div class="panel"><h2>Recent admin activity</h2><ul class="activity">${s.recentActivity.map(a =>
           `<li><span><b>${esc(a.actor)}</b> ${esc(a.action)}${a.target ? ` · ${esc(a.target)}` : ''}</span><time>${ago(a.at)}</time></li>`).join('')}</ul></div>` : ''}`;
+    $('#take-tour') && $('#take-tour').addEventListener('click', () => startTour());
   };
   await draw();
   autoRefresh(draw);
@@ -1503,5 +1505,59 @@ on('/settings', async view => {
     try { await api('/api/users/' + b.dataset.del, { method: 'DELETE' }); route(); } catch (e) { fail(e); }
   }));
 });
+
+// ---------- guided tour ----------
+const TOUR_STEPS = [
+  { title: 'Welcome to your MDM console', text: 'A quick one-minute tour of what you can do here. You can replay it anytime from “Take a tour” on the Overview.' },
+  { nav: 'overview', title: 'Overview', text: 'Fleet health at a glance — device counts, alerts and recent activity. Tap any tile to drill in.' },
+  { nav: 'devices', title: 'Devices', text: 'Every enrolled phone. Open one for live details, location and installed apps, and to send commands — lock, wipe, ring, message and more.' },
+  { nav: 'alerts', title: 'Alerts', text: 'Everything needing attention: rooted devices, SIM swaps, geofence breaches, offline devices and more.' },
+  { nav: 'compliance', title: 'Compliance', text: 'Rules every device is checked against, with automatic actions after a grace period.' },
+  { nav: 'geofences', title: 'Geofences', text: 'Draw map zones that raise an alert when a device enters or leaves.' },
+  { nav: 'policies', title: 'Policies', text: 'Passcode rules, restrictions, kiosk mode, blocked apps and Wi-Fi — applied to groups of devices.' },
+  { nav: 'schedules', title: 'Scheduled tasks', text: 'Run commands automatically — a nightly sync, a morning reboot, or reminder messages.' },
+  { nav: 'enrollment', title: 'Enrollment', text: 'Generate a QR code to enroll a new phone as a fully-managed device.' },
+  { nav: 'reports', title: 'Reports', text: 'Fleet summaries, breakdowns, and CSV / PDF export.' },
+  { nav: 'settings', title: 'Settings', text: 'Notifications (email, Slack, Teams), instant push, the agent APK, and console users.' },
+  { title: "You're all set", text: 'That’s the tour. Explore freely — and replay it anytime from “Take a tour”.' }
+];
+
+function startTour(steps = TOUR_STEPS) {
+  steps = steps.filter(s => !s.nav || $(`.nav a[data-nav="${s.nav}"]`));
+  if (!steps.length) return;
+  let i = 0;
+  const mobile = window.innerWidth <= 820;
+  const root = document.createElement('div');
+  root.className = 'tour';
+  root.innerHTML = `<div class="tour-scrim"></div><div class="tour-ring" hidden></div><div class="tour-pop"></div>`;
+  document.body.appendChild(root);
+  if (mobile) document.body.classList.add('drawer-open');
+  const ring = $('.tour-ring', root), pop = $('.tour-pop', root), scrim = $('.tour-scrim', root);
+  const onKey = e => { if (e.key === 'Escape') end(); if (e.key === 'ArrowRight') next(); };
+  const end = () => { root.remove(); if (mobile) document.body.classList.remove('drawer-open'); window.removeEventListener('keydown', onKey); try { localStorage.setItem('mdm.tourDone', '1'); } catch { } };
+  const next = () => { if (i >= steps.length - 1) end(); else { i++; show(); } };
+  const show = () => {
+    const s = steps[i];
+    const target = s.nav ? $(`.nav a[data-nav="${s.nav}"]`) : null;
+    if (target) { target.scrollIntoView({ block: 'nearest' }); const r = target.getBoundingClientRect(); ring.hidden = false; scrim.hidden = true; Object.assign(ring.style, { top: r.top - 4 + 'px', left: r.left - 4 + 'px', width: r.width + 8 + 'px', height: r.height + 8 + 'px' }); }
+    else { ring.hidden = true; scrim.hidden = false; }
+    pop.innerHTML = `<h3>${esc(s.title)}</h3><p>${esc(s.text)}</p>
+      <div class="tour-foot"><span class="tour-count">${i + 1} / ${steps.length}</span>
+      <span class="btn-row">${i > 0 ? '<button class="small" data-t="back">Back</button>' : ''}<button class="small" data-t="skip">Skip</button><button class="small primary" data-t="next">${i === steps.length - 1 ? 'Done' : 'Next'}</button></span></div>`;
+    const pw = Math.min(300, window.innerWidth - 24);
+    pop.style.width = pw + 'px';
+    if (target && !mobile) { const r = target.getBoundingClientRect(); pop.style.left = Math.min(r.right + 16, window.innerWidth - pw - 12) + 'px'; pop.style.top = Math.max(12, Math.min(r.top - 8, window.innerHeight - 190)) + 'px'; }
+    else { pop.style.left = Math.max(12, (window.innerWidth - pw) / 2) + 'px'; pop.style.top = (mobile ? window.innerHeight - 220 : window.innerHeight / 2 - 90) + 'px'; }
+    $('[data-t=next]', pop).onclick = next;
+    const back = $('[data-t=back]', pop); if (back) back.onclick = () => { i--; show(); };
+    $('[data-t=skip]', pop).onclick = end;
+  };
+  show();
+  window.addEventListener('keydown', onKey);
+}
+function maybeAutoTour() {
+  let done = true; try { done = localStorage.getItem('mdm.tourDone') === '1'; } catch { }
+  if (!done) setTimeout(() => { if (state.me && $('.nav a')) startTour(); }, 800);
+}
 
 boot();

@@ -265,6 +265,16 @@ td.btn-row > * + * { margin-left: 6px; }
 .leaflet-container { font: inherit; border-radius: 8px; }
 .toolbar .check { margin: 0; }
 
+/* ---- Guided tour ---- */
+.tour { position: fixed; inset: 0; z-index: 200; }
+.tour-scrim { position: fixed; inset: 0; background: rgba(15,23,42,.6); }
+.tour-ring { position: fixed; border-radius: 10px; box-shadow: 0 0 0 9999px rgba(15,23,42,.62); transition: top .2s ease, left .2s ease, width .2s ease, height .2s ease; pointer-events: none; }
+.tour-pop { position: fixed; width: 300px; max-width: calc(100vw - 24px); background: #fff; border-radius: 12px; padding: 16px 18px; box-shadow: 0 16px 48px rgba(0,0,0,.35); }
+.tour-pop h3 { margin: 0 0 6px; font-size: 15px; font-weight: 650; text-transform: none; letter-spacing: 0; color: var(--text); }
+.tour-pop p { margin: 0 0 14px; color: var(--muted); font-size: 13.5px; line-height: 1.5; }
+.tour-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.tour-count { color: var(--faint); font-size: 12px; font-variant-numeric: tabular-nums; }
+
 /* ---- Print / Save as PDF (used by the Reports page) ---- */
 @media print {
   .side, .topbar, .side-scrim, .no-print, .page-head button { display: none !important; }
