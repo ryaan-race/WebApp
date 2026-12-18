@@ -73,6 +73,10 @@ public static class SettingKeys
     public const string SmtpUseSsl = "SmtpUseSsl"; // "1" to force implicit SSL
     public const string SiemWebhookUrl = "SiemWebhookUrl";   // audit events POSTed here
     public const string SiemCursor = "SiemCursor";           // last audit Id forwarded
+    public const string BackupEnabled = "BackupEnabled";         // "1" = automatic backups on
+    public const string BackupIntervalHours = "BackupIntervalHours"; // how often auto-backups run
+    public const string BackupRetention = "BackupRetention";     // how many backups to keep
+    public const string BackupLastAt = "BackupLastAt";           // UTC of the last automatic backup
 }
 
 public static class AgentInfo

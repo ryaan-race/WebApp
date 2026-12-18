@@ -151,6 +151,7 @@ const ICONS = {
   close: icon('<path d="M18 6L6 18M6 6l12 12"/>'),
   geofence: icon('<path d="M12 21s-6-5.3-6-10a6 6 0 1 1 12 0c0 4.7-6 10-6 10z"/><circle cx="12" cy="11" r="2.2"/>'),
   groups: icon('<path d="M12 2l9 5-9 5-9-5 9-5z"/><path d="M3 12l9 5 9-5"/><path d="M3 17l9 5 9-5"/>'),
+  backup: icon('<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 11v6c0 1.7 3.6 3 8 3 1.2 0 2.3-.1 3.3-.3"/><path d="M18 14v6M15 17h6"/>'),
   schedule: icon('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>'),
   report: icon('<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h5"/>'),
   logout: icon('<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/>'),
@@ -161,9 +162,9 @@ const ICONS = {
 const NAV_GROUPS = [
   ['Monitor', [['overview', 'Overview'], ['devices', 'Devices'], ['alerts', 'Alerts'], ['compliance', 'Compliance'], ['geofences', 'Geofences']]],
   ['Manage', [['policies', 'Policies'], ['smart-groups', 'Smart groups'], ['apps', 'Apps'], ['app-events', 'App activity'], ['schedules', 'Scheduled tasks'], ['enrollment', 'Enrollment']]],
-  ['System', [['reports', 'Reports'], ['audit', 'Audit log'], ['settings', 'Settings']]]
+  ['System', [['reports', 'Reports'], ['audit', 'Audit log'], ['dr', 'Disaster recovery'], ['settings', 'Settings']]]
 ];
-const navIcon = { overview: 'overview', devices: 'devices', alerts: 'alerts', compliance: 'compliance', geofences: 'geofence', policies: 'policies', 'smart-groups': 'groups', apps: 'apps', 'app-events': 'apps', schedules: 'schedule', enrollment: 'enroll', reports: 'report', audit: 'audit', settings: 'settings' };
+const navIcon = { overview: 'overview', devices: 'devices', alerts: 'alerts', compliance: 'compliance', geofences: 'geofence', policies: 'policies', 'smart-groups': 'groups', apps: 'apps', 'app-events': 'apps', schedules: 'schedule', enrollment: 'enroll', reports: 'report', audit: 'audit', dr: 'backup', settings: 'settings' };
 
 // ---------- auth screens ----------
 async function renderLogin() {
@@ -242,7 +243,7 @@ function renderShell() {
       <div class="brand"><div class="brand-mark">${ICONS.devices.replace('stroke="currentColor"', 'stroke="#fff"')}</div><div class="brand-txt">MDM Console<small id="org-name">${esc(state.org)}</small></div>
         <button class="icon-btn drawer-close" id="menu-close" aria-label="Close menu">${ICONS.close}</button></div>
       <nav class="nav">${NAV_GROUPS.map(([g, items]) => {
-        const vis = items.filter(([k]) => k !== 'audit' || !state.me.allowedGroups);
+        const vis = items.filter(([k]) => (k !== 'audit' || !state.me.allowedGroups) && (k !== 'dr' || isAdmin()));
         if (!vis.length) return '';
         return `<div class="nav-group">${g}</div>` + vis.map(([k, l]) => `<a href="#/${k}" data-nav="${k}" title="${l}">${ICONS[navIcon[k]]}<span class="nav-lbl">${l}</span>${k === 'alerts' ? '<em class="count" id="alert-count" hidden></em>' : ''}</a>`).join('');
       }).join('')}</nav>
@@ -1507,6 +1508,71 @@ async function editSmartGroup(g, devGroups, after) {
   if (ok) { toast('Smart group saved'); after(); }
 }
 
+// ---------- disaster recovery (backups + restore) ----------
+on('/dr', async view => {
+  if (!isAdmin()) { view.innerHTML = '<div class="panel empty">Disaster recovery is available to admins only.</div>'; return; }
+  const draw = async () => {
+    const s = await api('/api/dr/status');
+    const latest = s.backups[0];
+    view.innerHTML = `<div class="page-head"><div><h1>Disaster recovery</h1><div class="sub">Back up the whole console into a portable package, and redeploy it on another server if you ever need to.</div></div></div>
+      <div class="tiles">
+        <div class="tile"><div class="label">Database</div><div class="value">${s.databaseBytes ? bytes(s.databaseBytes) : s.provider}</div></div>
+        <div class="tile"><div class="label">Devices</div><div class="value">${s.counts.devices}</div></div>
+        <div class="tile ${s.autoEnabled ? 'ok' : ''}"><div class="label">Automatic backups</div><div class="value">${s.autoEnabled ? 'On' : 'Off'}</div></div>
+        <div class="tile"><div class="label">Last automatic</div><div class="value" style="font-size:16px">${s.lastAutoAt ? ago(s.lastAutoAt) : '—'}</div></div>
+      </div>
+      <div class="grid cols-2"><div>
+        <div class="panel"><h2>Back up now</h2>
+          <p class="muted" style="margin-top:0">Creates a package with a database snapshot, uploaded files (agent APK, Firebase keys) and the server config. Safe to run while the server is live.</p>
+          <div class="btn-row"><button class="primary" id="bknow">Create backup now</button>
+            ${latest ? `<a class="btn" href="/api/dr/backup/${encodeURIComponent(latest.name)}" download>⬇ Download latest</a>` : ''}</div>
+          <p class="notice" style="margin-bottom:0">A package holds your database and secrets. Keep it private, and download a copy off this server.</p>
+        </div>
+        <div class="panel"><h2>Automatic backups</h2><form id="drf">
+          <label class="check"><input type="checkbox" name="enabled" ${s.autoEnabled ? 'checked' : ''}><span>Take backups automatically</span></label>
+          <div class="grid cols-2">
+            <label class="field"><span>Every</span><select name="intervalHours">${[[6, 'Every 6 hours'], [12, 'Every 12 hours'], [24, 'Every day'], [72, 'Every 3 days'], [168, 'Every week']].map(([v, l]) => `<option value="${v}" ${v === s.intervalHours ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+            <label class="field"><span>Keep the newest</span><select name="retention">${[3, 5, 7, 14, 30].map(v => `<option value="${v}" ${v === s.retention ? 'selected' : ''}>${v} backups</option>`).join('')}</select></label>
+          </div>
+          <div class="btn-row"><button class="primary">Save</button></div>
+          <p class="muted" style="margin-bottom:0">Stored in <code>/opt/mdm/data/backups/</code>. Older backups past the kept count are removed automatically.</p>
+        </form></div>
+      </div>
+      <div>
+        <div class="panel"><h2>Restore on another server</h2>
+          <ol class="dr-steps">
+            <li>Build the new server with <code>deploy/oracle-setup.sh &lt;domain&gt; &lt;email&gt;</code>.</li>
+            <li>Copy a package across, then run <code>deploy/restore.sh &lt;package&gt;.zip</code>.</li>
+            <li>Point your domain's DNS at the new server and re-issue HTTPS with certbot.</li>
+            <li>Sign in and confirm devices and policies — enrolled phones keep working, no re-enrollment.</li>
+          </ol>
+          <p class="muted">Every package also contains a <code>RESTORE.md</code> with these steps. Full guide: <a href="https://github.com/ryaan-race/WebApp/blob/${esc(DR_BRANCH)}/docs/DISASTER-RECOVERY.md" target="_blank" rel="noopener">docs/DISASTER-RECOVERY.md</a>.</p>
+        </div>
+      </div></div>
+      <div class="panel flush"><table><thead><tr><th>Backup</th><th>Size</th><th>Created</th><th></th></tr></thead><tbody>
+        ${s.backups.map(b => `<tr><td class="mono">${esc(b.name)}</td><td>${bytes(b.bytes)}</td><td>${dt(b.createdAt)}</td>
+          <td class="btn-row" style="justify-content:flex-end"><a class="small btn" href="/api/dr/backup/${encodeURIComponent(b.name)}" download>Download</a><button class="small danger" data-del="${esc(b.name)}">Delete</button></td></tr>`).join('')
+          || '<tr><td colspan="4" class="empty">No backups yet. Create one above.</td></tr>'}</tbody></table></div>`;
+
+    $('#bknow').addEventListener('click', async e => {
+      e.target.disabled = true; e.target.textContent = 'Creating…';
+      try { const r = await api('/api/dr/backup', { method: 'POST' }); toast('Backup created: ' + r.name); draw(); }
+      catch (err) { fail(err); e.target.disabled = false; e.target.textContent = 'Create backup now'; }
+    });
+    $('#drf').addEventListener('submit', async e => {
+      e.preventDefault(); const f = e.target;
+      try { await api('/api/dr/settings', { method: 'PUT', body: { enabled: f.enabled.checked, intervalHours: +f.intervalHours.value, retention: +f.retention.value } }); toast('Saved'); draw(); }
+      catch (err) { fail(err); }
+    });
+    $$('[data-del]', view).forEach(b => b.addEventListener('click', async () => {
+      if (!await confirmDialog('Delete backup', `Delete "${esc(b.dataset.del)}"? This cannot be undone.`, 'Delete', true)) return;
+      try { await api('/api/dr/backup/' + encodeURIComponent(b.dataset.del), { method: 'DELETE' }); draw(); } catch (e) { fail(e); }
+    }));
+  };
+  await draw();
+});
+const DR_BRANCH = 'claude/project-thread-5dggm7';
+
 // ---------- scheduled tasks (recurring commands) ----------
 const SCHED_CMD = { SYNC: 'Sync now', LOCATE: 'Get location', LOCK: 'Lock screen', REBOOT: 'Reboot', RING: 'Ring / play sound', MESSAGE: 'Show message' };
 const pad2 = n => String(n).padStart(2, '0');
@@ -1839,6 +1905,7 @@ const TOUR_STEPS = [
   { nav: 'schedules', title: 'Scheduled tasks', text: 'Run commands automatically — a nightly sync, a morning reboot, or reminder messages.' },
   { nav: 'enrollment', title: 'Enrollment', text: 'Generate a QR code to enroll a new phone as a fully-managed device.' },
   { nav: 'reports', title: 'Reports', text: 'Fleet summaries, breakdowns, and CSV / PDF export — including a full audit-log download.' },
+  { nav: 'dr', title: 'Disaster recovery', text: 'Back up the whole console into a portable package and redeploy it on another server. Turn on automatic backups here.' },
   { nav: 'settings', title: 'Settings', text: 'Notifications (email, Slack, Teams), audit forwarding to your SIEM, instant push, the agent APK, and console users.' },
   { title: "You're all set", text: 'That’s the tour. Explore freely — and replay it anytime from “Take a tour”.' }
 ];

@@ -39,9 +39,11 @@ builder.Services.AddScoped<Alerts>();
 builder.Services.AddScoped<Geofencing>();
 builder.Services.AddScoped<ScheduledTaskRunner>();
 builder.Services.AddScoped<ComplianceEngine>();
+builder.Services.AddScoped<BackupService>();
 builder.Services.AddHostedService<ComplianceWorker>();
 builder.Services.AddHostedService<ScheduledTaskWorker>();
 builder.Services.AddHostedService<SiemForwarder>();
+builder.Services.AddHostedService<BackupScheduler>();
 
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase);
 
@@ -153,6 +155,7 @@ AgentApi.Map(app);
 ComplianceApi.Map(app);
 GeofencesApi.Map(app);
 SmartGroupsApi.Map(app);
+DrApi.Map(app);
 ScheduledTasksApi.Map(app);
 ReportsApi.Map(app);
 app.MapGet("/api/live", (HttpContext ctx, LiveHub hub, ClaimsPrincipal user) => hub.Stream(ctx, user)).RequireAuthorization();
