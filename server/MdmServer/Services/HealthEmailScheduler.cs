@@ -56,7 +56,7 @@ public class HealthEmailSender(HealthMonitor monitor, SettingsStore settings)
         var port = int.TryParse(await settings.Get(SettingKeys.SmtpPort), out var pp) ? pp : 587;
         var user = await settings.Get(SettingKeys.SmtpUser);
         var pass = await settings.Get(SettingKeys.SmtpPassword);
-        var ssl = await settings.Get(SettingKeys.SmtpUseSsl) == "1" || port == 465;
+        var ssl = Alerts.WantSsl(port, await settings.Get(SettingKeys.SmtpUseSsl) == "1");
 
         var snap = await monitor.Collect();
         var tpl = await LoadTemplate(snap.Org);

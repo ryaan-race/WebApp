@@ -1924,7 +1924,8 @@ on('/settings', async view => {
           <label class="field"><span>From address</span><input name="smtpFrom" value="${esc(s.smtp && s.smtp.from || '')}" placeholder="mdm@yourcompany.com"></label>
           <label class="field"><span>Send alerts to</span><input name="smtpTo" value="${esc(s.smtp && s.smtp.to || '')}" placeholder="it@yourcompany.com, ops@…"></label>
         </div>
-        <label class="check"><input type="checkbox" name="smtpUseSsl" ${s.smtp && s.smtp.useSsl ? 'checked' : ''}><span>Use implicit SSL (usually port 465)</span></label>
+        <label class="check"><input type="checkbox" name="smtpUseSsl" ${s.smtp && s.smtp.useSsl ? 'checked' : ''}><span>Force TLS (ports 587 and 465 already use TLS automatically — only tick this for a non-standard port)</span></label>
+        <small class="muted">For Gmail: host <code>smtp.gmail.com</code>, port <code>587</code>, username your Gmail address, and a <b>Google App Password</b> (not your normal password).</small>
         <h3>Audit forwarding (SIEM)</h3>
         <label class="field"><span>SIEM endpoint URL</span><input name="siemWebhookUrl" value="${esc(s.siemWebhookUrl || '')}" placeholder="https://… collector that accepts NDJSON">
           <small>Audit-log events are POSTed here as newline-delimited JSON (one event per line) within ~30 s, for Splunk HEC, Elastic, Datadog or any HTTPS collector. Leave blank to turn off.</small></label>

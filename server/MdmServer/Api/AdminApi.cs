@@ -228,7 +228,7 @@ public static class AdminApi
             if (string.IsNullOrWhiteSpace(host) || string.IsNullOrWhiteSpace(from) || string.IsNullOrWhiteSpace(to))
                 return Results.BadRequest(new { error = "Set SMTP host, from and to addresses first (and save)." });
             var port = int.TryParse(await s.Get(SettingKeys.SmtpPort), out var pp) ? pp : 587;
-            var ssl = await s.Get(SettingKeys.SmtpUseSsl) == "1" || port == 465;
+            var ssl = Services.Alerts.WantSsl(port, await s.Get(SettingKeys.SmtpUseSsl) == "1");
             try
             {
                 await Alerts.SendEmail(host, port, ssl, await s.Get(SettingKeys.SmtpUser), await s.Get(SettingKeys.SmtpPassword), from!, to!,

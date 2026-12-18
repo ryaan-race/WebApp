@@ -75,7 +75,7 @@ public class Alerts(MdmDb db, LiveHub live, IHttpClientFactory http, ILogger<Ale
             var port = int.TryParse(Get(SettingKeys.SmtpPort), out var pp) ? pp : 587;
             var user = Get(SettingKeys.SmtpUser);
             var pass = Get(SettingKeys.SmtpPassword);
-            var ssl = Get(SettingKeys.SmtpUseSsl) == "1" || port == 465;
+            var ssl = WantSsl(port, Get(SettingKeys.SmtpUseSsl) == "1");
             var body = line + (device != null ? $"\n\nDevice: {device.Name} ({device.Serial})\nGroup: {device.Group ?? "—"}" : "") + $"\n\nSent by the MDM console at {DateTime.UtcNow:yyyy-MM-dd HH:mm} UTC.";
             _ = Task.Run(async () =>
             {
@@ -84,6 +84,10 @@ public class Alerts(MdmDb db, LiveHub live, IHttpClientFactory http, ILogger<Ale
             });
         }
     }
+
+    /// <summary>Whether to enable TLS. Submission ports 587 (STARTTLS) and 465 (implicit) always use it;
+    /// Gmail and the common relays reject plain-text on 587, so include it even without the explicit flag.</summary>
+    public static bool WantSsl(int port, bool explicitFlag) => explicitFlag || port == 465 || port == 587;
 
     /// <summary>Sends one email. Throws on failure (used by the test button to report the reason).</summary>
     public static async Task SendEmail(string host, int port, bool ssl, string? user, string? pass, string from, string to, string subject, string body)
