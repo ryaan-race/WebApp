@@ -423,6 +423,9 @@ namespace MdmServer.Data.Migrations
                     b.Property<string>("IpAddress")
                         .HasColumnType("TEXT");
 
+                    b.Property<bool>("IsDemo")
+                        .HasColumnType("INTEGER");
+
                     b.Property<bool?>("IsDeviceSecure")
                         .HasColumnType("INTEGER");
 

@@ -34,7 +34,7 @@ public static class DevicesApi
         d.BatteryLevel, d.Charging, d.StorageTotal, d.StorageFree, d.LastSeenAt, d.EnrolledAt,
         d.PolicyId, PolicyName = d.Policy?.Name, d.KioskPackage, d.AgentVersion,
         Online = IsOnline(d), Compliant = IsCompliant(d, violating), d.Latitude, d.Longitude, d.LostMode, d.IsRooted,
-        PushEnabled = d.FcmToken != null
+        PushEnabled = d.FcmToken != null, d.IsDemo
     };
 
     public static object ToDetail(Device d, ISet<Guid> violating) => new
@@ -48,7 +48,7 @@ public static class DevicesApi
         d.CheckInIntervalSeconds, d.EnrolledAt, d.LastSeenAt, Online = IsOnline(d), Compliant = IsCompliant(d, violating),
         PolicyApplied = PolicyApplied(d), d.IsRooted, d.RootReason, d.SimInfo, SimChanged = d.SimBaseline != null && d.SimFingerprint != null && d.SimBaseline != d.SimFingerprint,
         d.LostMode, d.LostModeMessage, d.LostModePhone, d.LostModeSince, PushEnabled = d.FcmToken != null, d.FcmTokenAt,
-        d.PortalCode,
+        d.PortalCode, d.IsDemo,
         InstalledApps = string.IsNullOrEmpty(d.InstalledAppsJson) ? null : JsonNode.Parse(d.InstalledAppsJson)
     };
 
@@ -269,6 +269,37 @@ public static class DevicesApi
             return Results.Ok();
         }).RequireAuthorization(Roles.Admin);
 
+        // Seed a realistic sample ("demo") device so the console can be shown populated
+        // before any real phone is enrolled. Demo devices carry an IsDemo flag, are clearly
+        // badged, and are always deletable.
+        g.MapPost("/devices/demo", async (MdmDb db, Audit audit, LiveHub live) =>
+        {
+            var (d, locations) = BuildDemoDevice();
+            db.Devices.Add(d);
+            db.Locations.AddRange(locations);
+            audit.Log("device.demo_created", d.Name);
+            await db.SaveChangesAsync();
+            live.Publish("device", new { id = d.Id }, d.Group);
+            return Results.Ok(ToSummary(d, await Violating(db)));
+        }).RequireAuthorization(Roles.Admin);
+
+        // Remove every demo device in one go (cleanup after a demo).
+        g.MapDelete("/devices/demo", async (MdmDb db, Audit audit) =>
+        {
+            var ids = await db.Devices.Where(d => d.IsDemo).Select(d => d.Id).ToListAsync();
+            foreach (var id in ids)
+            {
+                await db.Commands.Where(c => c.DeviceId == id).ExecuteDeleteAsync();
+                await db.Violations.Where(c => c.DeviceId == id).ExecuteDeleteAsync();
+                await db.Locations.Where(c => c.DeviceId == id).ExecuteDeleteAsync();
+                await db.AppUsage.Where(c => c.DeviceId == id).ExecuteDeleteAsync();
+                await db.BatterySamples.Where(c => c.DeviceId == id).ExecuteDeleteAsync();
+            }
+            await db.Devices.Where(d => d.IsDemo).ExecuteDeleteAsync();
+            audit.Log("device.demo_cleared", null, $"{ids.Count} removed");
+            return Results.Ok(new { removed = ids.Count });
+        }).RequireAuthorization(Roles.Admin);
+
         g.MapGet("/devices/{id:guid}/commands", async (Guid id, MdmDb db, ClaimsPrincipal user) =>
             !user.CanAccess(await db.Devices.FindAsync(id)) ? Results.NotFound() : Results.Ok((await db.Commands.Where(c => c.DeviceId == id).OrderByDescending(c => c.Id).Take(100).ToListAsync()).Select(ToDto)));
 
@@ -434,6 +465,84 @@ public static class DevicesApi
         var copy = JsonNode.Parse(payload.ToJsonString())!.AsObject();
         if (copy.ContainsKey("password")) copy["password"] = "***";
         return copy.ToJsonString();
+    }
+
+    static readonly (string Make, string Model, int Sdk, string Ver)[] DemoModels =
+    {
+        ("Google", "Pixel 8", 34, "14"), ("Google", "Pixel 7a", 34, "14"),
+        ("Samsung", "Galaxy S23", 34, "14"), ("Samsung", "Galaxy A54", 33, "13"),
+        ("OnePlus", "11R", 33, "13"), ("Xiaomi", "Redmi Note 13", 33, "13"),
+        ("Motorola", "Edge 40", 33, "13"), ("Nothing", "Phone (2)", 34, "14"),
+    };
+    static readonly (string Name, double Lat, double Lng)[] DemoPlaces =
+    {
+        ("Pune", 18.5204, 73.8567), ("Mumbai", 19.0760, 72.8777), ("Bengaluru", 12.9716, 77.5946),
+        ("Delhi", 28.6139, 77.2090), ("Hyderabad", 17.3850, 78.4867), ("Chennai", 13.0827, 80.2707),
+    };
+    static readonly string[] DemoFirstNames = { "Aarav", "Diya", "Vihaan", "Ananya", "Kabir", "Isha", "Arjun", "Meera", "Rohan", "Priya" };
+    static readonly (string Label, string Pkg, string Ver)[] DemoApps =
+    {
+        ("Chrome", "com.android.chrome", "120.0"), ("Gmail", "com.google.android.gm", "2023.12"),
+        ("WhatsApp", "com.whatsapp", "2.23.25"), ("Maps", "com.google.android.apps.maps", "11.108"),
+        ("Slack", "com.Slack", "23.11"), ("Zoom", "us.zoom.videomeetings", "5.16"),
+        ("Teams", "com.microsoft.teams", "1416"), ("Drive", "com.google.android.apps.docs", "2.23"),
+    };
+
+    /// <summary>Builds a realistic sample device (and a short location trail) for demos.</summary>
+    static (Device, List<LocationPoint>) BuildDemoDevice()
+    {
+        var r = Random.Shared;
+        var (make, model, sdk, ver) = DemoModels[r.Next(DemoModels.Length)];
+        var place = DemoPlaces[r.Next(DemoPlaces.Length)];
+        var owner = DemoFirstNames[r.Next(DemoFirstNames.Length)];
+        var now = DateTime.UtcNow;
+        var battery = r.Next(18, 100);
+        var rooted = r.Next(0, 8) == 0;                 // ~1 in 8 flagged, for an interesting dashboard
+        var storageTotal = (long)(r.Next(64, 257)) * 1_000_000_000L;
+        var apps = DemoApps.OrderBy(_ => r.Next()).Take(r.Next(4, DemoApps.Length))
+            .Select(a => new JsonObject { ["packageName"] = a.Pkg, ["label"] = a.Label, ["versionName"] = a.Ver, ["versionCode"] = r.Next(100, 9999), ["system"] = false, ["hidden"] = false });
+        var apps2 = new JsonArray(apps.ToArray<JsonNode?>());
+
+        var d = new Device
+        {
+            Name = $"{owner}'s {model}",
+            IsDemo = true,
+            Status = DeviceStatus.Active,
+            TokenHash = "demo-" + Guid.NewGuid().ToString("N"),
+            Group = new[] { "Sales", "Field", "Support", "Operations" }[r.Next(4)],
+            Manufacturer = make, Model = model, SdkInt = sdk, AndroidVersion = ver,
+            Serial = "DEMO" + r.Next(100000, 999999), Imei = r.NextInt64(350000000000000, 359999999999999).ToString(),
+            SecurityPatch = now.AddDays(-r.Next(5, 60)).ToString("yyyy-MM-01"),
+            AgentVersion = "1.0.0", ManagementMode = "Device Owner",
+            BatteryLevel = battery, Charging = r.Next(0, 2) == 1,
+            BatteryTemperatureC = Math.Round(26 + r.NextDouble() * 10, 1), BatteryVoltageMv = r.Next(3700, 4350),
+            BatteryHealth = "GOOD",
+            StorageTotal = storageTotal, StorageFree = (long)(storageTotal * (0.2 + r.NextDouble() * 0.6)),
+            RamTotal = (long)(new[] { 6, 8, 12 }[r.Next(3)]) * 1_000_000_000L,
+            WifiSsid = new[] { "PrimeFixel-Office", "PrimeFixel-Guest", "4G LTE" }[r.Next(3)],
+            IpAddress = $"10.0.{r.Next(0, 255)}.{r.Next(2, 254)}", NetworkType = r.Next(0, 2) == 0 ? "WIFI" : "MOBILE",
+            IsDeviceSecure = true, IsEncrypted = true,
+            IsRooted = rooted, RootReason = rooted ? "su binary present (demo)" : null,
+            SimInfo = "Jio" + (r.Next(0, 2) == 0 ? "" : " / Airtel"),
+            Latitude = place.Lat, Longitude = place.Lng, LocationAccuracy = r.Next(8, 40), LocationAt = now.AddMinutes(-r.Next(0, 20)),
+            InstalledAppsJson = apps2.ToJsonString(),
+            CheckInIntervalSeconds = 60,
+            EnrolledAt = now.AddDays(-r.Next(1, 120)),
+            LastSeenAt = now.AddSeconds(-r.Next(0, 90)),   // looks online right after creation
+        };
+
+        // a small recent location trail around the chosen place
+        var locs = new List<LocationPoint>();
+        for (var i = 5; i >= 0; i--)
+            locs.Add(new LocationPoint
+            {
+                DeviceId = d.Id,
+                Latitude = place.Lat + (r.NextDouble() - 0.5) * 0.02,
+                Longitude = place.Lng + (r.NextDouble() - 0.5) * 0.02,
+                Accuracy = r.Next(8, 40),
+                At = now.AddMinutes(-i * 12)
+            });
+        return (d, locs);
     }
 
     public static async Task<(Command?, string?)> CreateCommand(MdmDb db, Device d, string type, JsonObject? payload, string actor)

@@ -101,6 +101,10 @@ public class Device
     /// <summary>Optional end-user self-service code. When set, the holder can look up this
     /// device on the public portal and trigger safe self-help actions (ring, locate, lock, report lost).</summary>
     public string? PortalCode { get; set; }
+
+    /// <summary>True for sample/demo devices created from the console (not a real enrolled phone).
+    /// Shown with a "Demo" badge and always deletable, so they can be cleaned up after a demo.</summary>
+    public bool IsDemo { get; set; }
 }
 
 public static class DeviceStatus

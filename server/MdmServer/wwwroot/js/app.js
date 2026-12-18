@@ -418,7 +418,7 @@ on('/devices', async (view, params) => {
   const status = params.get('status') || '';
   view.innerHTML = `
     <div class="page-head"><div><h1>Devices</h1><div class="sub" id="dev-count"></div></div>
-      ${adminOnly('<a class="btn" href="#/enrollment">+ Enroll a device</a>')}</div>
+      <div class="btn-row">${adminOnly('<button class="btn" id="add-demo" title="Add a realistic sample device to explore the console">+ Demo device</button><button class="btn ghost" id="clear-demo" hidden>Remove demo devices</button>')}${adminOnly('<a class="btn primary" href="#/enrollment">+ Enroll a device</a>')}</div></div>
     <div class="panel flush">
       <div class="toolbar">
         <input type="search" id="q" placeholder="Search name, serial, IMEI, model…" value="${esc(params.get('search') || '')}">
@@ -440,14 +440,25 @@ on('/devices', async (view, params) => {
     $('#dev-count').textContent = `${devices.length} device${devices.length === 1 ? '' : 's'}`;
     $('#rows').innerHTML = devices.map(d => `<tr class="click" data-id="${d.id}">
       ${operatorOnly(`<td><input type="checkbox" class="sel" value="${d.id}" ${selected.has(d.id) ? 'checked' : ''}></td>`)}
-      <td><b>${esc(d.name)}</b><div class="sub">${esc([d.manufacturer, d.model].filter(Boolean).join(' '))}${d.group ? ' · ' + esc(d.group) : ''}</div></td>
+      <td><b>${esc(d.name)}</b> ${d.isDemo ? '<span class="badge" title="Sample device, not a real phone">Demo</span>' : ''}<div class="sub">${esc([d.manufacturer, d.model].filter(Boolean).join(' '))}${d.group ? ' · ' + esc(d.group) : ''}</div></td>
       <td>${onlineBadge(d)} ${d.status === 'Active' && !d.compliant ? '<span class="badge warn" title="Not compliant">!</span>' : ''} ${d.kioskPackage ? '<span class="badge info">Kiosk</span>' : ''} ${riskBadges(d)}</td>
       <td>${battery(d)}</td><td>${storage(d)}</td><td>${esc(d.policyName || '—')}</td>
       <td>${esc(d.androidVersion || '—')}</td><td>${ago(d.lastSeenAt)}</td></tr>`).join('')
       || `<tr><td colspan="8" class="empty">No devices match. ${adminOnly('<a href="#/enrollment">Enroll your first device</a>.')}</td></tr>`;
     $$('#rows tr.click').forEach(tr => tr.addEventListener('click', e => { if (!e.target.classList.contains('sel')) go('/devices/' + tr.dataset.id); }));
     $$('#rows .sel').forEach(cb => cb.addEventListener('change', () => { cb.checked ? selected.add(cb.value) : selected.delete(cb.value); drawBulk(); }));
+    const clr = $('#clear-demo'); if (clr) clr.hidden = !devices.some(d => d.isDemo);
   };
+  if ($('#add-demo')) $('#add-demo').addEventListener('click', async () => {
+    const b = $('#add-demo'); b.disabled = true;
+    try { const d = await api('/api/devices/demo', { method: 'POST' }); toast(`Added demo device: ${d.name}`); await load(); }
+    catch (e) { fail(e); } finally { b.disabled = false; }
+  });
+  if ($('#clear-demo')) $('#clear-demo').addEventListener('click', async () => {
+    if (!await confirmDialog('Remove demo devices', 'Delete every sample/demo device? Real enrolled devices are not affected.', 'Remove', true)) return;
+    try { const r = await api('/api/devices/demo', { method: 'DELETE' }); toast(`Removed ${r.removed} demo device${r.removed === 1 ? '' : 's'}`); await load(); }
+    catch (e) { fail(e); }
+  });
   const drawBulk = () => {
     const bar = $('#bulk');
     bar.hidden = selected.size === 0;
@@ -557,7 +568,7 @@ on('/devices/([0-9a-f-]+)', async (view, params, id) => {
     const active = d.status === 'Active';
     view.innerHTML = `
       <div class="crumb"><a href="#/devices">Devices</a> /</div>
-      <div class="page-head"><div><h1>${esc(d.name)} ${adminOnly(`<button class="ghost small" id="rename" title="Rename">✎</button>`)}</h1>
+      <div class="page-head"><div><h1>${esc(d.name)} ${d.isDemo ? '<span class="badge" title="Sample device, not a real phone">Demo</span>' : ''} ${adminOnly(`<button class="ghost small" id="rename" title="Rename">✎</button>`)}</h1>
         <div class="sub">${onlineBadge(d)} ${active ? complianceBadge(d) : ''} ${d.kioskPackage ? `<span class="badge info">Kiosk: ${esc(d.kioskPackage)}</span>` : ''} ${riskBadges(d)}
         ${d.pushEnabled ? '<span class="badge info" title="Commands arrive within seconds">Instant push</span>' : ''}
         · ${esc([d.manufacturer, d.model].filter(Boolean).join(' '))} · last seen ${ago(d.lastSeenAt)}</div></div>
@@ -572,7 +583,8 @@ on('/devices/([0-9a-f-]+)', async (view, params, id) => {
         ${adminOnly('<button class="danger" data-cmd="RETIRE">Remove management</button><button class="danger solid" data-cmd="WIPE">Factory reset</button>')}
       </div></div>` : ''}
       ${d.simChanged ? `<div class="notice">The SIM card changed. Now: ${esc(d.simInfo || 'no SIM')}. ${adminOnly('<button class="small" id="accept-sim">Accept this SIM</button>')}</div>` : ''}
-      ${!active && isAdmin() ? `<div class="notice">This device is ${esc(d.status.toLowerCase())} and no longer checks in. <button class="small danger" id="delete">Delete record</button></div>` : ''}
+      ${d.isDemo && isAdmin() ? `<div class="notice">This is a <b>demo</b> device — sample data, not a real phone. <button class="small danger" id="delete">Delete demo device</button></div>` : ''}
+      ${!d.isDemo && !active && isAdmin() ? `<div class="notice">This device is ${esc(d.status.toLowerCase())} and no longer checks in. <button class="small danger" id="delete">Delete record</button></div>` : ''}
       ${d.policyError ? `<div class="notice">The device reported a policy problem: ${esc(d.policyError)}</div>` : ''}
       <div class="tabs">${[['overview', 'Overview'], ['apps', `Apps${d.installedApps ? ` (${d.installedApps.filter(a => !a.system).length})` : ''}`], ['usage', 'Usage'], ['history', 'App history'], ['commands', 'Commands'], ['location', 'Location'], ...(maySend('REMOTE_VIEW_ON') ? [['screen', 'Screen']] : [])]
         .map(([k, l]) => `<a href="#/devices/${id}?tab=${k}" class="${k === tab ? 'active' : ''}">${l}</a>`).join('')}</div>
