@@ -62,6 +62,15 @@ public static class SettingKeys
     public const string AgentApkVersion = "AgentApkVersion";
     public const string AgentApkUploadedAt = "AgentApkUploadedAt";
     public const string WebhookUrl = "WebhookUrl";
+    public const string WebhookType = "WebhookType"; // generic | slack | teams
+    public const string AlertMinSeverity = "AlertMinSeverity"; // info | warning | critical
+    public const string SmtpHost = "SmtpHost";
+    public const string SmtpPort = "SmtpPort";
+    public const string SmtpUser = "SmtpUser";
+    public const string SmtpPassword = "SmtpPassword";
+    public const string SmtpFrom = "SmtpFrom";
+    public const string SmtpTo = "SmtpTo";
+    public const string SmtpUseSsl = "SmtpUseSsl"; // "1" to force implicit SSL
 }
 
 public static class AgentInfo

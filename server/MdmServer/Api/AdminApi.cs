@@ -10,7 +10,10 @@ public static class AdminApi
 {
     public record CreateUserRequest(string Username, string? DisplayName, string Password, string Role, string? Email, string? AllowedGroups);
     public record UpdateUserRequest(string? DisplayName, string Role, string? Email, string? AllowedGroups, bool ResetTwoFactor = false, string? NewPassword = null);
-    public record SettingsRequest(string? OrganizationName, string? PublicBaseUrl, string? WebhookUrl);
+    public record SettingsRequest(string? OrganizationName, string? PublicBaseUrl, string? WebhookUrl,
+        string? WebhookType, string? AlertMinSeverity,
+        string? SmtpHost, string? SmtpPort, string? SmtpUser, string? SmtpPassword, string? SmtpFrom, string? SmtpTo, bool? SmtpUseSsl);
+    public record TestEmailRequest(string? To);
 
     static string? CleanGroups(string? g) =>
         string.IsNullOrWhiteSpace(g) ? null : string.Join(",", g.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct());
@@ -92,6 +95,18 @@ public static class AdminApi
         {
             organizationName = await s.Get(SettingKeys.OrganizationName),
             webhookUrl = user.Role() == Roles.Admin ? await s.Get(SettingKeys.WebhookUrl) : null,
+            webhookType = await s.Get(SettingKeys.WebhookType) ?? "generic",
+            alertMinSeverity = await s.Get(SettingKeys.AlertMinSeverity) ?? "info",
+            smtp = user.Role() == Roles.Admin ? new
+            {
+                host = await s.Get(SettingKeys.SmtpHost),
+                port = await s.Get(SettingKeys.SmtpPort),
+                user = await s.Get(SettingKeys.SmtpUser),
+                hasPassword = !string.IsNullOrEmpty(await s.Get(SettingKeys.SmtpPassword)),
+                from = await s.Get(SettingKeys.SmtpFrom),
+                to = await s.Get(SettingKeys.SmtpTo),
+                useSsl = await s.Get(SettingKeys.SmtpUseSsl) == "1"
+            } : null,
             sso = new { enabled = AuthApi.SsoEnabled(config), tenantId = config["Mdm:EntraId:TenantId"], autoProvisionRole = config["Mdm:EntraId:AutoProvisionRole"] },
             firebase = new
             {
@@ -123,6 +138,21 @@ public static class AdminApi
             if (!string.IsNullOrEmpty(hook) && !(Uri.TryCreate(hook, UriKind.Absolute, out var hu) && hu.Scheme == "https"))
                 return Results.BadRequest(new { error = "Webhook URL must start with https://" });
             await s.Set(SettingKeys.WebhookUrl, string.IsNullOrEmpty(hook) ? null : hook);
+
+            var type = (req.WebhookType ?? "generic").ToLowerInvariant();
+            await s.Set(SettingKeys.WebhookType, type is "slack" or "teams" ? type : "generic");
+            var minSev = (req.AlertMinSeverity ?? "info").ToLowerInvariant();
+            await s.Set(SettingKeys.AlertMinSeverity, minSev is "warning" or "critical" ? minSev : "info");
+
+            // SMTP email
+            await s.Set(SettingKeys.SmtpHost, Blank(req.SmtpHost));
+            await s.Set(SettingKeys.SmtpPort, Blank(req.SmtpPort));
+            await s.Set(SettingKeys.SmtpUser, Blank(req.SmtpUser));
+            if (!string.IsNullOrEmpty(req.SmtpPassword)) await s.Set(SettingKeys.SmtpPassword, req.SmtpPassword); // keep existing if blank
+            await s.Set(SettingKeys.SmtpFrom, Blank(req.SmtpFrom));
+            await s.Set(SettingKeys.SmtpTo, Blank(req.SmtpTo));
+            await s.Set(SettingKeys.SmtpUseSsl, req.SmtpUseSsl == true ? "1" : null);
+
             audit.Log("settings.updated");
             await db.SaveChangesAsync();
             return Results.Ok();
@@ -130,9 +160,28 @@ public static class AdminApi
 
         g.MapPost("/settings/test-webhook", async (Alerts alerts, MdmDb db) =>
         {
-            await alerts.Raise("info", "Test alert from the MDM console", "If you can read this, alerts reach this channel.", null);
+            await alerts.NotifyExternal("warning", "Test alert from the MDM console", "If you can read this, alerts reach this channel.", null);
             await db.SaveChangesAsync();
             return Results.Ok();
+        }).RequireAuthorization(Roles.Admin);
+
+        g.MapPost("/settings/test-email", async (TestEmailRequest req, SettingsStore s, Audit audit, MdmDb db) =>
+        {
+            var host = await s.Get(SettingKeys.SmtpHost);
+            var from = await s.Get(SettingKeys.SmtpFrom);
+            var to = string.IsNullOrWhiteSpace(req.To) ? await s.Get(SettingKeys.SmtpTo) : req.To.Trim();
+            if (string.IsNullOrWhiteSpace(host) || string.IsNullOrWhiteSpace(from) || string.IsNullOrWhiteSpace(to))
+                return Results.BadRequest(new { error = "Set SMTP host, from and to addresses first (and save)." });
+            var port = int.TryParse(await s.Get(SettingKeys.SmtpPort), out var pp) ? pp : 587;
+            var ssl = await s.Get(SettingKeys.SmtpUseSsl) == "1" || port == 465;
+            try
+            {
+                await Alerts.SendEmail(host, port, ssl, await s.Get(SettingKeys.SmtpUser), await s.Get(SettingKeys.SmtpPassword), from!, to!,
+                    "MDM test email", "This is a test email from your MDM console. Email alerts are configured correctly.");
+                audit.Log("settings.test_email", to);
+                return Results.Ok(new { sent = to });
+            }
+            catch (Exception e) { return Results.BadRequest(new { error = "Could not send: " + e.Message }); }
         }).RequireAuthorization(Roles.Admin);
 
         // Firebase: google-services.json (for the agent) and a service account key (for the server to send pushes).
@@ -204,4 +253,6 @@ public static class AdminApi
             return Results.Ok();
         }).RequireAuthorization(Roles.Admin).DisableAntiforgery();
     }
+
+    static string? Blank(string? v) => string.IsNullOrWhiteSpace(v) ? null : v.Trim();
 }

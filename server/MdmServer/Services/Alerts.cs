@@ -1,12 +1,17 @@
+using System.Net;
+using System.Net.Mail;
 using System.Text;
 using System.Text.Json;
 using MdmServer.Data;
+using Microsoft.EntityFrameworkCore;
 
 namespace MdmServer.Services;
 
-/// <summary>Creates dashboard alerts and forwards them to the configured webhook (Teams, Slack, etc.).</summary>
+/// <summary>Creates dashboard alerts and forwards them to the configured channels (webhook: Slack/Teams/generic, and email).</summary>
 public class Alerts(MdmDb db, LiveHub live, IHttpClientFactory http, ILogger<Alerts> log)
 {
+    static readonly Dictionary<string, int> Rank = new() { ["info"] = 0, ["warning"] = 1, ["critical"] = 2 };
+
     public async Task Raise(string severity, string title, string? details, Device? device)
     {
         var alert = new Alert
@@ -15,23 +20,79 @@ public class Alerts(MdmDb db, LiveHub live, IHttpClientFactory http, ILogger<Ale
         };
         db.Alerts.Add(alert);
         live.Publish("alert", new { title, severity, deviceId = device?.Id }, device?.Group);
+        await NotifyExternal(severity, title, details, device);
+    }
 
-        var url = (await db.Settings.FindAsync(SettingKeys.WebhookUrl))?.Value;
-        if (string.IsNullOrWhiteSpace(url)) return;
-        var text = $"[{severity.ToUpperInvariant()}] {title}" + (device != null ? $" — {device.Name}" : "") + (details != null ? $"\n{details}" : "");
-        var payload = JsonSerializer.Serialize(new
+    /// <summary>Sends the alert to the configured outbound channels, respecting the minimum-severity filter.</summary>
+    public async Task NotifyExternal(string severity, string title, string? details, Device? device)
+    {
+        var settings = await db.Settings.ToDictionaryAsync(s => s.Key, s => s.Value);
+        string? Get(string k) => settings.GetValueOrDefault(k);
+
+        var min = Get(SettingKeys.AlertMinSeverity) ?? "info";
+        if (Rank.GetValueOrDefault(severity, 0) < Rank.GetValueOrDefault(min, 0)) return;
+
+        var line = $"[{severity.ToUpperInvariant()}] {title}" + (device != null ? $" — {device.Name}" : "") + (details != null ? $"\n{details}" : "");
+
+        // --- Webhook (Slack / Teams / generic) ---
+        var url = Get(SettingKeys.WebhookUrl);
+        if (!string.IsNullOrWhiteSpace(url))
         {
-            text, title, severity, details,
-            device = device == null ? null : new { device.Id, device.Name, device.Group, device.Serial }
-        });
-        _ = Task.Run(async () =>
-        {
-            try
+            var type = (Get(SettingKeys.WebhookType) ?? "generic").ToLowerInvariant();
+            var payload = type switch
             {
-                using var res = await http.CreateClient().PostAsync(url, new StringContent(payload, Encoding.UTF8, "application/json"));
-                if (!res.IsSuccessStatusCode) log.LogWarning("Webhook returned {Status}", res.StatusCode);
-            }
-            catch (Exception e) { log.LogWarning(e, "Webhook failed"); }
-        });
+                "slack" => JsonSerializer.Serialize(new { text = line }),
+                "teams" => JsonSerializer.Serialize(new Dictionary<string, object?>
+                {
+                    ["@type"] = "MessageCard", ["@context"] = "https://schema.org/extensions",
+                    ["themeColor"] = severity == "critical" ? "D13438" : severity == "warning" ? "B7791F" : "2563EB",
+                    ["summary"] = title, ["title"] = title,
+                    ["text"] = (device != null ? $"**{device.Name}** — " : "") + (details ?? title)
+                }),
+                _ => JsonSerializer.Serialize(new
+                {
+                    text = line, title, severity, details,
+                    device = device == null ? null : new { device.Id, device.Name, device.Group, device.Serial }
+                })
+            };
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    using var res = await http.CreateClient().PostAsync(url, new StringContent(payload, Encoding.UTF8, "application/json"));
+                    if (!res.IsSuccessStatusCode) log.LogWarning("Webhook returned {Status}", res.StatusCode);
+                }
+                catch (Exception e) { log.LogWarning(e, "Webhook failed"); }
+            });
+        }
+
+        // --- Email (SMTP) ---
+        var host = Get(SettingKeys.SmtpHost);
+        var from = Get(SettingKeys.SmtpFrom);
+        var to = Get(SettingKeys.SmtpTo);
+        if (!string.IsNullOrWhiteSpace(host) && !string.IsNullOrWhiteSpace(from) && !string.IsNullOrWhiteSpace(to))
+        {
+            var port = int.TryParse(Get(SettingKeys.SmtpPort), out var pp) ? pp : 587;
+            var user = Get(SettingKeys.SmtpUser);
+            var pass = Get(SettingKeys.SmtpPassword);
+            var ssl = Get(SettingKeys.SmtpUseSsl) == "1" || port == 465;
+            var body = line + (device != null ? $"\n\nDevice: {device.Name} ({device.Serial})\nGroup: {device.Group ?? "—"}" : "") + $"\n\nSent by the MDM console at {DateTime.UtcNow:yyyy-MM-dd HH:mm} UTC.";
+            _ = Task.Run(async () =>
+            {
+                try { await SendEmail(host, port, ssl, user, pass, from, to, $"[MDM {severity}] {title}", body); }
+                catch (Exception e) { log.LogWarning(e, "Email alert failed"); }
+            });
+        }
+    }
+
+    /// <summary>Sends one email. Throws on failure (used by the test button to report the reason).</summary>
+    public static async Task SendEmail(string host, int port, bool ssl, string? user, string? pass, string from, string to, string subject, string body)
+    {
+        using var msg = new MailMessage { From = new MailAddress(from), Subject = subject, Body = body };
+        foreach (var addr in to.Split(new[] { ',', ';' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            msg.To.Add(addr);
+        using var client = new SmtpClient(host, port) { EnableSsl = ssl, DeliveryMethod = SmtpDeliveryMethod.Network };
+        if (!string.IsNullOrWhiteSpace(user)) client.Credentials = new NetworkCredential(user, pass);
+        await client.SendMailAsync(msg);
     }
 }

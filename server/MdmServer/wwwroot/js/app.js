@@ -1358,9 +1358,28 @@ on('/settings', async view => {
         <label class="field"><span>Organization name</span><input name="organizationName" value="${esc(s.organizationName || '')}" ${ro}><small>Shown on devices as "Managed by …".</small></label>
         <label class="field"><span>Public server URL</span><input name="publicBaseUrl" value="${esc(s.publicBaseUrl || '')}" placeholder="https://mdm.yourcompany.com" ${ro}>
           <small>The address phones use to reach this server. Must be HTTPS with a valid certificate for QR enrollment. Now: <code>${esc(s.effectiveBaseUrl)}</code></small></label>
-        ${adminOnly(`<label class="field"><span>Alert webhook</span><input name="webhookUrl" value="${esc(s.webhookUrl || '')}" placeholder="https://… (Teams, Slack, or any HTTPS endpoint)">
-          <small>Every alert is POSTed here as JSON with a <code>text</code> field.</small></label>`)}
-        ${adminOnly('<div class="btn-row"><button class="primary">Save</button><button type="button" id="testhook">Send test alert</button></div>')}</form></div>
+        ${adminOnly(`<h3>Alerts &amp; notifications</h3>
+        <label class="field"><span>Webhook URL</span><input name="webhookUrl" value="${esc(s.webhookUrl || '')}" placeholder="https://… Slack or Teams incoming webhook">
+          <small>An incoming webhook for Slack or Microsoft Teams, or any HTTPS endpoint.</small></label>
+        <div class="grid cols-2">
+          <label class="field"><span>Webhook format</span><select name="webhookType">${[['generic', 'Generic JSON'], ['slack', 'Slack'], ['teams', 'Microsoft Teams']].map(([v, l]) => `<option value="${v}" ${v === s.webhookType ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+          <label class="field"><span>Notify for</span><select name="alertMinSeverity">${[['info', 'Info and above'], ['warning', 'Warning and above'], ['critical', 'Critical only']].map(([v, l]) => `<option value="${v}" ${v === s.alertMinSeverity ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+        </div>
+        <h3>Email alerts (SMTP)</h3>
+        <div class="grid cols-2">
+          <label class="field"><span>SMTP host</span><input name="smtpHost" value="${esc(s.smtp && s.smtp.host || '')}" placeholder="smtp.gmail.com"></label>
+          <label class="field"><span>Port</span><input name="smtpPort" value="${esc(s.smtp && s.smtp.port || '')}" placeholder="587"></label>
+        </div>
+        <div class="grid cols-2">
+          <label class="field"><span>Username</span><input name="smtpUser" value="${esc(s.smtp && s.smtp.user || '')}" autocomplete="off"></label>
+          <label class="field"><span>Password</span><input type="password" name="smtpPassword" placeholder="${s.smtp && s.smtp.hasPassword ? '•••••• (saved — blank keeps it)' : ''}" autocomplete="new-password"></label>
+        </div>
+        <div class="grid cols-2">
+          <label class="field"><span>From address</span><input name="smtpFrom" value="${esc(s.smtp && s.smtp.from || '')}" placeholder="mdm@yourcompany.com"></label>
+          <label class="field"><span>Send alerts to</span><input name="smtpTo" value="${esc(s.smtp && s.smtp.to || '')}" placeholder="it@yourcompany.com, ops@…"></label>
+        </div>
+        <label class="check"><input type="checkbox" name="smtpUseSsl" ${s.smtp && s.smtp.useSsl ? 'checked' : ''}><span>Use implicit SSL (usually port 465)</span></label>
+        <div class="btn-row"><button class="primary">Save</button><button type="button" id="testhook">Test webhook</button><button type="button" id="testemail">Test email</button></div>`)}</form></div>
       <div class="panel"><h2>Instant push (Firebase Cloud Messaging)</h2>
         <p>${fb.clientConfigured && fb.canSend ? `<span class="badge ok">On</span> Project <code>${esc(fb.projectId)}</code>. Commands reach phones within seconds.`
           : '<span class="badge">Off</span> Phones pick up commands at their next check-in (default every 60 s).'}</p>
@@ -1400,9 +1419,19 @@ on('/settings', async view => {
 
   $('#sf').addEventListener('submit', async e => {
     e.preventDefault();
-    try { await api('/api/settings', { method: 'PUT', body: Object.fromEntries(new FormData(e.target)) }); toast('Saved'); const me = await api('/api/auth/me'); state.org = me.organizationName; $('#org-name').textContent = state.org; route(); } catch (err) { fail(err); }
+    const f = e.target;
+    const body = { organizationName: f.organizationName.value, publicBaseUrl: f.publicBaseUrl.value };
+    if (isAdmin()) Object.assign(body, {
+      webhookUrl: f.webhookUrl.value, webhookType: f.webhookType.value, alertMinSeverity: f.alertMinSeverity.value,
+      smtpHost: f.smtpHost.value, smtpPort: f.smtpPort.value, smtpUser: f.smtpUser.value, smtpPassword: f.smtpPassword.value,
+      smtpFrom: f.smtpFrom.value, smtpTo: f.smtpTo.value, smtpUseSsl: f.smtpUseSsl.checked
+    });
+    try { await api('/api/settings', { method: 'PUT', body }); toast('Saved'); const me = await api('/api/auth/me'); state.org = me.organizationName; $('#org-name').textContent = state.org; route(); } catch (err) { fail(err); }
   });
-  $('#testhook') && $('#testhook').addEventListener('click', async () => { try { await api('/api/settings/test-webhook', { method: 'POST' }); toast('Test alert sent'); } catch (e) { fail(e); } });
+  $('#testhook') && $('#testhook').addEventListener('click', async () => { try { await api('/api/settings/test-webhook', { method: 'POST' }); toast('Test sent to the webhook'); } catch (e) { fail(e); } });
+  $('#testemail') && $('#testemail').addEventListener('click', async () => {
+    try { const r = await api('/api/settings/test-email', { method: 'POST', body: {} }); toast('Test email sent to ' + r.sent); } catch (e) { fail(e); }
+  });
   $('#fbf') && $('#fbf').addEventListener('submit', async e => {
     e.preventDefault();
     try { await api('/api/settings/firebase', { method: 'POST', body: new FormData(e.target) }); toast('Firebase settings saved. Phones register at their next check-in.'); route(); } catch (err) { fail(err); }
