@@ -23,10 +23,29 @@ how to run it, and step-by-step standard operating procedures for everyday tasks
 **Data flow:** the agent checks in over HTTPS → the server stores telemetry in the database →
 the console reads it live. All management is **transparent** — the device visibly shows it is managed.
 
+### Features at a glance
+| Area | Capabilities |
+|---|---|
+| **Devices & commands** | Live inventory, sync, lock, ring, locate, message, reboot, passcode reset, kiosk mode, lost mode, remove management, factory reset |
+| **Policies** | Passcode rules, restrictions, blocked apps, Wi-Fi networks, system-update windows, **CA certificates & always-on VPN** |
+| **Apps** | Private catalog, silent install/uninstall, hide/unhide, clear data, install/update history, **app-usage (foreground time) stats** |
+| **Compliance** | Rules with grace periods + automatic actions; root, encryption, SIM-swap, offline checks |
+| **Smart groups** | Dynamic device groups by live rules (OS, battery, compliance, …) — membership updates itself |
+| **Broadcast** | Send one command to a whole group (static or smart) at once |
+| **Geofences & scheduled tasks** | Map zones that alert on entry/exit; commands on a schedule (nightly sync, etc.) |
+| **Location & battery** | Live map + history; battery health trend |
+| **Remote screen** | Transparent screen view — the user approves Android's prompt and sees the recording indicator |
+| **Self-service portal** | Public `/portal` page where a device holder rings/locates/locks/reports-lost by a per-device code (no login, no destructive actions) |
+| **Monitoring & export** | Alerts (email / Slack / Teams), Reports + CSV/PDF export, **audit-log CSV + SIEM forwarding** |
+| **Branding** | Custom console name, logo and accent colour (Settings → Branding) |
+| **Disaster recovery** | Automatic backups + one-click portable package to redeploy on another server (DR page) |
+| **Security** | Role-based access (Admin/Helpdesk/Viewer) with group scoping, TOTP 2FA, Microsoft Entra ID SSO |
+
 ### What data the agent collects (transparent, lawful)
-Device info (model, serial, IMEI), OS version + security patch, battery, storage, RAM, network
-(type, IP, Wi-Fi SSID), encryption & lock status, GPS location, installed-app inventory + install/
-uninstall/update history, root detection, SIM-change detection.
+Device info (model, serial, IMEI), OS version + security patch, battery (+ health/temperature trend),
+storage, RAM, network (type, IP, Wi-Fi SSID), encryption & lock status, GPS location, installed-app
+inventory + install/uninstall/update history, **per-app foreground-usage time**, root detection,
+SIM-change detection.
 
 ### What it does NOT collect (by design)
 Message content (WhatsApp/SMS/email), call logs, covert camera/screenshots. These are intentionally
@@ -57,14 +76,18 @@ excluded: they are unlawful covert surveillance and violate device-user privacy.
 The whole server is installed by one script: `deploy/oracle-setup.sh`
 (see **docs/DEPLOY-ORACLE.md** for the first-time, from-scratch guide).
 
-### Deploy a new version of the server
-After code is pushed and the pre-built app (`deploy/mdm-app.tar.gz`) is rebuilt and committed:
+### Upgrade the server to the latest build  ← preferred
+Once a new build is pushed, upgrade in place on the VM (GCP console → SSH):
 ```bash
-# On the VM (GCP console → SSH):
-curl -fsSL https://raw.githubusercontent.com/ryaan-race/WebApp/claude/project-thread-5dggm7/deploy/oracle-setup.sh \
-  | sudo bash -s -- mdm.primefixel.com <admin-email>
+curl -fsSL https://raw.githubusercontent.com/ryaan-race/WebApp/claude/project-thread-5dggm7/deploy/upgrade.sh | sudo bash
 ```
-This re-downloads the app, restarts the service, and keeps the database/uploads in `/opt/mdm/data`.
+This **snapshots the current app + database first** (to `/opt/mdm/releases/<timestamp>/`), downloads the
+latest build, restarts, health-checks it, and **automatically rolls back** (binaries *and* database) if the
+new build fails to come up. Your data, settings, uploaded APK, logo and certificate are untouched. Keeps the
+last 5 snapshots. To undo the last upgrade manually: `sudo bash upgrade.sh --rollback`.
+
+The older full-installer re-run (`deploy/oracle-setup.sh … | sudo bash -s -- mdm.primefixel.com <email>`) still
+works and also preserves `/opt/mdm/data`, but it has no snapshot/rollback — prefer `upgrade.sh`.
 
 ### Quick front-end-only change (CSS/JS)
 ```bash
@@ -139,24 +162,33 @@ Manage users in **Settings → Console users**. Enable **2FA** per user in **Set
 2. For Helpdesk, limit to specific device **groups** if desired.
 3. Ask the user to enable **2FA**.
 
-### SOP-8 · Back up (do this regularly)
-Everything important is in `/opt/mdm/data`. On the VM:
-```bash
-sudo tar czf ~/mdm-backup-$(date +%F).tar.gz -C /opt/mdm data
-# copy it off the VM (GCP console → SSH → gear menu → Download file), or to Cloud Storage
-```
-To **restore**: stop the service, extract the backup over `/opt/mdm/data`, start the service:
-```bash
-sudo systemctl stop mdm
-sudo tar xzf mdm-backup-YYYY-MM-DD.tar.gz -C /opt/mdm
-sudo chown -R www-data:www-data /opt/mdm
-sudo systemctl start mdm
-```
+### SOP-8 · Back up & disaster recovery
+Use the built-in **Disaster recovery** page (admin only) rather than manual tars:
+1. **Disaster recovery** (left nav, System) → **Create backup now**, or turn on **Automatic backups**
+   (choose interval + how many to keep). Backups are stored in `/opt/mdm/data/backups/`.
+2. **Download** the latest package and keep a copy off the VM (GCP SSH → gear → Download file, or Cloud Storage).
+   Each package is a portable `.zip` with the database, uploads (APK, Firebase keys, logo), config, and a
+   `RESTORE.md`.
 
-### SOP-9 · Enable instant push (optional)
+To **redeploy on another server:** install the app there (`deploy/oracle-setup.sh`, see docs/DEPLOY-ORACLE.md),
+then run `deploy/restore.sh <package.zip>`, point DNS at the new IP, and run certbot. Phones need **no**
+re-enrollment if the hostname stays the same. Full guide: **docs/DISASTER-RECOVERY.md**.
+
+### SOP-9 · Self-service portal for a device holder
+Let the person who has a phone locate/ring/lock/report-it-lost without a console login:
+1. **Devices → open the device → Overview → Self-service portal → Create access code.**
+2. **Copy link + code** and give it to the holder. They open `https://mdm.primefixel.com/portal`, enter the
+   code, and can **ring, locate, lock, or mark lost** — nothing destructive.
+3. **Regenerate** to invalidate the old code, or **Turn off** to disable the portal for that device.
+
+### SOP-10 · Enable instant push (optional)
 To deliver commands instantly instead of waiting for the 60 s poll, set up Firebase Cloud Messaging:
 **Settings → Instant push** → upload `google-services.json` and a service-account key. See
 **docs/ANDROID-AGENT.md**.
+
+### SOP-11 · Forward the audit log to a SIEM (optional)
+**Settings → Audit forwarding (SIEM)** → set your collector's HTTPS URL → **Test**. New audit events are
+POSTed as NDJSON. You can also download the full audit log as CSV from **Reports → Audit log**.
 
 ---
 
@@ -195,5 +227,15 @@ To deliver commands instantly instead of waiting for the 60 s poll, set up Fireb
 | Location history | Device → **Location** |
 | Rules + auto-actions | **Compliance** |
 | Problems & notifications | **Alerts** (forward to Teams/Slack in Settings) |
-| Everything a user did | **Audit log** |
+| Everything a user did | **Audit log** (CSV + SIEM forwarding) |
 | Enroll a phone | **Enrollment** |
+| Dynamic device groups | **Smart groups** |
+| One command to a group | **Broadcast** |
+| Map zones / scheduled commands | **Geofences** / **Scheduled tasks** |
+| App-usage (screen time) | Device → **Usage** |
+| Transparent remote screen | Device → **Screen** |
+| Self-service code for a holder | Device → **Overview → Self-service portal** |
+| Backups & redeploy package | **Disaster recovery** |
+| Console name / logo / colour | **Settings → Branding** |
+| Reports + CSV/PDF export | **Reports** |
+| Upgrade the live server | SSH → `curl …/deploy/upgrade.sh \| sudo bash` (auto-rollback) |
