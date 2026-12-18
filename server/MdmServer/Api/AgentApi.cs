@@ -18,6 +18,8 @@ public static class AgentApi
 
     public record LocationInfo(double Latitude, double Longitude, double? Accuracy, long? TimeMillis);
 
+    public record AppUsageInfo(string Day, string PackageName, string? Label, long ForegroundSeconds, long? LastUsedMillis);
+
     public record CommandResult(long Id, string Status, string? Message);
 
     public record CheckInRequest(
@@ -27,7 +29,7 @@ public static class AgentApi
         string? KioskPackage, int AppliedPolicyVersion, string? PolicyError,
         List<AppInfo>? InstalledApps, LocationInfo? Location, List<CommandResult>? Results,
         bool? IsRooted = null, string? RootReason = null, string? SimInfo = null, string? SimFingerprint = null,
-        string? FcmToken = null, bool? LostMode = null);
+        string? FcmToken = null, bool? LostMode = null, List<AppUsageInfo>? AppUsage = null);
 
     static async Task<Device?> Authenticate(HttpContext ctx, MdmDb db)
     {
@@ -158,6 +160,8 @@ public static class AgentApi
                 }
             }
 
+            if (req.AppUsage is { Count: > 0 }) await ApplyUsage(db, device, req.AppUsage);
+
             if (req.Results != null) await ApplyResults(db, audit, device, req.Results);
 
             // Commands to deliver: new ones, plus ones sent >10 min ago without a result (lost in transit).
@@ -254,6 +258,35 @@ public static class AgentApi
                 ? Results.NotFound()
                 : Results.File(Path.Combine(paths.Apps, a.FileName), "application/vnd.android.package-archive", enableRangeProcessing: true);
         });
+    }
+
+    /// <summary>Upserts the device's daily per-app foreground time. Each entry is the running total for that day, so we overwrite.</summary>
+    static async Task ApplyUsage(MdmDb db, Device device, List<AppUsageInfo> usage)
+    {
+        var days = usage.Select(u => u.Day).Distinct().ToList();
+        var existing = await db.AppUsage
+            .Where(x => x.DeviceId == device.Id && days.Contains(x.Day))
+            .ToDictionaryAsync(x => (x.Day, x.PackageName));
+        foreach (var u in usage)
+        {
+            if (string.IsNullOrWhiteSpace(u.Day) || string.IsNullOrWhiteSpace(u.PackageName) || u.ForegroundSeconds <= 0) continue;
+            var lastUsed = u.LastUsedMillis is > 0 ? DateTimeOffset.FromUnixTimeMilliseconds(u.LastUsedMillis.Value).UtcDateTime : (DateTime?)null;
+            if (existing.TryGetValue((u.Day, u.PackageName), out var row))
+            {
+                row.ForegroundSeconds = u.ForegroundSeconds;
+                row.Label = u.Label ?? row.Label;
+                row.LastUsedAt = lastUsed ?? row.LastUsedAt;
+                row.UpdatedAt = DateTime.UtcNow;
+            }
+            else
+            {
+                db.AppUsage.Add(new AppUsageDay
+                {
+                    DeviceId = device.Id, Day = u.Day, PackageName = u.PackageName,
+                    Label = u.Label, ForegroundSeconds = u.ForegroundSeconds, LastUsedAt = lastUsed
+                });
+            }
+        }
     }
 
     static async Task ApplyResults(MdmDb db, Audit audit, Device device, List<CommandResult> results)

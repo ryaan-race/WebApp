@@ -126,6 +126,15 @@ object Agent {
         pendingLocation = null
         loc?.let { json.put("location", LocationHelper.toJson(it)) }
 
+        // App usage (foreground time): sent at most every 15 minutes, covering the last 7 days.
+        if (System.currentTimeMillis() - prefs.usageSentAt > 15 * 60_000) {
+            val usage = UsageStats.collect(context, 7)
+            if (usage.length() > 0) {
+                json.put("appUsage", usage)
+                prefs.usageSentAt = System.currentTimeMillis()
+            }
+        }
+
         if (prefs.pendingResults.isNotEmpty())
             json.put("results", JSONArray(prefs.pendingResults.map { JSONObject(it) }))
         return json

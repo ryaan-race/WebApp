@@ -261,6 +261,20 @@ public class AppEvent
     public DateTime At { get; set; } = DateTime.UtcNow;
 }
 
+/// <summary>Aggregate daily foreground time for one app on one device. No message content — just how long each app was used.</summary>
+public class AppUsageDay
+{
+    public long Id { get; set; }
+    public Guid DeviceId { get; set; }
+    /// <summary>Local calendar day on the device, as yyyy-MM-dd.</summary>
+    public string Day { get; set; } = "";
+    public string PackageName { get; set; } = "";
+    public string? Label { get; set; }
+    public long ForegroundSeconds { get; set; }
+    public DateTime? LastUsedAt { get; set; }
+    public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+}
+
 public class Setting
 {
     public string Key { get; set; } = "";

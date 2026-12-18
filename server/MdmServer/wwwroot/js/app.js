@@ -37,6 +37,13 @@ function ago(iso) {
   return `${Math.floor(s / 86400)} d ago`;
 }
 const dt = iso => iso ? new Date(iso).toLocaleString() : '—';
+function dur(sec) {
+  sec = Math.round(sec || 0);
+  if (sec < 60) return `${sec}s`;
+  const h = Math.floor(sec / 3600), m = Math.round((sec % 3600) / 60);
+  if (h > 0) return m > 0 ? `${h}h ${m}m` : `${h}h`;
+  return `${m}m`;
+}
 function bytes(n) {
   if (n == null) return '—';
   const u = ['B', 'KB', 'MB', 'GB', 'TB']; let i = 0;
@@ -505,7 +512,7 @@ on('/devices/([0-9a-f-]+)', async (view, params, id) => {
       ${d.simChanged ? `<div class="notice">The SIM card changed. Now: ${esc(d.simInfo || 'no SIM')}. ${adminOnly('<button class="small" id="accept-sim">Accept this SIM</button>')}</div>` : ''}
       ${!active && isAdmin() ? `<div class="notice">This device is ${esc(d.status.toLowerCase())} and no longer checks in. <button class="small danger" id="delete">Delete record</button></div>` : ''}
       ${d.policyError ? `<div class="notice">The device reported a policy problem: ${esc(d.policyError)}</div>` : ''}
-      <div class="tabs">${[['overview', 'Overview'], ['apps', `Apps${d.installedApps ? ` (${d.installedApps.filter(a => !a.system).length})` : ''}`], ['history', 'App history'], ['commands', 'Commands'], ['location', 'Location'], ...(maySend('REMOTE_VIEW_ON') ? [['screen', 'Screen']] : [])]
+      <div class="tabs">${[['overview', 'Overview'], ['apps', `Apps${d.installedApps ? ` (${d.installedApps.filter(a => !a.system).length})` : ''}`], ['usage', 'Usage'], ['history', 'App history'], ['commands', 'Commands'], ['location', 'Location'], ...(maySend('REMOTE_VIEW_ON') ? [['screen', 'Screen']] : [])]
         .map(([k, l]) => `<a href="#/devices/${id}?tab=${k}" class="${k === tab ? 'active' : ''}">${l}</a>`).join('')}</div>
       <div id="tab"></div>`;
     $$('[data-cmd]', view).forEach(b => b.addEventListener('click', () => sendCommand(d, b.dataset.cmd, draw)));
@@ -739,6 +746,33 @@ const TABS = {
       ${events.map(e => { const [l, c] = APP_EVENT_LABEL[e.type] || [e.type, '']; return `<tr><td>${dt(e.at)}</td><td><span class="badge ${c}">${l}</span></td>
         <td><b>${esc(e.label || e.packageName)}</b><div class="sub mono">${esc(e.packageName)}</div>${e.system ? '<span class="badge">System</span>' : ''}</td><td>${esc(e.versionName || '')}</td></tr>`; }).join('')
         || '<tr><td colspan="4" class="empty">No app changes recorded yet. Changes are logged from the device\'s second check-in onward.</td></tr>'}</tbody></table></div>`;
+  },
+
+  async usage(el, d) {
+    let days = 7;
+    const render = async () => {
+      const u = await api(`/api/devices/${d.id}/usage?days=${days}`);
+      if (!$('#usage-body')) return;
+      const max = u.apps.reduce((m, a) => Math.max(m, a.seconds), 0) || 1;
+      const dmax = u.perDay.reduce((m, p) => Math.max(m, p.seconds), 0) || 1;
+      const dayLbl = s => new Date(s + 'T00:00:00').toLocaleDateString(undefined, { weekday: 'short', day: 'numeric' });
+      $('#usage-body').innerHTML = u.apps.length ? `
+        <div class="tiles">
+          <div class="tile"><div class="label">Screen time (${u.days}d)</div><div class="value">${dur(u.totalSeconds)}</div></div>
+          <div class="tile"><div class="label">Apps used</div><div class="value">${u.apps.length}</div></div>
+          <div class="tile"><div class="label">Daily average</div><div class="value">${dur(Math.round(u.totalSeconds / u.days))}</div></div>
+        </div>
+        <div class="panel"><h2>Per day</h2><div class="usage-days">${u.perDay.map(p => `<div class="uday"><div class="ubar" style="height:${Math.max(4, p.seconds * 100 / dmax)}%" title="${dur(p.seconds)}"></div><span>${dayLbl(p.day)}</span></div>`).join('')}</div></div>
+        <div class="panel"><h2>Top apps</h2><div class="bars usage-bars">${u.apps.map(a => `<div class="bar-row"><span title="${esc(a.packageName)}">${esc(a.label)}</span><div class="track"><i style="width:${a.seconds * 100 / max}%"></i></div><span>${dur(a.seconds)}</span></div>`).join('')}</div></div>`
+        : `<div class="panel"><div class="empty">No usage recorded yet. The device reports app usage on its next check-ins once <b>usage access</b> is granted to the agent (Settings → Special app access → Usage access on the phone, or during provisioning).</div></div>`;
+    };
+    el.innerHTML = `<div class="panel flush"><div class="toolbar">
+        <select id="usage-days">${[[1, 'Today'], [7, 'Last 7 days'], [30, 'Last 30 days']].map(([v, l]) => `<option value="${v}" ${v === days ? 'selected' : ''}>${l}</option>`).join('')}</select>
+        <span class="muted">Foreground time per app. No message content is collected.</span>
+      </div></div>
+      <div id="usage-body"></div>`;
+    $('#usage-days').addEventListener('change', e => { days = +e.target.value; render(); });
+    await render();
   },
 
   async screen(el, d) {

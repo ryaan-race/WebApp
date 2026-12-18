@@ -158,6 +158,13 @@ dl.kv dd { margin: 0; word-break: break-word; }
 .bars .bar-row .track { height: 8px; background: #edf0f3; border-radius: 4px; overflow: hidden; }
 .bars .bar-row .track i { display: block; height: 100%; background: var(--accent); border-radius: 4px; }
 .bars .bar-row span:last-child { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
+.usage-bars .bar-row { grid-template-columns: 150px 1fr 56px; }
+.usage-bars .bar-row span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Per-day usage mini bar chart */
+.usage-days { display: flex; align-items: flex-end; gap: 10px; height: 140px; padding-top: 6px; }
+.uday { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 6px; height: 100%; min-width: 0; }
+.uday .ubar { width: 100%; max-width: 46px; background: linear-gradient(180deg, #4f6ef5, #2563eb); border-radius: 5px 5px 0 0; min-height: 4px; }
+.uday span { font-size: 11px; color: var(--muted); white-space: nowrap; }
 .activity { list-style: none; padding: 0; margin: 0; }
 .activity li { padding: 9px 0; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; gap: 12px; }
 .activity li:last-child { border-bottom: none; }
@@ -287,6 +294,9 @@ ol.steps { padding-left: 20px; margin: 0; } ol.steps li { margin-bottom: 6px; }
   .map { height: 260px; } .map.tall { height: 340px; }
   .modal, .modal.wide { max-width: 100%; }
   .bars .bar-row { grid-template-columns: 96px 1fr 32px; }
+  .usage-bars .bar-row { grid-template-columns: 96px 1fr 58px; }
+  .usage-bars .bar-row span:last-child { white-space: nowrap; }
+  .usage-days { gap: 6px; height: 120px; }
 }
 
 /* ---- Very small phones ---- */

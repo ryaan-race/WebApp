@@ -192,6 +192,7 @@ public static class DevicesApi
             await db.Commands.Where(c => c.DeviceId == id).ExecuteDeleteAsync();
             await db.Violations.Where(c => c.DeviceId == id).ExecuteDeleteAsync();
             await db.Locations.Where(c => c.DeviceId == id).ExecuteDeleteAsync();
+            await db.AppUsage.Where(c => c.DeviceId == id).ExecuteDeleteAsync();
             db.Devices.Remove(d);
             audit.Log("device.deleted", d.Name);
             await db.SaveChangesAsync();
@@ -221,6 +222,27 @@ public static class DevicesApi
             if (!user.CanAccess(await db.Devices.FindAsync(id))) return Results.NotFound();
             var frame = screen.Get(id);
             return frame == null ? Results.NoContent() : Results.File(frame.Jpeg, "image/jpeg");
+        });
+
+        // Aggregate app-usage (foreground time) for a device over the last N days. No message content — just time per app.
+        g.MapGet("/devices/{id:guid}/usage", async (Guid id, MdmDb db, ClaimsPrincipal user, int? days) =>
+        {
+            if (!user.CanAccess(await db.Devices.FindAsync(id))) return Results.NotFound();
+            var n = Math.Clamp(days ?? 7, 1, 90);
+            var from = DateTime.UtcNow.Date.AddDays(-(n - 1)).ToString("yyyy-MM-dd");
+            var rows = await db.AppUsage.Where(u => u.DeviceId == id && string.Compare(u.Day, from) >= 0).ToListAsync();
+            var apps = rows.GroupBy(r => r.PackageName)
+                .Select(grp => new
+                {
+                    packageName = grp.Key,
+                    label = grp.Select(x => x.Label).FirstOrDefault(l => !string.IsNullOrEmpty(l)) ?? grp.Key,
+                    seconds = grp.Sum(x => x.ForegroundSeconds),
+                    lastUsedAt = grp.Max(x => x.LastUsedAt)
+                })
+                .Where(a => a.seconds > 0).OrderByDescending(a => a.seconds).Take(40).ToList();
+            var perDay = rows.GroupBy(r => r.Day).Select(grp => new { day = grp.Key, seconds = grp.Sum(x => x.ForegroundSeconds) })
+                .OrderBy(x => x.day).ToList();
+            return Results.Ok(new { days = n, totalSeconds = apps.Sum(a => a.seconds), apps, perDay });
         });
 
         g.MapPost("/devices/{id:guid}/commands", async (Guid id, CommandRequest req, MdmDb db, Audit audit, ClaimsPrincipal user, Firebase fcm, LiveHub live) =>

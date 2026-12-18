@@ -20,6 +20,7 @@ public class MdmDb(DbContextOptions<MdmDb> options) : DbContext(options)
     public DbSet<Geofence> Geofences => Set<Geofence>();
     public DbSet<GeofenceEvent> GeofenceEvents => Set<GeofenceEvent>();
     public DbSet<ScheduledTask> ScheduledTasks => Set<ScheduledTask>();
+    public DbSet<AppUsageDay> AppUsage => Set<AppUsageDay>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder c)
     {
@@ -48,5 +49,7 @@ public class MdmDb(DbContextOptions<MdmDb> options) : DbContext(options)
         b.Entity<AppEvent>().HasIndex(e => e.At);
         b.Entity<GeofenceEvent>().HasIndex(e => new { e.DeviceId, e.At });
         b.Entity<GeofenceEvent>().HasIndex(e => e.At);
+        b.Entity<AppUsageDay>().HasIndex(u => new { u.DeviceId, u.Day, u.PackageName }).IsUnique();
+        b.Entity<AppUsageDay>().HasIndex(u => new { u.DeviceId, u.Day });
     }
 }

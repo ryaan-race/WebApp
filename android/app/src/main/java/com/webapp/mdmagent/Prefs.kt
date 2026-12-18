@@ -85,6 +85,9 @@ class Prefs(context: Context) {
     var lastLocationAt: Long
         get() = sp.getLong("last_location_at", 0)
         set(v) = sp.edit().putLong("last_location_at", v).apply()
+    var usageSentAt: Long
+        get() = sp.getLong("usage_sent_at", 0)
+        set(v) = sp.edit().putLong("usage_sent_at", v).apply()
     var resetPasswordToken: String?
         get() = sp.getString("reset_pw_token", null)
         set(v) = sp.edit().putString("reset_pw_token", v).apply()
