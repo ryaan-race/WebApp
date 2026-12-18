@@ -104,11 +104,16 @@ const ICONS = {
   alerts: icon('<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/>'),
   settings: icon('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'),
   menu: icon('<path d="M3 6h18M3 12h18M3 18h18"/>'),
-  close: icon('<path d="M18 6L6 18M6 6l12 12"/>')
+  close: icon('<path d="M18 6L6 18M6 6l12 12"/>'),
+  logout: icon('<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/>'),
+  collapse: icon('<path d="M15 6l-6 6 6 6"/><path d="M20 6l-6 6 6 6"/>'),
+  expand: icon('<path d="M9 6l6 6-6 6"/><path d="M4 6l6 6-6 6"/>')
 };
-const NAV = [
-  ['overview', 'Overview'], ['devices', 'Devices'], ['alerts', 'Alerts'], ['compliance', 'Compliance'], ['policies', 'Policies'], ['apps', 'Apps'], ['app-events', 'App activity'],
-  ['enrollment', 'Enrollment'], ['audit', 'Audit log'], ['settings', 'Settings']
+// Sidebar nav, grouped by section
+const NAV_GROUPS = [
+  ['Monitor', [['overview', 'Overview'], ['devices', 'Devices'], ['alerts', 'Alerts'], ['compliance', 'Compliance']]],
+  ['Manage', [['policies', 'Policies'], ['apps', 'Apps'], ['app-events', 'App activity'], ['enrollment', 'Enrollment']]],
+  ['System', [['audit', 'Audit log'], ['settings', 'Settings']]]
 ];
 const navIcon = { overview: 'overview', devices: 'devices', alerts: 'alerts', compliance: 'compliance', policies: 'policies', apps: 'apps', 'app-events': 'apps', enrollment: 'enroll', audit: 'audit', settings: 'settings' };
 
@@ -160,11 +165,23 @@ function renderShell() {
       <div class="topbar-brand"><div class="brand-mark sm">${ICONS.devices.replace('stroke="currentColor"', 'stroke="#fff"')}</div><span>MDM Console</span></div>
     </header>
     <aside class="side" id="side">
-      <div class="brand"><div class="brand-mark">${ICONS.devices.replace('stroke="currentColor"', 'stroke="#fff"')}</div><div>MDM Console<small id="org-name">${esc(state.org)}</small></div>
+      <div class="brand"><div class="brand-mark">${ICONS.devices.replace('stroke="currentColor"', 'stroke="#fff"')}</div><div class="brand-txt">MDM Console<small id="org-name">${esc(state.org)}</small></div>
         <button class="icon-btn drawer-close" id="menu-close" aria-label="Close menu">${ICONS.close}</button></div>
-      <nav class="nav">${NAV.filter(([k]) => k !== 'audit' || !state.me.allowedGroups).map(([k, l]) => `<a href="#/${k}" data-nav="${k}">${ICONS[navIcon[k]]}<span>${l}</span>${k === 'alerts' ? '<em class="count" id="alert-count" hidden></em>' : ''}</a>`).join('')}</nav>
-      <div class="side-foot"><span class="live" id="live" title="Live updates"><i></i><span>Connecting…</span></span>
-        <b>${esc(state.me.displayName)}</b>${esc(state.me.role)}${state.me.allowedGroups ? ` · ${esc(state.me.allowedGroups)}` : ''}<br><button class="ghost small" id="logout">Sign out</button></div>
+      <nav class="nav">${NAV_GROUPS.map(([g, items]) => {
+        const vis = items.filter(([k]) => k !== 'audit' || !state.me.allowedGroups);
+        if (!vis.length) return '';
+        return `<div class="nav-group">${g}</div>` + vis.map(([k, l]) => `<a href="#/${k}" data-nav="${k}" title="${l}">${ICONS[navIcon[k]]}<span class="nav-lbl">${l}</span>${k === 'alerts' ? '<em class="count" id="alert-count" hidden></em>' : ''}</a>`).join('');
+      }).join('')}</nav>
+      <div class="side-foot">
+        <span class="live" id="live" title="Live updates"><i></i><span class="live-lbl">Connecting…</span></span>
+        <div class="user-card">
+          <div class="avatar" aria-hidden="true">${esc((state.me.displayName || '?').trim().charAt(0).toUpperCase())}</div>
+          <div class="user-meta"><b>${esc(state.me.displayName)}</b><small>${esc(state.me.role)}${state.me.allowedGroups ? ` · ${esc(state.me.allowedGroups)}` : ''}</small></div>
+          <button class="icon-btn-sm" id="logout" title="Sign out" aria-label="Sign out">${ICONS.logout}</button>
+        </div>
+        <button class="collapse-btn" id="collapse-btn" title="Collapse sidebar" aria-label="Collapse sidebar">
+          <span class="ci collapse-ic">${ICONS.collapse}</span><span class="ci expand-ic">${ICONS.expand}</span><span class="lbl">Collapse</span></button>
+      </div>
     </aside>
     <div class="side-scrim" id="side-scrim"></div>
     <main class="main" id="view"></main></div>`;
@@ -174,6 +191,14 @@ function renderShell() {
   $('#side-scrim').addEventListener('click', () => setDrawer(false));
   $('.nav').addEventListener('click', e => { if (e.target.closest('a')) setDrawer(false); });
   window.addEventListener('keydown', e => { if (e.key === 'Escape') setDrawer(false); });
+  const setCollapsed = c => {
+    document.body.classList.toggle('side-collapsed', c);
+    try { localStorage.setItem('mdm.sideCollapsed', c ? '1' : '0'); } catch { }
+    const b = $('#collapse-btn'); if (b) { b.setAttribute('aria-label', c ? 'Expand sidebar' : 'Collapse sidebar'); b.title = c ? 'Expand sidebar' : 'Collapse sidebar'; }
+  };
+  let collapsed = false; try { collapsed = localStorage.getItem('mdm.sideCollapsed') === '1'; } catch { }
+  setCollapsed(collapsed);
+  $('#collapse-btn').addEventListener('click', () => setCollapsed(!document.body.classList.contains('side-collapsed')));
   $('#logout').addEventListener('click', async () => { stopLive(); await api('/api/auth/logout', { method: 'POST' }); state.me = null; renderLogin(); });
   startLive();
   refreshAlertCount();
