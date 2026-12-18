@@ -1,0 +1,126 @@
+using System.Globalization;
+using System.Security.Claims;
+using System.Text;
+using MdmServer.Data;
+using MdmServer.Services;
+using Microsoft.EntityFrameworkCore;
+
+namespace MdmServer.Api;
+
+public static class ReportsApi
+{
+    public static void Map(WebApplication app)
+    {
+        var g = app.MapGroup("/api/reports").RequireAuthorization();
+
+        // Summary counts for the Reports page tiles.
+        g.MapGet("/summary", async (MdmDb db, ClaimsPrincipal user) =>
+        {
+            var violating = await DevicesApi.Violating(db);
+            var devices = await db.Devices.Filter(user).Where(d => d.Status == DeviceStatus.Active).Include(d => d.Policy).ToListAsync();
+            var ids = devices.Select(d => d.Id).ToHashSet();
+            var scoped = Scope.Groups(user) != null;
+            var openAlerts = await db.Alerts.Where(a => !a.Acknowledged).ToListAsync();
+            return new
+            {
+                total = devices.Count,
+                online = devices.Count(DevicesApi.IsOnline),
+                compliant = devices.Count(d => DevicesApi.IsCompliant(d, violating)),
+                nonCompliant = devices.Count(d => !DevicesApi.IsCompliant(d, violating)),
+                rooted = devices.Count(d => d.IsRooted == true),
+                lost = devices.Count(d => d.LostMode),
+                openAlerts = openAlerts.Count(a => !scoped || (a.DeviceId != null && ids.Contains(a.DeviceId.Value))),
+                groups = devices.Where(d => d.Group != null).GroupBy(d => d.Group)
+                    .Select(x => new { group = x.Key, count = x.Count() }).OrderByDescending(x => x.count),
+                androidVersions = devices.Where(d => d.AndroidVersion != null).GroupBy(d => d.AndroidVersion)
+                    .Select(x => new { version = x.Key, count = x.Count() }).OrderByDescending(x => x.count),
+                generatedAt = DateTime.UtcNow
+            };
+        });
+
+        g.MapGet("/devices.csv", async (MdmDb db, ClaimsPrincipal user) =>
+        {
+            var violating = await DevicesApi.Violating(db);
+            var devices = await db.Devices.Filter(user).Include(d => d.Policy).OrderBy(d => d.Name).ToListAsync();
+            var csv = new CsvWriter("Name", "Group", "Manufacturer", "Model", "Serial", "IMEI", "Android", "Agent",
+                "Battery %", "Storage free (GB)", "Storage total (GB)", "Network", "Online", "Compliant", "Rooted",
+                "Lost mode", "Policy", "Last seen (UTC)", "Enrolled (UTC)");
+            foreach (var d in devices)
+                csv.Row(d.Name, d.Group, d.Manufacturer, d.Model, d.Serial, d.Imei, d.AndroidVersion, d.AgentVersion,
+                    d.BatteryLevel, Gb(d.StorageFree), Gb(d.StorageTotal), d.NetworkType,
+                    DevicesApi.IsOnline(d) ? "yes" : "no", DevicesApi.IsCompliant(d, violating) ? "yes" : "no",
+                    d.IsRooted == true ? "yes" : "no", d.LostMode ? "yes" : "no", d.Policy?.Name,
+                    Utc(d.LastSeenAt), Utc(d.EnrolledAt));
+            return csv.File("devices");
+        });
+
+        g.MapGet("/compliance.csv", async (MdmDb db, ClaimsPrincipal user) =>
+        {
+            var names = await db.Devices.Filter(user).ToDictionaryAsync(d => d.Id, d => d.Name);
+            var rules = await db.ComplianceRules.ToDictionaryAsync(r => r.Id, r => r);
+            var open = await db.Violations.Where(v => v.ResolvedAt == null).OrderByDescending(v => v.DetectedAt).ToListAsync();
+            var csv = new CsvWriter("Device", "Rule", "Problem", "Action", "Detected (UTC)", "Action taken (UTC)");
+            foreach (var v in open.Where(v => names.ContainsKey(v.DeviceId)))
+                csv.Row(names[v.DeviceId], rules.GetValueOrDefault(v.RuleId)?.Name, v.Details,
+                    rules.GetValueOrDefault(v.RuleId)?.Action, Utc(v.DetectedAt), Utc(v.ActionTakenAt));
+            return csv.File("compliance");
+        });
+
+        g.MapGet("/alerts.csv", async (MdmDb db, ClaimsPrincipal user) =>
+        {
+            var ids = (await db.Devices.Filter(user).Select(d => d.Id).ToListAsync()).ToHashSet();
+            var scoped = Scope.Groups(user) != null;
+            var names = await db.Devices.Where(d => ids.Contains(d.Id)).ToDictionaryAsync(d => d.Id, d => d.Name);
+            var list = await db.Alerts.OrderByDescending(a => a.Id).Take(2000).ToListAsync();
+            var csv = new CsvWriter("When (UTC)", "Severity", "Title", "Details", "Device", "Acknowledged");
+            foreach (var a in list.Where(a => !scoped || (a.DeviceId != null && ids.Contains(a.DeviceId.Value))))
+                csv.Row(Utc(a.At), a.Severity, a.Title, a.Details,
+                    a.DeviceId != null ? names.GetValueOrDefault(a.DeviceId.Value) : null, a.Acknowledged ? "yes" : "no");
+            return csv.File("alerts");
+        });
+
+        g.MapGet("/apps.csv", async (MdmDb db, ClaimsPrincipal user) =>
+        {
+            // App inventory across the fleet, counted per package.
+            var devices = await db.Devices.Filter(user).Where(d => d.InstalledAppsJson != null).ToListAsync();
+            var counts = new Dictionary<string, (string label, int count, bool system)>();
+            foreach (var d in devices)
+            {
+                try
+                {
+                    var apps = System.Text.Json.JsonSerializer.Deserialize<List<AgentApi.AppInfo>>(d.InstalledAppsJson!);
+                    foreach (var a in apps ?? new())
+                    {
+                        var cur = counts.GetValueOrDefault(a.PackageName);
+                        counts[a.PackageName] = (a.Label ?? cur.label ?? a.PackageName, cur.count + 1, a.System);
+                    }
+                }
+                catch { }
+            }
+            var csv = new CsvWriter("App", "Package", "Installs", "System app");
+            foreach (var kv in counts.OrderByDescending(x => x.Value.count))
+                csv.Row(kv.Value.label, kv.Key, kv.Value.count, kv.Value.system ? "yes" : "no");
+            return csv.File("app-inventory");
+        });
+    }
+
+    static string Gb(long? bytes) => bytes == null ? "" : (bytes.Value / 1024.0 / 1024 / 1024).ToString("F1", CultureInfo.InvariantCulture);
+    static string Utc(DateTime? t) => t?.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) ?? "";
+
+    /// <summary>Minimal RFC-4180 CSV builder.</summary>
+    class CsvWriter
+    {
+        readonly StringBuilder _sb = new();
+        public CsvWriter(params string[] headers) => Row(headers);
+        public void Row(params object?[] cells) => _sb.Append(string.Join(',', cells.Select(Esc))).Append("\r\n");
+        static string Esc(object? v)
+        {
+            var s = v?.ToString() ?? "";
+            return s.Contains('"') || s.Contains(',') || s.Contains('\n') || s.Contains('\r')
+                ? "\"" + s.Replace("\"", "\"\"") + "\"" : s;
+        }
+        public IResult File(string name) =>
+            Results.File(Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(_sb.ToString())).ToArray(),
+                "text/csv", $"{name}-{DateTime.UtcNow:yyyyMMdd}.csv");
+    }
+}

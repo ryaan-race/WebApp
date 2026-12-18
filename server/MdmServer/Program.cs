@@ -151,6 +151,7 @@ AgentApi.Map(app);
 ComplianceApi.Map(app);
 GeofencesApi.Map(app);
 ScheduledTasksApi.Map(app);
+ReportsApi.Map(app);
 app.MapGet("/api/live", (HttpContext ctx, LiveHub hub, ClaimsPrincipal user) => hub.Stream(ctx, user)).RequireAuthorization();
 
 app.MapFallback(async ctx =>

@@ -107,6 +107,7 @@ const ICONS = {
   close: icon('<path d="M18 6L6 18M6 6l12 12"/>'),
   geofence: icon('<path d="M12 21s-6-5.3-6-10a6 6 0 1 1 12 0c0 4.7-6 10-6 10z"/><circle cx="12" cy="11" r="2.2"/>'),
   schedule: icon('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>'),
+  report: icon('<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h5"/>'),
   logout: icon('<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/>'),
   collapse: icon('<path d="M15 6l-6 6 6 6"/><path d="M20 6l-6 6 6 6"/>'),
   expand: icon('<path d="M9 6l6 6-6 6"/><path d="M4 6l6 6-6 6"/>')
@@ -115,9 +116,9 @@ const ICONS = {
 const NAV_GROUPS = [
   ['Monitor', [['overview', 'Overview'], ['devices', 'Devices'], ['alerts', 'Alerts'], ['compliance', 'Compliance'], ['geofences', 'Geofences']]],
   ['Manage', [['policies', 'Policies'], ['apps', 'Apps'], ['app-events', 'App activity'], ['schedules', 'Scheduled tasks'], ['enrollment', 'Enrollment']]],
-  ['System', [['audit', 'Audit log'], ['settings', 'Settings']]]
+  ['System', [['reports', 'Reports'], ['audit', 'Audit log'], ['settings', 'Settings']]]
 ];
-const navIcon = { overview: 'overview', devices: 'devices', alerts: 'alerts', compliance: 'compliance', geofences: 'geofence', policies: 'policies', apps: 'apps', 'app-events': 'apps', schedules: 'schedule', enrollment: 'enroll', audit: 'audit', settings: 'settings' };
+const navIcon = { overview: 'overview', devices: 'devices', alerts: 'alerts', compliance: 'compliance', geofences: 'geofence', policies: 'policies', apps: 'apps', 'app-events': 'apps', schedules: 'schedule', enrollment: 'enroll', reports: 'report', audit: 'audit', settings: 'settings' };
 
 // ---------- auth screens ----------
 async function renderLogin() {
@@ -1280,6 +1281,48 @@ async function editSchedule(t, groups, after) {
     } }]
   });
   if (ok) { toast('Task saved'); after(); }
+}
+
+// ---------- reports & export ----------
+on('/reports', async view => {
+  const draw = async () => {
+    const s = await api('/api/reports/summary');
+    view.innerHTML = `<div class="page-head"><div><h1>Reports</h1><div class="sub">Fleet summary and data export. Generated ${dt(s.generatedAt)}.</div></div>
+      <button class="btn" id="print">Print / Save as PDF</button></div>
+      <div id="report-body">
+      <div class="tiles">
+        <div class="tile"><div class="label">Managed devices</div><div class="value">${s.total}</div></div>
+        <div class="tile ok"><div class="label">Online</div><div class="value">${s.online}</div></div>
+        <div class="tile ok"><div class="label">Compliant</div><div class="value">${s.compliant}</div></div>
+        <div class="tile ${s.nonCompliant ? 'warn' : ''}"><div class="label">Not compliant</div><div class="value">${s.nonCompliant}</div></div>
+        <div class="tile ${s.rooted ? 'bad' : ''}"><div class="label">Rooted</div><div class="value">${s.rooted}</div></div>
+        <div class="tile ${s.lost ? 'bad' : ''}"><div class="label">Lost mode</div><div class="value">${s.lost}</div></div>
+        <div class="tile ${s.openAlerts ? 'warn' : ''}"><div class="label">Open alerts</div><div class="value">${s.openAlerts}</div></div>
+      </div>
+      <div class="grid cols-2">
+        <div class="panel"><h2>Devices by group</h2>${breakdown(s.groups, 'group', s.total)}</div>
+        <div class="panel"><h2>Android versions</h2>${breakdown(s.androidVersions, 'version', s.total)}</div>
+      </div>
+      </div>
+      <div class="panel no-print"><h2>Export data (CSV)</h2>
+        <p class="muted" style="margin-top:0">Download spreadsheet-ready exports. CSV opens in Excel, Google Sheets or Numbers.</p>
+        <div class="btn-row" style="flex-wrap:wrap;gap:8px">
+          <a class="btn" href="/api/reports/devices.csv">⬇ Device inventory</a>
+          <a class="btn" href="/api/reports/compliance.csv">⬇ Compliance</a>
+          <a class="btn" href="/api/reports/alerts.csv">⬇ Alerts history</a>
+          <a class="btn" href="/api/reports/apps.csv">⬇ App inventory</a>
+        </div>
+        <p class="muted" style="margin-bottom:0">For a PDF, use <b>Print / Save as PDF</b> above and choose “Save as PDF” as the printer.</p>
+      </div>`;
+    $('#print').addEventListener('click', () => window.print());
+  };
+  await draw();
+  autoRefresh(draw, 120000);
+});
+function breakdown(rows, key, total) {
+  if (!rows || !rows.length) return '<p class="muted">No data yet.</p>';
+  const max = Math.max(...rows.map(r => r.count), 1);
+  return `<div class="bars">${rows.slice(0, 10).map(r => `<div class="bar-row"><span>${esc(r[key] || '—')}</span><div class="track"><i style="width:${Math.round(r.count / max * 100)}%"></i></div><span>${r.count}</span></div>`).join('')}</div>`;
 }
 
 // ---------- app activity (fleet-wide install/uninstall feed) ----------

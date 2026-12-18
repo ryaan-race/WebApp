@@ -264,3 +264,13 @@ td.btn-row > * + * { margin-left: 6px; }
 .map.tall { height: 460px; }
 .leaflet-container { font: inherit; border-radius: 8px; }
 .toolbar .check { margin: 0; }
+
+/* ---- Print / Save as PDF (used by the Reports page) ---- */
+@media print {
+  .side, .topbar, .side-scrim, .no-print, .page-head button { display: none !important; }
+  .shell { display: block; }
+  .main { padding: 0; }
+  body { background: #fff; }
+  .panel, .tile { box-shadow: none; break-inside: avoid; }
+  a[href]::after { content: ""; }
+}
