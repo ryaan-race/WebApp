@@ -5,7 +5,23 @@
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const state = { me: null, org: '', refreshTimer: null };
+const state = { me: null, org: '', refreshTimer: null, brand: {} };
+
+// Custom branding: accent colour, console name and logo. Fetched once (public endpoint).
+async function loadBranding() {
+  try { state.brand = await api('/api/branding') || {}; } catch { state.brand = {}; }
+  applyBranding();
+}
+function applyBranding() {
+  const a = state.brand.accent;
+  const root = document.documentElement;
+  if (a && /^#[0-9a-f]{6}$/i.test(a)) { root.style.setProperty('--accent', a); root.style.setProperty('--accent-soft', a + '1f'); }
+  else { root.style.removeProperty('--accent'); root.style.removeProperty('--accent-soft'); }
+}
+const brandName = () => state.brand.name || 'MDM Console';
+const brandMark = cls => state.brand.hasLogo
+  ? `<img class="brand-img ${cls || ''}" src="/brand/logo?v=${encodeURIComponent(state.brand.logoVersion || '')}" alt="">`
+  : `<div class="brand-mark ${cls || ''}">${ICONS.devices.replace('stroke="currentColor"', 'stroke="#fff"')}</div>`;
 
 async function api(path, opts = {}) {
   const init = { method: opts.method || 'GET', headers: {}, credentials: 'same-origin' };
@@ -171,15 +187,19 @@ const navIcon = { overview: 'overview', devices: 'devices', alerts: 'alerts', co
 async function renderLogin() {
   clearInterval(state.refreshTimer);
   let needsSetup = false, sso = null;
+  await loadBranding();
   try { const st = await api('/api/auth/setup-status'); needsSetup = st.needsSetup; sso = st.ssoEnabled ? st.ssoLabel : null; } catch { }
   const ssoError = { failed: 'Microsoft sign-in did not complete.', noemail: 'Your Microsoft account has no email address.', notallowed: 'Your Microsoft account has no access to this console. Ask an admin to add your email.' }[new URLSearchParams(location.hash.split('?')[1] || '').get('sso')];
-  const phone = '<svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round"><rect x="6" y="2.5" width="12" height="19" rx="2.5"/><line x1="10" y1="18.5" x2="14" y2="18.5"/></svg>';
+  const bname = brandName();
+  const phone = state.brand.hasLogo
+    ? `<img class="brand-img" src="/brand/logo?v=${encodeURIComponent(state.brand.logoVersion || '')}" alt="">`
+    : '<svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round"><rect x="6" y="2.5" width="12" height="19" rx="2.5"/><line x1="10" y1="18.5" x2="14" y2="18.5"/></svg>';
   const feat = (ic, t, s) => `<div class="auth-feat"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ic}</svg></span><div><b>${t}</b><span>${s}</span></div></div>`;
   $('#app').innerHTML = `<div class="auth">
     <aside class="auth-hero">
-      <div class="auth-logo"><span class="mk">${phone}</span> MDM Console</div>
+      <div class="auth-logo"><span class="mk">${phone}</span> ${esc(bname)}</div>
       <div>
-        <h1>${needsSetup ? 'Set up your MDM Console.' : 'Manage every device from one place.'}</h1>
+        <h1>${needsSetup ? `Set up your ${esc(bname)}.` : 'Manage every device from one place.'}</h1>
         <p class="lead">${needsSetup ? 'Create the first administrator account to start enrolling and managing your devices.' : "Enroll, secure and support your organization's Android fleet — policies, live location and remote help, all in one console."}</p>
         <div class="auth-feats">
           ${feat('<path d="M12 2l8 3v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V5z"/>', 'Security &amp; compliance', 'Enforce passcodes, encryption and rules automatically.')}
@@ -191,7 +211,7 @@ async function renderLogin() {
     </aside>
     <section class="auth-side">
       <div class="auth-mhead">
-        <div class="auth-logo"><span class="mk">${phone}</span> MDM Console</div>
+        <div class="auth-logo"><span class="mk">${phone}</span> ${esc(bname)}</div>
         <div class="tag">${needsSetup ? 'First-time setup' : 'Sign in to manage your devices'}</div>
       </div>
       <form class="auth-form" id="auth-form">
@@ -228,6 +248,7 @@ async function boot() {
   try {
     const me = await api('/api/auth/me');
     state.me = me.user; state.org = me.organizationName;
+    await loadBranding();
   } catch { return renderLogin(); }
   if (location.hash.startsWith('#/login')) history.replaceState(null, '', '/#/overview');
   renderShell();
@@ -238,10 +259,10 @@ function renderShell() {
   $('#app').innerHTML = `<div class="shell">
     <header class="topbar">
       <button class="icon-btn" id="menu-btn" aria-label="Open menu" aria-expanded="false">${ICONS.menu}</button>
-      <div class="topbar-brand"><div class="brand-mark sm">${ICONS.devices.replace('stroke="currentColor"', 'stroke="#fff"')}</div><span>MDM Console</span></div>
+      <div class="topbar-brand">${brandMark('sm')}<span>${esc(brandName())}</span></div>
     </header>
     <aside class="side" id="side">
-      <div class="brand"><div class="brand-mark">${ICONS.devices.replace('stroke="currentColor"', 'stroke="#fff"')}</div><div class="brand-txt">MDM Console<small id="org-name">${esc(state.org)}</small></div>
+      <div class="brand">${brandMark()}<div class="brand-txt">${esc(brandName())}<small id="org-name">${esc(state.org)}</small></div>
         <button class="icon-btn drawer-close" id="menu-close" aria-label="Close menu">${ICONS.close}</button></div>
       <nav class="nav">${NAV_GROUPS.map(([g, items]) => {
         const vis = items.filter(([k]) => (k !== 'audit' || !state.me.allowedGroups) && (k !== 'dr' || isAdmin()) && (k !== 'broadcast' || canOperate()));
@@ -1839,7 +1860,13 @@ on('/settings', async view => {
         <label class="field"><span>Organization name</span><input name="organizationName" value="${esc(s.organizationName || '')}" ${ro}><small>Shown on devices as "Managed by …".</small></label>
         <label class="field"><span>Public server URL</span><input name="publicBaseUrl" value="${esc(s.publicBaseUrl || '')}" placeholder="https://mdm.yourcompany.com" ${ro}>
           <small>The address phones use to reach this server. Must be HTTPS with a valid certificate for QR enrollment. Now: <code>${esc(s.effectiveBaseUrl)}</code></small></label>
-        ${adminOnly(`<h3>Alerts &amp; notifications</h3>
+        ${adminOnly(`<h3>Branding</h3>
+        <div class="grid cols-2">
+          <label class="field"><span>Console name</span><input name="brandName" value="${esc(s.brandName || '')}" placeholder="MDM Console"><small>Shown in the sidebar and on the sign-in page.</small></label>
+          <label class="field"><span>Accent colour</span><input name="brandAccent" type="color" value="${esc(s.brandAccent || '#2563eb')}"><small>Buttons, links and highlights.</small></label>
+        </div>`)}
+        ${adminOnly(`<h3>Alerts &amp; notifications</h3>`)}
+        ${adminOnly(`
         <label class="field"><span>Webhook URL</span><input name="webhookUrl" value="${esc(s.webhookUrl || '')}" placeholder="https://… Slack or Teams incoming webhook">
           <small>An incoming webhook for Slack or Microsoft Teams, or any HTTPS endpoint.</small></label>
         <div class="grid cols-2">
@@ -1880,7 +1907,13 @@ on('/settings', async view => {
           <dt>Download</dt><dd><a href="/agent/agent.apk">agent.apk</a></dd></dl>` : '<div class="notice">No agent uploaded yet. Enrollment needs it.</div>'}
         <p class="muted">Package <code>${esc(s.agent.packageName)}</code>. Get the signed APK from the GitHub Actions build of the <code>android</code> folder.</p>
         ${adminOnly(`<form id="af" class="btn-row"><input type="file" name="file" accept=".apk" required style="flex:2"><input name="version" placeholder="Version, e.g. 1.0.0" style="flex:1"><button class="primary">Upload</button></form>`)}
-      </div></div>
+      </div>
+      ${adminOnly(`<div class="panel"><h2>Logo</h2>
+        <p class="muted" style="margin-top:0">Replaces the icon in the sidebar and on the sign-in page. PNG, JPG or SVG, under 2 MB. Square works best.</p>
+        ${s.brandHasLogo ? `<div class="logo-preview"><img src="/brand/logo?v=${Date.now()}" alt="Current logo"></div>` : ''}
+        <form id="logof" class="btn-row"><input type="file" name="file" accept="image/*" required style="flex:2"><button class="primary">Upload</button>${s.brandHasLogo ? '<button type="button" class="danger" id="logodel">Remove</button>' : ''}</form>
+      </div>`)}
+      </div>
     <div>
       <div class="panel"><h2>Your account</h2>
         <dl class="kv"><dt>Signed in as</dt><dd>${esc(state.me.username)} (${esc(state.me.role)})</dd>
@@ -1909,9 +1942,10 @@ on('/settings', async view => {
       webhookUrl: f.webhookUrl.value, webhookType: f.webhookType.value, alertMinSeverity: f.alertMinSeverity.value,
       smtpHost: f.smtpHost.value, smtpPort: f.smtpPort.value, smtpUser: f.smtpUser.value, smtpPassword: f.smtpPassword.value,
       smtpFrom: f.smtpFrom.value, smtpTo: f.smtpTo.value, smtpUseSsl: f.smtpUseSsl.checked,
-      siemWebhookUrl: f.siemWebhookUrl.value
+      siemWebhookUrl: f.siemWebhookUrl.value,
+      brandName: f.brandName.value, brandAccent: f.brandAccent.value
     });
-    try { await api('/api/settings', { method: 'PUT', body }); toast('Saved'); const me = await api('/api/auth/me'); state.org = me.organizationName; $('#org-name').textContent = state.org; route(); } catch (err) { fail(err); }
+    try { await api('/api/settings', { method: 'PUT', body }); toast('Saved'); const me = await api('/api/auth/me'); state.org = me.organizationName; await loadBranding(); renderShell(); route(); } catch (err) { fail(err); }
   });
   $('#testhook') && $('#testhook').addEventListener('click', async () => { try { await api('/api/settings/test-webhook', { method: 'POST' }); toast('Test sent to the webhook'); } catch (e) { fail(e); } });
   $('#testemail') && $('#testemail').addEventListener('click', async () => {
@@ -1932,6 +1966,16 @@ on('/settings', async view => {
     e.preventDefault();
     const btn = $('button', e.target); btn.disabled = true; btn.textContent = 'Uploading…';
     try { await api('/api/settings/agent-apk', { method: 'POST', body: new FormData(e.target) }); toast('Agent uploaded'); route(); } catch (err) { fail(err); btn.disabled = false; btn.textContent = 'Upload'; }
+  });
+  $('#logof') && $('#logof').addEventListener('submit', async e => {
+    e.preventDefault();
+    const btn = $('button.primary', e.target); btn.disabled = true; btn.textContent = 'Uploading…';
+    try { await api('/api/settings/branding-logo', { method: 'POST', body: new FormData(e.target) }); toast('Logo updated'); await loadBranding(); renderShell(); route(); }
+    catch (err) { fail(err); btn.disabled = false; btn.textContent = 'Upload'; }
+  });
+  $('#logodel') && $('#logodel').addEventListener('click', async () => {
+    if (!await confirmDialog('Remove logo', 'Go back to the default icon?', 'Remove', true)) return;
+    try { await api('/api/settings/branding-logo', { method: 'DELETE' }); toast('Logo removed'); await loadBranding(); renderShell(); route(); } catch (e) { fail(e); }
   });
   $('#pwf').addEventListener('submit', async e => {
     e.preventDefault();

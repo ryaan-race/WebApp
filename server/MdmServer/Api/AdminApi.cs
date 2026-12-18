@@ -13,7 +13,7 @@ public static class AdminApi
     public record SettingsRequest(string? OrganizationName, string? PublicBaseUrl, string? WebhookUrl,
         string? WebhookType, string? AlertMinSeverity,
         string? SmtpHost, string? SmtpPort, string? SmtpUser, string? SmtpPassword, string? SmtpFrom, string? SmtpTo, bool? SmtpUseSsl,
-        string? SiemWebhookUrl);
+        string? SiemWebhookUrl, string? BrandName, string? BrandAccent);
     public record TestEmailRequest(string? To);
 
     static string? CleanGroups(string? g) =>
@@ -21,6 +21,19 @@ public static class AdminApi
 
     public static void Map(WebApplication app)
     {
+        // ---- Public branding (needed by the login screen, before sign-in) ----
+        app.MapGet("/api/branding", async (SettingsStore s, StoragePaths paths) => new
+        {
+            name = await s.Get(SettingKeys.BrandName),
+            accent = await s.Get(SettingKeys.BrandAccent),
+            organizationName = await s.Get(SettingKeys.OrganizationName),
+            hasLogo = File.Exists(paths.BrandLogo),
+            logoVersion = await s.Get(SettingKeys.BrandLogoAt)
+        });
+
+        app.MapGet("/brand/logo", async (StoragePaths paths, SettingsStore s) =>
+            File.Exists(paths.BrandLogo) ? Results.File(paths.BrandLogo, await s.Get(SettingKeys.BrandLogoType) ?? "image/png") : Results.NotFound());
+
         var g = app.MapGroup("/api").RequireAuthorization();
 
         g.MapGet("/audit", async (MdmDb db, ClaimsPrincipal user, string? search, int? page) =>
@@ -95,6 +108,9 @@ public static class AdminApi
         g.MapGet("/settings", async (SettingsStore s, HttpContext ctx, IConfiguration config, StoragePaths paths, Firebase fb, ClaimsPrincipal user) => new
         {
             organizationName = await s.Get(SettingKeys.OrganizationName),
+            brandName = await s.Get(SettingKeys.BrandName),
+            brandAccent = await s.Get(SettingKeys.BrandAccent),
+            brandHasLogo = File.Exists(paths.BrandLogo),
             webhookUrl = user.Role() == Roles.Admin ? await s.Get(SettingKeys.WebhookUrl) : null,
             webhookType = await s.Get(SettingKeys.WebhookType) ?? "generic",
             alertMinSeverity = await s.Get(SettingKeys.AlertMinSeverity) ?? "info",
@@ -148,6 +164,12 @@ public static class AdminApi
             if ((await s.Get(SettingKeys.SiemWebhookUrl) ?? "") != (siem ?? ""))
                 await s.Set(SettingKeys.SiemCursor, null);
             await s.Set(SettingKeys.SiemWebhookUrl, string.IsNullOrEmpty(siem) ? null : siem);
+
+            await s.Set(SettingKeys.BrandName, Blank(req.BrandName));
+            var accent = req.BrandAccent?.Trim();
+            if (!string.IsNullOrEmpty(accent) && !System.Text.RegularExpressions.Regex.IsMatch(accent, "^#[0-9a-fA-F]{6}$"))
+                return Results.BadRequest(new { error = "Accent colour must be a hex value like #2563eb." });
+            await s.Set(SettingKeys.BrandAccent, string.IsNullOrEmpty(accent) ? null : accent.ToLowerInvariant());
 
             var type = (req.WebhookType ?? "generic").ToLowerInvariant();
             await s.Set(SettingKeys.WebhookType, type is "slack" or "teams" ? type : "generic");
@@ -285,6 +307,31 @@ public static class AdminApi
             await db.SaveChangesAsync();
             return Results.Ok();
         }).RequireAuthorization(Roles.Admin).DisableAntiforgery();
+
+        g.MapPost("/settings/branding-logo", async (HttpRequest request, StoragePaths paths, SettingsStore s, MdmDb db, Audit audit) =>
+        {
+            var form = await request.ReadFormAsync();
+            var file = form.Files.GetFile("file");
+            if (file == null || file.Length == 0) return Results.BadRequest(new { error = "Choose a logo image." });
+            if (file.Length > 2 * 1024 * 1024) return Results.BadRequest(new { error = "Logo must be under 2 MB." });
+            var ct = file.ContentType?.ToLowerInvariant() ?? "";
+            if (!ct.StartsWith("image/")) return Results.BadRequest(new { error = "Upload an image file (PNG, JPG or SVG)." });
+            await using (var fs = File.Create(paths.BrandLogo)) await file.CopyToAsync(fs);
+            await s.Set(SettingKeys.BrandLogoType, ct);
+            await s.Set(SettingKeys.BrandLogoAt, DateTime.UtcNow.ToString("o"));
+            audit.Log("branding.logo_updated");
+            await db.SaveChangesAsync();
+            return Results.Ok();
+        }).RequireAuthorization(Roles.Admin).DisableAntiforgery();
+
+        g.MapDelete("/settings/branding-logo", async (StoragePaths paths, SettingsStore s, MdmDb db, Audit audit) =>
+        {
+            if (File.Exists(paths.BrandLogo)) File.Delete(paths.BrandLogo);
+            await s.Set(SettingKeys.BrandLogoAt, null);
+            audit.Log("branding.logo_removed");
+            await db.SaveChangesAsync();
+            return Results.Ok();
+        }).RequireAuthorization(Roles.Admin);
     }
 
     static string? Blank(string? v) => string.IsNullOrWhiteSpace(v) ? null : v.Trim();

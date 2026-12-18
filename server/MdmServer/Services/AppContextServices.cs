@@ -12,6 +12,7 @@ public class StoragePaths
     public string FirebaseDir => Path.Combine(Root, "firebase");
     public string FirebaseServiceAccount => Path.Combine(FirebaseDir, "service-account.json");
     public string FirebaseClientConfig => Path.Combine(FirebaseDir, "google-services.json");
+    public string BrandLogo => Path.Combine(Root, "brand", "logo.png");
 
     public StoragePaths(IConfiguration config, IWebHostEnvironment env)
     {
@@ -23,6 +24,7 @@ public class StoragePaths
         Directory.CreateDirectory(Apps);
         Directory.CreateDirectory(Path.GetDirectoryName(AgentApk)!);
         Directory.CreateDirectory(FirebaseDir);
+        Directory.CreateDirectory(Path.GetDirectoryName(BrandLogo)!);
     }
 }
 
@@ -77,6 +79,10 @@ public static class SettingKeys
     public const string BackupIntervalHours = "BackupIntervalHours"; // how often auto-backups run
     public const string BackupRetention = "BackupRetention";     // how many backups to keep
     public const string BackupLastAt = "BackupLastAt";           // UTC of the last automatic backup
+    public const string BrandName = "BrandName";                 // console display name (defaults to "MDM Console")
+    public const string BrandAccent = "BrandAccent";             // accent colour hex, e.g. #2563eb
+    public const string BrandLogoAt = "BrandLogoAt";             // UTC a custom logo was uploaded (cache-buster; absent = none)
+    public const string BrandLogoType = "BrandLogoType";         // uploaded logo's content type, e.g. image/png
 }
 
 public static class AgentInfo
