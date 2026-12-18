@@ -36,8 +36,10 @@ builder.Services.AddSingleton<LiveHub>();
 builder.Services.AddSingleton<Firebase>();
 builder.Services.AddScoped<Alerts>();
 builder.Services.AddScoped<Geofencing>();
+builder.Services.AddScoped<ScheduledTaskRunner>();
 builder.Services.AddScoped<ComplianceEngine>();
 builder.Services.AddHostedService<ComplianceWorker>();
+builder.Services.AddHostedService<ScheduledTaskWorker>();
 
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase);
 
@@ -148,6 +150,7 @@ AdminApi.Map(app);
 AgentApi.Map(app);
 ComplianceApi.Map(app);
 GeofencesApi.Map(app);
+ScheduledTasksApi.Map(app);
 app.MapGet("/api/live", (HttpContext ctx, LiveHub hub, ClaimsPrincipal user) => hub.Stream(ctx, user)).RequireAuthorization();
 
 app.MapFallback(async ctx =>

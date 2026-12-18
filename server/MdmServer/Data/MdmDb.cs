@@ -19,6 +19,7 @@ public class MdmDb(DbContextOptions<MdmDb> options) : DbContext(options)
     public DbSet<AppEvent> AppEvents => Set<AppEvent>();
     public DbSet<Geofence> Geofences => Set<Geofence>();
     public DbSet<GeofenceEvent> GeofenceEvents => Set<GeofenceEvent>();
+    public DbSet<ScheduledTask> ScheduledTasks => Set<ScheduledTask>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder c)
     {

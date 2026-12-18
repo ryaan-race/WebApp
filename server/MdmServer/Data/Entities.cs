@@ -178,6 +178,28 @@ public class LocationPoint
     public DateTime At { get; set; } = DateTime.UtcNow;
 }
 
+public class ScheduledTask
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = "";
+    public bool Enabled { get; set; } = true;
+    /// <summary>Command to run — one of <see cref="MdmServer.Services.CommandTypes"/> in the schedulable set.</summary>
+    public string CommandType { get; set; } = "";
+    /// <summary>JSON payload for the command (e.g. {"text":"..."} for MESSAGE).</summary>
+    public string? PayloadJson { get; set; }
+    /// <summary>Only runs on devices in this group; empty = all devices.</summary>
+    public string? Group { get; set; }
+    /// <summary>When &gt; 0, run every this many minutes. 0 means daily mode.</summary>
+    public int IntervalMinutes { get; set; }
+    /// <summary>When set, run once a day at this many minutes past midnight UTC.</summary>
+    public int? DailyAtMinutes { get; set; }
+    /// <summary>Next time (UTC) the task is due; the worker uses this.</summary>
+    public DateTime? NextRunAt { get; set; }
+    public DateTime? LastRunAt { get; set; }
+    public int LastRunCount { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+}
+
 public class Geofence
 {
     public int Id { get; set; }

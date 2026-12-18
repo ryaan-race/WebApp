@@ -106,6 +106,7 @@ const ICONS = {
   menu: icon('<path d="M3 6h18M3 12h18M3 18h18"/>'),
   close: icon('<path d="M18 6L6 18M6 6l12 12"/>'),
   geofence: icon('<path d="M12 21s-6-5.3-6-10a6 6 0 1 1 12 0c0 4.7-6 10-6 10z"/><circle cx="12" cy="11" r="2.2"/>'),
+  schedule: icon('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>'),
   logout: icon('<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/>'),
   collapse: icon('<path d="M15 6l-6 6 6 6"/><path d="M20 6l-6 6 6 6"/>'),
   expand: icon('<path d="M9 6l6 6-6 6"/><path d="M4 6l6 6-6 6"/>')
@@ -113,10 +114,10 @@ const ICONS = {
 // Sidebar nav, grouped by section
 const NAV_GROUPS = [
   ['Monitor', [['overview', 'Overview'], ['devices', 'Devices'], ['alerts', 'Alerts'], ['compliance', 'Compliance'], ['geofences', 'Geofences']]],
-  ['Manage', [['policies', 'Policies'], ['apps', 'Apps'], ['app-events', 'App activity'], ['enrollment', 'Enrollment']]],
+  ['Manage', [['policies', 'Policies'], ['apps', 'Apps'], ['app-events', 'App activity'], ['schedules', 'Scheduled tasks'], ['enrollment', 'Enrollment']]],
   ['System', [['audit', 'Audit log'], ['settings', 'Settings']]]
 ];
-const navIcon = { overview: 'overview', devices: 'devices', alerts: 'alerts', compliance: 'compliance', geofences: 'geofence', policies: 'policies', apps: 'apps', 'app-events': 'apps', enrollment: 'enroll', audit: 'audit', settings: 'settings' };
+const navIcon = { overview: 'overview', devices: 'devices', alerts: 'alerts', compliance: 'compliance', geofences: 'geofence', policies: 'policies', apps: 'apps', 'app-events': 'apps', schedules: 'schedule', enrollment: 'enroll', audit: 'audit', settings: 'settings' };
 
 // ---------- auth screens ----------
 async function renderLogin() {
@@ -1189,6 +1190,96 @@ async function editGeofence(f, groups, center, after) {
     } }]
   });
   if (ok) { toast('Geofence saved'); after(); }
+}
+
+// ---------- scheduled tasks (recurring commands) ----------
+const SCHED_CMD = { SYNC: 'Sync now', LOCATE: 'Get location', LOCK: 'Lock screen', REBOOT: 'Reboot', RING: 'Ring / play sound', MESSAGE: 'Show message' };
+const pad2 = n => String(n).padStart(2, '0');
+function utcMinutesToLocal(mins) { const d = new Date(); d.setUTCHours(Math.floor(mins / 60), mins % 60, 0, 0); return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`; }
+function localTimeToUtcMinutes(hhmm) { const [h, m] = hhmm.split(':').map(Number); const d = new Date(); d.setHours(h || 0, m || 0, 0, 0); return d.getUTCHours() * 60 + d.getUTCMinutes(); }
+function cadenceText(t) {
+  if (t.intervalMinutes > 0) {
+    const m = t.intervalMinutes;
+    return m % 60 === 0 ? `Every ${m / 60} h` : `Every ${m} min`;
+  }
+  return t.dailyAtMinutes != null ? `Daily at ${utcMinutesToLocal(t.dailyAtMinutes)}` : '—';
+}
+
+on('/schedules', async view => {
+  const draw = async () => {
+    const [tasks, groups] = await Promise.all([api('/api/schedules'), api('/api/devices/groups')]);
+    view.innerHTML = `<div class="page-head"><div><h1>Scheduled tasks</h1><div class="sub">Run a command automatically on a schedule — e.g. a nightly sync, a reboot every morning, or a reminder message.</div></div>
+      ${adminOnly('<button class="primary" id="newtask">+ New task</button>')}</div>
+      <div class="panel flush"><table><thead><tr><th>Task</th><th>Action</th><th>Runs on</th><th>Schedule</th><th>Next run</th><th>Last run</th><th>Status</th>${adminOnly('<th></th>')}</tr></thead><tbody>
+      ${tasks.map(t => `<tr><td><b>${esc(t.name)}</b></td><td>${esc(SCHED_CMD[t.commandType] || t.commandType)}</td>
+        <td>${esc(t.group || 'All devices')}</td><td>${esc(cadenceText(t))}</td>
+        <td>${t.enabled ? (t.nextRunAt ? dt(t.nextRunAt) : '—') : '<span class="sub">paused</span>'}</td>
+        <td>${t.lastRunAt ? `${ago(t.lastRunAt)} <span class="sub">(${t.lastRunCount})</span>` : '<span class="sub">never</span>'}</td>
+        <td>${t.enabled ? '<span class="badge ok">On</span>' : '<span class="badge">Off</span>'}</td>
+        ${adminOnly(`<td class="btn-row" style="justify-content:flex-end"><button class="small" data-run="${t.id}">Run now</button><button class="small" data-edit="${t.id}">Edit</button><button class="small danger" data-del="${t.id}">Delete</button></td>`)}</tr>`).join('')
+        || `<tr><td colspan="8" class="empty">No scheduled tasks yet.</td></tr>`}</tbody></table></div>`;
+    $('#newtask') && $('#newtask').addEventListener('click', () => editSchedule(null, groups, draw));
+    $$('[data-edit]', view).forEach(b => b.addEventListener('click', () => editSchedule(tasks.find(t => t.id === +b.dataset.edit), groups, draw)));
+    $$('[data-del]', view).forEach(b => b.addEventListener('click', async () => {
+      const t = tasks.find(x => x.id === +b.dataset.del);
+      if (!await confirmDialog('Delete task', `Delete "${esc(t.name)}"?`, 'Delete', true)) return;
+      try { await api('/api/schedules/' + t.id, { method: 'DELETE' }); draw(); } catch (e) { fail(e); }
+    }));
+    $$('[data-run]', view).forEach(b => b.addEventListener('click', async () => {
+      b.disabled = true;
+      try { const r = await api('/api/schedules/' + b.dataset.run + '/run', { method: 'POST' }); toast(`Queued on ${r.queued} device(s)`); draw(); }
+      catch (e) { fail(e); b.disabled = false; }
+    }));
+  };
+  await draw();
+  autoRefresh(draw);
+});
+
+async function editSchedule(t, groups, after) {
+  const isNew = !t;
+  t = t || { name: '', enabled: true, commandType: 'SYNC', messageText: '', group: '', intervalMinutes: 1440, dailyAtMinutes: null };
+  const mode = t.intervalMinutes > 0 ? 'interval' : 'daily';
+  const ok = await modal({
+    title: isNew ? 'New scheduled task' : 'Edit scheduled task',
+    body: `<form id="sf">
+      <label class="field"><span>Name</span><input name="name" value="${esc(t.name)}" placeholder="e.g. Nightly sync" required></label>
+      <div class="grid cols-2">
+        <label class="field"><span>Action</span><select name="commandType">${Object.entries(SCHED_CMD).map(([k, l]) => `<option value="${k}" ${k === t.commandType ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+        <label class="field"><span>Runs on</span><select name="group"><option value="">All devices</option>${groups.map(g => `<option ${g === t.group ? 'selected' : ''}>${esc(g)}</option>`).join('')}</select></label>
+      </div>
+      <label class="field" id="msgf" ${t.commandType === 'MESSAGE' ? '' : 'hidden'}><span>Message to show</span><input name="messageText" value="${esc(t.messageText || '')}"></label>
+      <label class="field"><span>How often</span><select name="mode"><option value="interval" ${mode === 'interval' ? 'selected' : ''}>Every…</option><option value="daily" ${mode === 'daily' ? 'selected' : ''}>Once a day</option></select></label>
+      <div class="grid cols-2">
+        <label class="field" id="intf"><span>Interval</span><select name="interval">
+          ${[['15', 'Every 15 minutes'], ['30', 'Every 30 minutes'], ['60', 'Every hour'], ['180', 'Every 3 hours'], ['360', 'Every 6 hours'], ['720', 'Every 12 hours'], ['1440', 'Every day']].map(([v, l]) => `<option value="${v}" ${+v === t.intervalMinutes ? 'selected' : ''}>${l}</option>`).join('')}
+        </select></label>
+        <label class="field" id="dailyf"><span>At (your local time)</span><input name="daily" type="time" value="${t.dailyAtMinutes != null ? utcMinutesToLocal(t.dailyAtMinutes) : '09:00'}"></label>
+      </div>
+      <label class="check"><input type="checkbox" name="enabled" ${t.enabled ? 'checked' : ''}><span>Task is on</span></label>
+    </form>`,
+    onOpen: m => {
+      const f = $('#sf', m);
+      const sync = () => {
+        $('#msgf', m).hidden = f.commandType.value !== 'MESSAGE';
+        const daily = f.mode.value === 'daily';
+        $('#intf', m).hidden = daily; $('#dailyf', m).hidden = !daily;
+      };
+      f.commandType.addEventListener('change', sync); f.mode.addEventListener('change', sync); sync();
+    },
+    actions: [{ label: 'Cancel' }, { label: 'Save task', cls: 'primary', handler: m => {
+      const f = $('#sf', m);
+      if (!f.name.value.trim()) { toast('Name is required', true); return false; }
+      const daily = f.mode.value === 'daily';
+      const body = {
+        name: f.name.value.trim(), enabled: f.enabled.checked, commandType: f.commandType.value,
+        messageText: f.messageText.value, group: f.group.value || null,
+        intervalMinutes: daily ? 0 : +f.interval.value,
+        dailyAtMinutes: daily ? localTimeToUtcMinutes(f.daily.value) : null
+      };
+      return api(isNew ? '/api/schedules' : '/api/schedules/' + t.id, { method: isNew ? 'POST' : 'PUT', body });
+    } }]
+  });
+  if (ok) { toast('Task saved'); after(); }
 }
 
 // ---------- app activity (fleet-wide install/uninstall feed) ----------
