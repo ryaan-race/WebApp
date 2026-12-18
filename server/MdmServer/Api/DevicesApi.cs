@@ -57,6 +57,48 @@ public static class DevicesApi
         c.Status, c.Result, c.CreatedBy, c.CreatedAt, c.SentAt, c.CompletedAt
     };
 
+    /// <summary>Compile a full support snapshot of one device from everything already in the database.</summary>
+    public static async Task<object> BuildDiagnostics(MdmDb db, Device d, string? by)
+    {
+        var violating = await Violating(db);
+        var ruleNames = await db.ComplianceRules.ToDictionaryAsync(r => r.Id, r => r.Name);
+        var fenceNames = await db.Geofences.ToDictionaryAsync(f => f.Id, f => f.Name);
+
+        var commands = (await db.Commands.Where(c => c.DeviceId == d.Id).OrderByDescending(c => c.Id).Take(50).ToListAsync()).Select(ToDto);
+        var violations = (await db.Violations.Where(v => v.DeviceId == d.Id).OrderByDescending(v => v.DetectedAt).Take(50).ToListAsync())
+            .Select(v => new { v.Id, Rule = ruleNames.GetValueOrDefault(v.RuleId, "(deleted rule)"), v.Details, v.DetectedAt, v.ActionTakenAt, v.ResolvedAt, Open = v.ResolvedAt == null });
+        var alerts = await db.Alerts.Where(a => a.DeviceId == d.Id).OrderByDescending(a => a.Id).Take(50)
+            .Select(a => new { a.Id, a.At, a.Severity, a.Title, a.Details, a.Acknowledged }).ToListAsync();
+        var geofenceEvents = (await db.GeofenceEvents.Where(e => e.DeviceId == d.Id).OrderByDescending(e => e.Id).Take(50).ToListAsync())
+            .Select(e => new { e.Id, e.At, e.Type, Geofence = fenceNames.GetValueOrDefault(e.GeofenceId, "(deleted)"), e.Latitude, e.Longitude });
+        var battery = await db.BatterySamples.Where(s => s.DeviceId == d.Id).OrderByDescending(s => s.At).Take(100)
+            .Select(s => new { s.At, s.Level, s.Charging, s.TemperatureC, s.VoltageMv, s.Health }).ToListAsync();
+        var appEvents = await db.AppEvents.Where(e => e.DeviceId == d.Id).OrderByDescending(e => e.Id).Take(100).ToListAsync();
+        var locations = await db.Locations.Where(l => l.DeviceId == d.Id).OrderByDescending(l => l.At).Take(100)
+            .Select(l => new { l.At, l.Latitude, l.Longitude, l.Accuracy }).ToListAsync();
+
+        var since = DateTime.UtcNow.Date.AddDays(-6).ToString("yyyy-MM-dd");
+        var usageRows = await db.AppUsage.Where(u => u.DeviceId == d.Id && string.Compare(u.Day, since) >= 0).ToListAsync();
+        var usage = usageRows.GroupBy(r => r.PackageName)
+            .Select(grp => new { packageName = grp.Key, label = grp.Select(x => x.Label).FirstOrDefault(l => !string.IsNullOrEmpty(l)) ?? grp.Key, seconds = grp.Sum(x => x.ForegroundSeconds) })
+            .Where(a => a.seconds > 0).OrderByDescending(a => a.seconds).Take(25).ToList();
+
+        return new
+        {
+            product = "WebApp MDM",
+            generatedAt = DateTime.UtcNow,
+            generatedBy = by,
+            device = ToDetail(d, violating),
+            policy = d.Policy == null ? null : new
+            {
+                d.Policy.Name, d.Policy.Version, AppliedVersion = d.AppliedPolicyVersion, d.PolicyError,
+                Applied = PolicyApplied(d), Settings = JsonNode.Parse(d.Policy.SettingsJson)
+            },
+            commands, violations, alerts, geofenceEvents, battery, appEvents, locations,
+            usageLast7Days = usage
+        };
+    }
+
     public static void Map(WebApplication app)
     {
         var g = app.MapGroup("/api").RequireAuthorization();
@@ -256,6 +298,31 @@ public static class DevicesApi
             var perDay = rows.GroupBy(r => r.Day).Select(grp => new { day = grp.Key, seconds = grp.Sum(x => x.ForegroundSeconds) })
                 .OrderBy(x => x.day).ToList();
             return Results.Ok(new { days = n, totalSeconds = apps.Sum(a => a.seconds), apps, perDay });
+        });
+
+        // Remote diagnostics bundle: everything the server knows about one device, compiled into
+        // a single JSON snapshot for support/troubleshooting. No message content — managed data only.
+        g.MapGet("/devices/{id:guid}/diagnostics", async (Guid id, MdmDb db, ClaimsPrincipal user, Audit audit) =>
+        {
+            var d = await db.Devices.Include(x => x.Policy).FirstOrDefaultAsync(x => x.Id == id);
+            if (!user.CanAccess(d)) return Results.NotFound();
+            var bundle = await BuildDiagnostics(db, d!, user.UserName());
+            audit.Log("device.diagnostics", d!.Name);
+            await db.SaveChangesAsync();
+            return Results.Ok(bundle);
+        });
+
+        // Same bundle, as a downloadable .json file.
+        g.MapGet("/devices/{id:guid}/diagnostics.json", async (Guid id, MdmDb db, ClaimsPrincipal user, Audit audit) =>
+        {
+            var d = await db.Devices.Include(x => x.Policy).FirstOrDefaultAsync(x => x.Id == id);
+            if (!user.CanAccess(d)) return Results.NotFound();
+            var bundle = await BuildDiagnostics(db, d!, user.UserName());
+            audit.Log("device.diagnostics", d!.Name, "download");
+            await db.SaveChangesAsync();
+            var bytes = JsonSerializer.SerializeToUtf8Bytes(bundle, new JsonSerializerOptions(JsonSerializerDefaults.Web) { WriteIndented = true });
+            var safe = new string((d!.Name ?? "device").Select(ch => char.IsLetterOrDigit(ch) ? ch : '-').ToArray());
+            return Results.File(bytes, "application/json", $"diagnostics-{safe}-{DateTime.UtcNow:yyyyMMdd-HHmmss}.json");
         });
 
         g.MapPost("/devices/{id:guid}/commands", async (Guid id, CommandRequest req, MdmDb db, Audit audit, ClaimsPrincipal user, Firebase fcm, LiveHub live) =>

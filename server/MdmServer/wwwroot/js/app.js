@@ -538,7 +538,8 @@ on('/devices/([0-9a-f-]+)', async (view, params, id) => {
       <div class="page-head"><div><h1>${esc(d.name)} ${adminOnly(`<button class="ghost small" id="rename" title="Rename">✎</button>`)}</h1>
         <div class="sub">${onlineBadge(d)} ${active ? complianceBadge(d) : ''} ${d.kioskPackage ? `<span class="badge info">Kiosk: ${esc(d.kioskPackage)}</span>` : ''} ${riskBadges(d)}
         ${d.pushEnabled ? '<span class="badge info" title="Commands arrive within seconds">Instant push</span>' : ''}
-        · ${esc([d.manufacturer, d.model].filter(Boolean).join(' '))} · last seen ${ago(d.lastSeenAt)}</div></div></div>
+        · ${esc([d.manufacturer, d.model].filter(Boolean).join(' '))} · last seen ${ago(d.lastSeenAt)}</div></div>
+        <div class="btn-row"><a class="btn small" href="/api/devices/${id}/diagnostics.json" download title="Download a full support snapshot">⬇ Diagnostics</a><button class="small" id="diagview">View diagnostics</button></div></div>
       ${d.lostMode ? `<div class="notice bad"><b>Lost mode is on</b> since ${dt(d.lostModeSince)}. ${esc(d.lostModeMessage || '')}${d.lostModePhone ? ` · ${esc(d.lostModePhone)}` : ''}
         The phone reports its location every minute; see the Location tab. ${maySend('LOST_MODE_OFF') ? '<button class="small" data-cmd="LOST_MODE_OFF">Turn off lost mode</button>' : ''}</div>` : ''}
       ${active && canOperate() ? `<div class="panel"><div class="actions-grid">
@@ -555,6 +556,7 @@ on('/devices/([0-9a-f-]+)', async (view, params, id) => {
         .map(([k, l]) => `<a href="#/devices/${id}?tab=${k}" class="${k === tab ? 'active' : ''}">${l}</a>`).join('')}</div>
       <div id="tab"></div>`;
     $$('[data-cmd]', view).forEach(b => b.addEventListener('click', () => sendCommand(d, b.dataset.cmd, draw)));
+    $('#diagview') && $('#diagview').addEventListener('click', () => viewDiagnostics(id));
     $('#rename') && $('#rename').addEventListener('click', () => editDevice(d, policies, draw));
     $('#accept-sim') && $('#accept-sim').addEventListener('click', async () => {
       try { await api(`/api/devices/${id}/accept-sim`, { method: 'POST' }); toast('SIM accepted'); draw(); } catch (e) { fail(e); }
@@ -1371,6 +1373,40 @@ async function editGeofence(f, groups, center, after) {
     } }]
   });
   if (ok) { toast('Geofence saved'); after(); }
+}
+
+// ---------- remote diagnostics bundle ----------
+async function viewDiagnostics(id) {
+  let b;
+  try { b = await api('/api/devices/' + id + '/diagnostics'); } catch (e) { return fail(e); }
+  const d = b.device;
+  const yn = v => v == null ? '—' : (v ? 'Yes' : 'No');
+  const openV = b.violations.filter(v => v.open);
+  const counts = [['Commands', b.commands.length], ['Open issues', openV.length], ['Alerts', b.alerts.length],
+    ['Geofence events', b.geofenceEvents.length], ['Battery samples', b.battery.length], ['App events', b.appEvents.length], ['Locations', b.locations.length]];
+  await modal({
+    title: `Diagnostics — ${d.name}`, wide: true,
+    body: `<p class="muted" style="margin-top:0">Snapshot generated ${dt(b.generatedAt)}${b.generatedBy ? ' by ' + esc(b.generatedBy) : ''}. Everything the server knows about this device.</p>
+      <div class="sg-rules" style="margin-bottom:14px">${counts.map(([k, n]) => `<span class="chip">${k}: <b>${n}</b></span>`).join('')}</div>
+      <div class="grid cols-2">
+        <div class="panel"><h3 style="margin-top:0">State</h3><dl class="kv">
+          <dt>Status</dt><dd>${esc(d.status)} · ${d.online ? 'online' : 'offline'}</dd>
+          <dt>Compliant</dt><dd>${yn(d.compliant)}${d.policyError ? ' · <span class="badge warn">policy error</span>' : ''}</dd>
+          <dt>Policy</dt><dd>${b.policy ? `${esc(b.policy.name)} v${b.policy.version} (applied v${b.policy.appliedVersion})` : 'None'}</dd>
+          <dt>OS</dt><dd>Android ${esc(d.androidVersion || '—')} · patch ${esc(d.securityPatch || '—')}</dd>
+          <dt>Battery</dt><dd>${d.batteryLevel != null ? d.batteryLevel + '%' : '—'}${d.batteryHealth ? ' · ' + esc(d.batteryHealth) : ''}</dd>
+          <dt>Storage</dt><dd>${d.storageFree != null && d.storageTotal != null ? bytes(d.storageFree) + ' free / ' + bytes(d.storageTotal) : '—'}</dd>
+          <dt>Encrypted</dt><dd>${yn(d.isEncrypted)}</dd>
+          <dt>Rooted</dt><dd>${d.isRooted ? '<span class="badge bad">Yes</span>' + (d.rootReason ? ' · ' + esc(d.rootReason) : '') : 'No'}</dd>
+          <dt>Agent</dt><dd>${esc(d.agentVersion || '—')}</dd>
+        </dl></div>
+        <div class="panel"><h3 style="margin-top:0">Recent commands</h3>
+          <table><tbody>${b.commands.slice(0, 7).map(c => `<tr><td>${esc(c.type)}</td><td><span class="badge ${/succ|complet/i.test(c.status) ? 'ok' : c.status === 'Failed' ? 'bad' : ''}">${esc(c.status)}</span></td><td class="sub">${ago(c.createdAt)}</td></tr>`).join('') || '<tr><td class="empty">None</td></tr>'}</tbody></table>
+          ${openV.length ? `<h3>Open issues</h3><ul class="dr-steps">${openV.slice(0, 6).map(v => `<li>${esc(v.rule)} — ${esc(v.details)}</li>`).join('')}</ul>` : ''}
+        </div>
+      </div>`,
+    actions: [{ label: 'Close' }, { label: '⬇ Download full JSON', cls: 'primary', value: 'dl' }]
+  }).then(v => { if (v === 'dl') window.location.href = `/api/devices/${id}/diagnostics.json`; });
 }
 
 // ---------- smart (dynamic) device groups ----------
