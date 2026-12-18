@@ -40,7 +40,8 @@ public static class Scope
     public static readonly HashSet<string> HelpdeskCommands = new()
     {
         CommandTypes.Sync, CommandTypes.Lock, CommandTypes.Ring, CommandTypes.Locate, CommandTypes.Message,
-        CommandTypes.ResetPassword, CommandTypes.Reboot, CommandTypes.LostModeOn, CommandTypes.LostModeOff
+        CommandTypes.ResetPassword, CommandTypes.Reboot, CommandTypes.LostModeOn, CommandTypes.LostModeOff,
+        CommandTypes.RemoteViewOn, CommandTypes.RemoteViewOff
     };
 
     public static bool MaySend(this ClaimsPrincipal user, string type) =>

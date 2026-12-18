@@ -479,7 +479,7 @@ on('/devices/([0-9a-f-]+)', async (view, params, id) => {
       ${d.simChanged ? `<div class="notice">The SIM card changed. Now: ${esc(d.simInfo || 'no SIM')}. ${adminOnly('<button class="small" id="accept-sim">Accept this SIM</button>')}</div>` : ''}
       ${!active && isAdmin() ? `<div class="notice">This device is ${esc(d.status.toLowerCase())} and no longer checks in. <button class="small danger" id="delete">Delete record</button></div>` : ''}
       ${d.policyError ? `<div class="notice">The device reported a policy problem: ${esc(d.policyError)}</div>` : ''}
-      <div class="tabs">${[['overview', 'Overview'], ['apps', `Apps${d.installedApps ? ` (${d.installedApps.filter(a => !a.system).length})` : ''}`], ['history', 'App history'], ['commands', 'Commands'], ['location', 'Location']]
+      <div class="tabs">${[['overview', 'Overview'], ['apps', `Apps${d.installedApps ? ` (${d.installedApps.filter(a => !a.system).length})` : ''}`], ['history', 'App history'], ['commands', 'Commands'], ['location', 'Location'], ...(maySend('REMOTE_VIEW_ON') ? [['screen', 'Screen']] : [])]
         .map(([k, l]) => `<a href="#/devices/${id}?tab=${k}" class="${k === tab ? 'active' : ''}">${l}</a>`).join('')}</div>
       <div id="tab"></div>`;
     $$('[data-cmd]', view).forEach(b => b.addEventListener('click', () => sendCommand(d, b.dataset.cmd, draw)));
@@ -713,6 +713,60 @@ const TABS = {
       ${events.map(e => { const [l, c] = APP_EVENT_LABEL[e.type] || [e.type, '']; return `<tr><td>${dt(e.at)}</td><td><span class="badge ${c}">${l}</span></td>
         <td><b>${esc(e.label || e.packageName)}</b><div class="sub mono">${esc(e.packageName)}</div>${e.system ? '<span class="badge">System</span>' : ''}</td><td>${esc(e.versionName || '')}</td></tr>`; }).join('')
         || '<tr><td colspan="4" class="empty">No app changes recorded yet. Changes are logged from the device\'s second check-in onward.</td></tr>'}</tbody></table></div>`;
+  },
+
+  async screen(el, d) {
+    if (!maySend('REMOTE_VIEW_ON')) { el.innerHTML = '<div class="panel"><div class="empty">Your role cannot view device screens.</div></div>'; return; }
+    let on = false, timer = null, lastUrl = null, misses = 0;
+    el.innerHTML = `<div class="panel">
+        <div class="notice"><b>Remote screen view is transparent.</b> When you start a session the phone asks its user to allow screen sharing, and Android shows a recording indicator the whole time. Nothing is captured silently, and no video is stored — this is a live view only.</div>
+        <div class="toolbar">
+          <button class="small solid" id="rv-start">Request screen view</button>
+          <button class="small danger" id="rv-stop" style="display:none">Stop viewing</button>
+          <span class="muted" id="rv-info">Not connected.</span>
+        </div>
+        <div class="screen-stage" id="rv-stage"><div class="screen-hint" id="rv-hint">Press <b>Request screen view</b>. The phone's user must approve the prompt before the screen appears.</div><img id="rv-img" alt="Device screen" style="display:none"></div>
+      </div>`;
+    const img = $('#rv-img'), hint = $('#rv-hint'), info = $('#rv-info');
+    const setInfo = t => info.textContent = t;
+    const poll = async () => {
+      try {
+        const r = await fetch(`/api/devices/${d.id}/screen`, { headers: { 'Accept': 'image/jpeg' }, cache: 'no-store' });
+        if (r.status === 200) {
+          const blob = await r.blob();
+          const url = URL.createObjectURL(blob);
+          img.src = url; img.style.display = ''; hint.style.display = 'none';
+          if (lastUrl) URL.revokeObjectURL(lastUrl);
+          lastUrl = url; misses = 0;
+          setInfo('Live · updated ' + new Date().toLocaleTimeString());
+        } else {
+          misses++;
+          if (misses > 2) { img.style.display = 'none'; hint.style.display = ''; hint.innerHTML = on ? 'Waiting for the phone. If it has been a while, the user may not have approved the prompt yet, or has stopped sharing.' : 'Not connected.'; setInfo(on ? 'Waiting for the phone…' : 'Not connected.'); }
+        }
+      } catch { setInfo('Connection problem.'); }
+    };
+    const start = () => { timer = setInterval(poll, 1500); poll(); };
+    const stop = () => { clearInterval(timer); timer = null; };
+    $('#rv-start').addEventListener('click', async () => {
+      try {
+        await api(`/api/devices/${d.id}/commands`, { method: 'POST', body: { type: 'REMOTE_VIEW_ON' } });
+        on = true; misses = 0;
+        // Stop the page's 60 s redraw so it doesn't tear down the live view while watching.
+        clearInterval(state.refreshTimer); state.liveRefresh = null;
+        $('#rv-start').style.display = 'none'; $('#rv-stop').style.display = '';
+        hint.innerHTML = 'Request sent. Waiting for the phone\'s user to approve screen sharing…'; setInfo('Waiting for the phone…');
+        if (!timer) start();
+        toast('Screen view requested. The phone\'s user must approve it.');
+      } catch (e) { fail(e); }
+    });
+    $('#rv-stop').addEventListener('click', async () => {
+      on = false; stop();
+      $('#rv-stop').style.display = 'none'; $('#rv-start').style.display = '';
+      img.style.display = 'none'; hint.style.display = ''; hint.innerHTML = 'Stopped.'; setInfo('Stopped.');
+      try { await api(`/api/devices/${d.id}/commands`, { method: 'POST', body: { type: 'REMOTE_VIEW_OFF' } }); } catch {}
+    });
+    // Stop the agent capturing when the admin navigates away.
+    state.cleanup = () => { stop(); if (lastUrl) URL.revokeObjectURL(lastUrl); if (on) api(`/api/devices/${d.id}/commands`, { method: 'POST', body: { type: 'REMOTE_VIEW_OFF' } }).catch(() => {}); };
   }
 };
 

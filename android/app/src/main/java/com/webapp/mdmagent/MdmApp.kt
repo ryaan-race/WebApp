@@ -14,6 +14,9 @@ class MdmApp : Application() {
         nm.createNotificationChannel(
             NotificationChannel(CHANNEL_MESSAGES, getString(R.string.channel_messages), NotificationManager.IMPORTANCE_HIGH)
         )
+        nm.createNotificationChannel(
+            NotificationChannel(CHANNEL_SCREEN, getString(R.string.channel_screen), NotificationManager.IMPORTANCE_HIGH)
+        )
         Push.init(this)
         if (Dpm.isDeviceOwner(this)) MdmService.start(this)
         CheckInWorker.schedule(this)
@@ -22,6 +25,7 @@ class MdmApp : Application() {
     companion object {
         const val CHANNEL_STATUS = "status"
         const val CHANNEL_MESSAGES = "messages"
+        const val CHANNEL_SCREEN = "screen"
         const val TAG = "MdmAgent"
     }
 }

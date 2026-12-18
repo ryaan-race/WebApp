@@ -82,7 +82,18 @@ class CommandExecutor(private val context: Context, private val api: ApiClient) 
                 LostMode.disable(context)
                 CommandOutcome(true, "Lost mode off")
             }
+            // Transparent remote screen view: the user must approve Android's screen-capture prompt,
+            // and the system shows a recording indicator the whole time. Nothing is captured silently.
+            "REMOTE_VIEW_ON" -> {
+                ScreenCapture.request(context)
+                CommandOutcome(true, "Screen share requested. The device user must approve the on-screen prompt.")
+            }
+            "REMOTE_VIEW_OFF" -> {
+                ScreenCapture.stop(context)
+                CommandOutcome(true, "Screen view stopped")
+            }
             "RETIRE" -> CommandOutcome(true, "Management removed") {
+                ScreenCapture.stop(context)
                 if (prefs.lostMode) LostMode.disable(context)
                 PolicyEnforcer.clearAll(context)
                 prefs.clearEnrollment()

@@ -214,6 +214,15 @@ public static class DevicesApi
             return Results.Ok(await db.Locations.Where(l => l.DeviceId == id && l.At > since).OrderByDescending(l => l.At).Take(1000).ToListAsync());
         });
 
+        // Latest live screen frame for the remote-view page. Returns 204 while no frame is arriving
+        // (session not started, or the phone user hasn't consented / has revoked the capture).
+        g.MapGet("/devices/{id:guid}/screen", async (Guid id, MdmDb db, ClaimsPrincipal user, ScreenStream screen) =>
+        {
+            if (!user.CanAccess(await db.Devices.FindAsync(id))) return Results.NotFound();
+            var frame = screen.Get(id);
+            return frame == null ? Results.NoContent() : Results.File(frame.Jpeg, "image/jpeg");
+        });
+
         g.MapPost("/devices/{id:guid}/commands", async (Guid id, CommandRequest req, MdmDb db, Audit audit, ClaimsPrincipal user, Firebase fcm, LiveHub live) =>
         {
             var d = await db.Devices.FindAsync(id);

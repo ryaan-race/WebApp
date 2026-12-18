@@ -33,6 +33,7 @@ builder.Services.AddScoped<Audit>();
 builder.Services.AddScoped<SettingsStore>();
 builder.Services.AddHttpClient();
 builder.Services.AddSingleton<LiveHub>();
+builder.Services.AddSingleton<ScreenStream>();
 builder.Services.AddSingleton<Firebase>();
 builder.Services.AddScoped<Alerts>();
 builder.Services.AddScoped<Geofencing>();

@@ -232,6 +232,20 @@ public static class AgentApi
             return Results.Ok();
         });
 
+        // Live remote-screen frame uploaded by the agent while a transparent capture session is running.
+        // The phone shows Android's recording indicator throughout; frames are kept in memory only.
+        g.MapPost("/screen", async (HttpContext ctx, MdmDb db, ScreenStream screen) =>
+        {
+            var device = await Authenticate(ctx, db);
+            if (device == null) return Results.Unauthorized();
+            using var ms = new MemoryStream();
+            await ctx.Request.Body.CopyToAsync(ms);
+            if (ms.Length == 0 || ms.Length > 4 * 1024 * 1024) return Results.BadRequest();
+            // The console polls the frame directly; no live-event fan-out (it would redraw the page per frame).
+            screen.Put(device.Id, ms.ToArray());
+            return Results.Ok();
+        }).RequireRateLimiting("agent");
+
         g.MapGet("/apps/{id:int}/download", async (int id, HttpContext ctx, MdmDb db, StoragePaths paths) =>
         {
             if (await Authenticate(ctx, db) == null) return Results.Unauthorized();

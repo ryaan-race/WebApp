@@ -20,11 +20,14 @@ public static class CommandTypes
     public const string Retire = "RETIRE";
     public const string LostModeOn = "LOST_MODE_ON";
     public const string LostModeOff = "LOST_MODE_OFF";
+    public const string RemoteViewOn = "REMOTE_VIEW_ON";
+    public const string RemoteViewOff = "REMOTE_VIEW_OFF";
 
     public static readonly HashSet<string> All = new()
     {
         Sync, Lock, Reboot, Wipe, ResetPassword, Ring, Locate, Message, InstallApp, UninstallApp,
-        HideApp, UnhideApp, ClearAppData, KioskOn, KioskOff, Retire, LostModeOn, LostModeOff
+        HideApp, UnhideApp, ClearAppData, KioskOn, KioskOff, Retire, LostModeOn, LostModeOff,
+        RemoteViewOn, RemoteViewOff
     };
 
     /// <summary>Commands that destroy data or remove management; need a confirmation on the dashboard.</summary>

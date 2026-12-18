@@ -31,6 +31,20 @@ class ApiClient(private val baseUrl: String, private val deviceToken: String?) {
 
     suspend fun postArray(path: String, body: JSONArray) = post(path, body)
 
+    /** Uploads raw bytes (e.g. a JPEG screen frame) to [path]. Returns the HTTP status code. */
+    suspend fun postBytes(path: String, bytes: ByteArray, contentType: String): Int = withContext(Dispatchers.IO) {
+        val conn = open(baseUrl + path)
+        conn.requestMethod = "POST"
+        conn.doOutput = true
+        conn.setRequestProperty("Content-Type", contentType)
+        conn.setFixedLengthStreamingMode(bytes.size)
+        conn.outputStream.use { it.write(bytes) }
+        val code = conn.responseCode
+        conn.inputStream?.close()
+        conn.disconnect()
+        code
+    }
+
     /** Downloads [url] (absolute) to [target], sending the device token. */
     suspend fun download(url: String, target: File) = withContext(Dispatchers.IO) {
         val conn = open(url)
