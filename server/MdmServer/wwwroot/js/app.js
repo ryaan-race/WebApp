@@ -152,6 +152,7 @@ const ICONS = {
   geofence: icon('<path d="M12 21s-6-5.3-6-10a6 6 0 1 1 12 0c0 4.7-6 10-6 10z"/><circle cx="12" cy="11" r="2.2"/>'),
   groups: icon('<path d="M12 2l9 5-9 5-9-5 9-5z"/><path d="M3 12l9 5 9-5"/><path d="M3 17l9 5 9-5"/>'),
   backup: icon('<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 11v6c0 1.7 3.6 3 8 3 1.2 0 2.3-.1 3.3-.3"/><path d="M18 14v6M15 17h6"/>'),
+  broadcast: icon('<circle cx="12" cy="12" r="2"/><path d="M16.2 7.8a6 6 0 0 1 0 8.4M7.8 16.2a6 6 0 0 1 0-8.4M19 5a10 10 0 0 1 0 14M5 19A10 10 0 0 1 5 5"/>'),
   schedule: icon('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>'),
   report: icon('<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h5"/>'),
   logout: icon('<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/>'),
@@ -161,10 +162,10 @@ const ICONS = {
 // Sidebar nav, grouped by section
 const NAV_GROUPS = [
   ['Monitor', [['overview', 'Overview'], ['devices', 'Devices'], ['alerts', 'Alerts'], ['compliance', 'Compliance'], ['geofences', 'Geofences']]],
-  ['Manage', [['policies', 'Policies'], ['smart-groups', 'Smart groups'], ['apps', 'Apps'], ['app-events', 'App activity'], ['schedules', 'Scheduled tasks'], ['enrollment', 'Enrollment']]],
+  ['Manage', [['policies', 'Policies'], ['smart-groups', 'Smart groups'], ['broadcast', 'Broadcast'], ['apps', 'Apps'], ['app-events', 'App activity'], ['schedules', 'Scheduled tasks'], ['enrollment', 'Enrollment']]],
   ['System', [['reports', 'Reports'], ['audit', 'Audit log'], ['dr', 'Disaster recovery'], ['settings', 'Settings']]]
 ];
-const navIcon = { overview: 'overview', devices: 'devices', alerts: 'alerts', compliance: 'compliance', geofences: 'geofence', policies: 'policies', 'smart-groups': 'groups', apps: 'apps', 'app-events': 'apps', schedules: 'schedule', enrollment: 'enroll', reports: 'report', audit: 'audit', dr: 'backup', settings: 'settings' };
+const navIcon = { overview: 'overview', devices: 'devices', alerts: 'alerts', compliance: 'compliance', geofences: 'geofence', policies: 'policies', 'smart-groups': 'groups', broadcast: 'broadcast', apps: 'apps', 'app-events': 'apps', schedules: 'schedule', enrollment: 'enroll', reports: 'report', audit: 'audit', dr: 'backup', settings: 'settings' };
 
 // ---------- auth screens ----------
 async function renderLogin() {
@@ -243,7 +244,7 @@ function renderShell() {
       <div class="brand"><div class="brand-mark">${ICONS.devices.replace('stroke="currentColor"', 'stroke="#fff"')}</div><div class="brand-txt">MDM Console<small id="org-name">${esc(state.org)}</small></div>
         <button class="icon-btn drawer-close" id="menu-close" aria-label="Close menu">${ICONS.close}</button></div>
       <nav class="nav">${NAV_GROUPS.map(([g, items]) => {
-        const vis = items.filter(([k]) => (k !== 'audit' || !state.me.allowedGroups) && (k !== 'dr' || isAdmin()));
+        const vis = items.filter(([k]) => (k !== 'audit' || !state.me.allowedGroups) && (k !== 'dr' || isAdmin()) && (k !== 'broadcast' || canOperate()));
         if (!vis.length) return '';
         return `<div class="nav-group">${g}</div>` + vis.map(([k, l]) => `<a href="#/${k}" data-nav="${k}" title="${l}">${ICONS[navIcon[k]]}<span class="nav-lbl">${l}</span>${k === 'alerts' ? '<em class="count" id="alert-count" hidden></em>' : ''}</a>`).join('');
       }).join('')}</nav>
@@ -1409,6 +1410,69 @@ async function viewDiagnostics(id) {
   }).then(v => { if (v === 'dl') window.location.href = `/api/devices/${id}/diagnostics.json`; });
 }
 
+// ---------- broadcast a command to a group ----------
+const BROADCAST_CMDS = ['SYNC', 'LOCATE', 'MESSAGE', 'LOCK', 'RING', 'REBOOT'];
+on('/broadcast', async view => {
+  if (!canOperate()) { view.innerHTML = '<div class="panel empty">Broadcast is available to operators only.</div>'; return; }
+  const [groups, smart] = await Promise.all([api('/api/devices/groups'), api('/api/smart-groups').catch(() => [])]);
+  const cmds = BROADCAST_CMDS.filter(maySend);
+  view.innerHTML = `<div class="page-head"><div><h1>Broadcast</h1><div class="sub">Send one command to every device in a group at once. Devices pick it up at their next check-in (instantly where push is on).</div></div></div>
+    <div class="grid cols-2"><div class="panel"><form id="bcf">
+      <label class="field"><span>Send to</span><select name="targetType">
+        <option value="all">All devices</option>
+        ${groups.length ? `<option value="group">A device group…</option>` : ''}
+        ${smart.length ? `<option value="smart">A smart group…</option>` : ''}
+      </select></label>
+      <label class="field" id="grpwrap" hidden><span>Group</span><select name="group">${groups.map(g => `<option>${esc(g)}</option>`).join('')}</select></label>
+      <label class="field" id="smartwrap" hidden><span>Smart group</span><select name="smart">${smart.map(g => `<option value="${g.id}">${esc(g.name)} (${g.memberCount})</option>`).join('')}</select></label>
+      <label class="field"><span>Command</span><select name="cmd">${cmds.map(c => `<option value="${c}">${COMMAND_LABELS[c]}</option>`).join('')}</select></label>
+      <label class="field" id="msgwrap" hidden><span>Message to show</span><textarea name="text" rows="3" placeholder="Text shown on every device"></textarea></label>
+      <div class="sg-preview" id="bcprev">—</div>
+      <div class="btn-row" style="margin-top:14px"><button class="primary" id="bcsend">Send broadcast</button></div>
+    </form></div>
+    <div class="panel"><h2>How it works</h2>
+      <ul class="dr-steps">
+        <li><b>All devices</b> reaches every active device you can see.</li>
+        <li><b>Device group</b> targets a group you assign devices to.</li>
+        <li><b>Smart group</b> targets a live rule-based group — only devices matching right now.</li>
+        <li>Wipe and remove-management can't be broadcast — send those one device at a time.</li>
+      </ul>
+      <p class="muted">Every broadcast is recorded in the audit log.</p>
+    </div></div>`;
+
+  const f = $('#bcf', view);
+  const sync = () => {
+    $('#grpwrap', view).hidden = f.targetType.value !== 'group';
+    $('#smartwrap', view).hidden = f.targetType.value !== 'smart';
+    $('#msgwrap', view).hidden = f.cmd.value !== 'MESSAGE';
+  };
+  const target = () => ({ targetType: f.targetType.value, targetValue: f.targetType.value === 'group' ? f.group.value : f.targetType.value === 'smart' ? f.smart.value : null });
+  let t;
+  const preview = () => {
+    clearTimeout(t);
+    t = setTimeout(async () => {
+      try {
+        const r = await api('/api/commands/broadcast/preview', { method: 'POST', body: { ...target(), type: f.cmd.value } });
+        $('#bcprev', view).textContent = `${r.count} device${r.count === 1 ? '' : 's'} will receive this`;
+        $('#bcprev', view).classList.toggle('bad', r.count === 0);
+      } catch (e) { $('#bcprev', view).textContent = (e && e.message) || 'Pick a target'; $('#bcprev', view).classList.add('bad'); }
+    }, 200);
+  };
+  ['change', 'input'].forEach(ev => f.addEventListener(ev, () => { sync(); preview(); }));
+  sync(); preview();
+
+  $('#bcsend', view).addEventListener('click', async e => {
+    e.preventDefault();
+    const payload = f.cmd.value === 'MESSAGE' ? { text: f.text.value.trim() } : undefined;
+    if (f.cmd.value === 'MESSAGE' && !payload.text) { toast('Enter a message', true); return; }
+    let count = 0; try { count = (await api('/api/commands/broadcast/preview', { method: 'POST', body: { ...target(), type: f.cmd.value } })).count; } catch { }
+    const label = f.targetType.value === 'all' ? 'all devices' : f.targetType.value === 'group' ? `group "${f.group.value}"` : `smart group "${f.smart.selectedOptions[0].text}"`;
+    if (!await confirmDialog('Send broadcast', `Send ${COMMAND_LABELS[f.cmd.value]} to ${count} device${count === 1 ? '' : 's'} in ${label}?`, 'Send', false)) return;
+    try { const r = await api('/api/commands/broadcast', { method: 'POST', body: { ...target(), type: f.cmd.value, payload } }); toast(`Queued for ${r.queued} device${r.queued === 1 ? '' : 's'}`); }
+    catch (err) { fail(err); }
+  });
+});
+
 // ---------- smart (dynamic) device groups ----------
 const SG_OPS = {
   text: { eq: 'is', neq: 'is not', contains: 'contains' },
@@ -1938,6 +2002,7 @@ const TOUR_STEPS = [
   { nav: 'geofences', title: 'Geofences', text: 'Draw map zones that raise an alert when a device enters or leaves.' },
   { nav: 'policies', title: 'Policies', text: 'Passcode rules, restrictions, kiosk mode, blocked apps and Wi-Fi — applied to groups of devices.' },
   { nav: 'smart-groups', title: 'Smart groups', text: 'Auto-group devices by live rules — OS version, battery, compliance, root status and more. Membership updates itself.' },
+  { nav: 'broadcast', title: 'Broadcast', text: 'Send one command — sync, lock, locate, a message — to every device in a group at once.' },
   { nav: 'schedules', title: 'Scheduled tasks', text: 'Run commands automatically — a nightly sync, a morning reboot, or reminder messages.' },
   { nav: 'enrollment', title: 'Enrollment', text: 'Generate a QR code to enroll a new phone as a fully-managed device.' },
   { nav: 'reports', title: 'Reports', text: 'Fleet summaries, breakdowns, and CSV / PDF export — including a full audit-log download.' },

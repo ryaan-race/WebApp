@@ -121,6 +121,7 @@ input, select, textarea { font: inherit; border: 1px solid var(--border); border
 input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }
 input[type=checkbox] { width: auto; accent-color: var(--accent); }
 label.field { display: block; margin-bottom: 12px; }
+label.field[hidden] { display: none; }
 label.field > span { display: block; font-weight: 550; margin-bottom: 5px; font-size: 13px; }
 label.field small { display: block; color: var(--muted); margin-top: 4px; font-weight: 400; }
 label.check { display: flex; gap: 9px; align-items: flex-start; padding: 7px 0; cursor: pointer; }

@@ -12,6 +12,7 @@ public static class DevicesApi
     public record UpdateDeviceRequest(string? Name, string? Group, string? Notes, int? PolicyId, bool ClearPolicy = false);
     public record CommandRequest(string Type, JsonObject? Payload);
     public record BulkCommandRequest(List<Guid> DeviceIds, string Type, JsonObject? Payload);
+    public record BroadcastRequest(string TargetType, string? TargetValue, string? Type, JsonObject? Payload);
 
     public static bool IsOnline(Device d) =>
         d.LastSeenAt.HasValue &&
@@ -56,6 +57,30 @@ public static class DevicesApi
         Payload = c.PayloadJson == null ? null : JsonNode.Parse(c.PayloadJson),
         c.Status, c.Result, c.CreatedBy, c.CreatedAt, c.SentAt, c.CompletedAt
     };
+
+    /// <summary>Resolve a broadcast target to the active devices the user may see. Returns (devices, label, error).</summary>
+    public static async Task<(List<Device> devices, string label, string? error)> ResolveBroadcast(MdmDb db, ClaimsPrincipal user, BroadcastRequest req)
+    {
+        var q = db.Devices.Filter(user).Where(d => d.Status == DeviceStatus.Active);
+        switch ((req.TargetType ?? "").ToLowerInvariant())
+        {
+            case "all":
+                return (await q.ToListAsync(), "All devices", null);
+            case "group":
+                if (string.IsNullOrWhiteSpace(req.TargetValue)) return (new(), "", "Choose a group.");
+                return (await q.Where(d => d.Group == req.TargetValue).ToListAsync(), $"Group \"{req.TargetValue}\"", null);
+            case "smart":
+                if (!int.TryParse(req.TargetValue, out var sgId)) return (new(), "", "Choose a smart group.");
+                var sg = await db.SmartGroups.FindAsync(sgId);
+                if (sg == null) return (new(), "", "That smart group no longer exists.");
+                var violating = await Violating(db);
+                var withPolicy = await q.Include(d => d.Policy).ToListAsync();
+                var members = withPolicy.Where(d => Services.SmartGroupEval.Matches(sg, d, IsOnline(d), IsCompliant(d, violating))).ToList();
+                return (members, $"Smart group \"{sg.Name}\"", null);
+            default:
+                return (new(), "", "Unknown target.");
+        }
+    }
 
     /// <summary>Compile a full support snapshot of one device from everything already in the database.</summary>
     public static async Task<object> BuildDiagnostics(MdmDb db, Device d, string? by)
@@ -355,6 +380,34 @@ public static class DevicesApi
             fcm.WakeInBackground(devices.Select(d => d.FcmToken));
             foreach (var d in devices) live.Publish("command", new { deviceId = d.Id }, d.Group);
             return Results.Ok(new { queued = devices.Count });
+        }).RequireAuthorization(OperatorPolicy);
+
+        // Broadcast a command to every device in a target (all / a static group / a smart group),
+        // resolved server-side so the browser never sends device lists and scope/role are enforced here.
+        g.MapPost("/commands/broadcast/preview", async (BroadcastRequest req, MdmDb db, ClaimsPrincipal user) =>
+        {
+            var (devices, _, error) = await ResolveBroadcast(db, user, req);
+            return error != null ? Results.BadRequest(new { error }) : Results.Ok(new { count = devices.Count });
+        }).RequireAuthorization(OperatorPolicy);
+
+        g.MapPost("/commands/broadcast", async (BroadcastRequest req, MdmDb db, Audit audit, ClaimsPrincipal user, Firebase fcm, LiveHub live) =>
+        {
+            if (CommandTypes.Destructive.Contains((req.Type ?? "").ToUpperInvariant()))
+                return Results.BadRequest(new { error = "Wipe and retire cannot be broadcast — send them one device at a time." });
+            if (!user.MaySend(req.Type ?? "")) return Results.Json(new { error = "Your role cannot send that command." }, statusCode: 403);
+            var (devices, label, error) = await ResolveBroadcast(db, user, req);
+            if (error != null) return Results.BadRequest(new { error });
+            if (devices.Count == 0) return Results.BadRequest(new { error = "No active devices match that target." });
+            foreach (var d in devices)
+            {
+                var (_, cmdErr) = await CreateCommand(db, d, req.Type!, req.Payload, user.UserName());
+                if (cmdErr != null) return Results.BadRequest(new { error = cmdErr });
+            }
+            audit.Log($"command.broadcast.{req.Type!.ToLowerInvariant()}", $"{label}: {devices.Count} devices", Redact(req.Payload));
+            await db.SaveChangesAsync();
+            fcm.WakeInBackground(devices.Select(d => d.FcmToken));
+            foreach (var d in devices) live.Publish("command", new { deviceId = d.Id }, d.Group);
+            return Results.Ok(new { queued = devices.Count, target = label });
         }).RequireAuthorization(OperatorPolicy);
 
         g.MapPost("/commands/{id:long}/cancel", async (long id, MdmDb db, Audit audit, ClaimsPrincipal user) =>
