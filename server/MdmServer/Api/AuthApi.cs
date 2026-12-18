@@ -9,7 +9,7 @@ namespace MdmServer.Api;
 
 public static class AuthApi
 {
-    public record LoginRequest(string Username, string Password, string? Code);
+    public record LoginRequest(string Username, string Password, string? Code, bool Remember = true);
     public record CodeRequest(string Code);
     public record PasswordOnly(string Password);
     public record SetupRequest(string Username, string Password, string? DisplayName, string? OrganizationName);
@@ -72,7 +72,7 @@ public static class AuthApi
             user.LastLoginAt = DateTime.UtcNow;
             audit.Log("login", username, actor: username);
             await db.SaveChangesAsync();
-            await SignIn(ctx, user);
+            await SignIn(ctx, user, req.Remember);
             return Results.Ok(ToDto(user));
         }).RequireRateLimiting("login");
 
@@ -198,7 +198,7 @@ public static class AuthApi
         u.Id, u.Username, u.DisplayName, u.Role, u.Email, u.AllowedGroups, TwoFactor = u.TotpEnabled, u.CreatedAt, u.LastLoginAt
     };
 
-    public static async Task SignIn(HttpContext ctx, AdminUser user)
+    public static async Task SignIn(HttpContext ctx, AdminUser user, bool persistent = true)
     {
         var claims = new List<Claim>
         {
@@ -209,6 +209,6 @@ public static class AuthApi
         };
         var identity = new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme);
         await ctx.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, new ClaimsPrincipal(identity),
-            new AuthenticationProperties { IsPersistent = true });
+            new AuthenticationProperties { IsPersistent = persistent });
     }
 }

@@ -126,22 +126,48 @@ async function renderLogin() {
   let needsSetup = false, sso = null;
   try { const st = await api('/api/auth/setup-status'); needsSetup = st.needsSetup; sso = st.ssoEnabled ? st.ssoLabel : null; } catch { }
   const ssoError = { failed: 'Microsoft sign-in did not complete.', noemail: 'Your Microsoft account has no email address.', notallowed: 'Your Microsoft account has no access to this console. Ask an admin to add your email.' }[new URLSearchParams(location.hash.split('?')[1] || '').get('sso')];
-  $('#app').innerHTML = `<div class="auth"><form class="panel" id="auth-form">
-    <div class="brand"><div class="brand-mark">${ICONS.devices.replace('stroke="currentColor"', 'stroke="#fff"')}</div><div>MDM Console<small>${needsSetup ? 'First-time setup' : 'Sign in to manage devices'}</small></div></div>
-    ${needsSetup ? `<p class="muted" style="margin-top:0">Create the first administrator account.</p>
-      <label class="field"><span>Organization name</span><input name="organizationName" required placeholder="Acme Ltd"></label>
-      <label class="field"><span>Your name</span><input name="displayName"></label>` : ''}
-    <label class="field"><span>Username</span><input name="username" autocomplete="username" required></label>
-    <label class="field"><span>Password</span><input name="password" type="password" autocomplete="${needsSetup ? 'new-password' : 'current-password'}" required ${needsSetup ? 'minlength="10"' : ''}>
-      ${needsSetup ? '<small>At least 10 characters.</small>' : ''}</label>
-    <label class="field" id="code-field" hidden><span>Authenticator code</span><input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="6-digit code"></label>
-    <p class="error" id="auth-error">${esc(ssoError || '')}</p>
-    <button class="primary" style="width:100%;justify-content:center">${needsSetup ? 'Create account' : 'Sign in'}</button>
-    ${sso && !needsSetup ? `<div class="or">or</div><a class="btn" style="width:100%;justify-content:center" href="/api/auth/sso/login">${esc(sso)}</a>` : ''}
-  </form></div>`;
+  const phone = '<svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round"><rect x="6" y="2.5" width="12" height="19" rx="2.5"/><line x1="10" y1="18.5" x2="14" y2="18.5"/></svg>';
+  const feat = (ic, t, s) => `<div class="auth-feat"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ic}</svg></span><div><b>${t}</b><span>${s}</span></div></div>`;
+  $('#app').innerHTML = `<div class="auth">
+    <aside class="auth-hero">
+      <div class="auth-logo"><span class="mk">${phone}</span> MDM Console</div>
+      <div>
+        <h1>${needsSetup ? 'Set up your MDM Console.' : 'Manage every device from one place.'}</h1>
+        <p class="lead">${needsSetup ? 'Create the first administrator account to start enrolling and managing your devices.' : "Enroll, secure and support your organization's Android fleet — policies, live location and remote help, all in one console."}</p>
+        <div class="auth-feats">
+          ${feat('<path d="M12 2l8 3v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V5z"/>', 'Security &amp; compliance', 'Enforce passcodes, encryption and rules automatically.')}
+          ${feat('<path d="M12 21s-7-5.2-7-11a7 7 0 0114 0c0 5.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/>', 'Live location &amp; geofencing', 'Track devices and get alerts when they leave a zone.')}
+          ${feat('<rect x="3" y="4" width="18" height="13" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/>', 'Remote support', "See a device's screen — with the user's consent.")}
+        </div>
+      </div>
+      <div class="foot">Secured with 2-factor authentication</div>
+    </aside>
+    <section class="auth-side">
+      <div class="auth-mhead">
+        <div class="auth-logo"><span class="mk">${phone}</span> MDM Console</div>
+        <div class="tag">${needsSetup ? 'First-time setup' : 'Sign in to manage your devices'}</div>
+      </div>
+      <form class="auth-form" id="auth-form">
+        <div class="auth-top"><span class="mk">${phone}</span><div><b>${needsSetup ? 'Create admin account' : 'Welcome back'}</b><small>${needsSetup ? 'First-time setup' : 'Sign in to manage devices'}</small></div></div>
+        ${needsSetup ? `<label class="field"><span>Organization name</span><input name="organizationName" required placeholder="Acme Ltd"></label>
+        <label class="field"><span>Your name</span><input name="displayName"></label>` : ''}
+        <label class="field"><span>Username</span><input name="username" autocomplete="username" required></label>
+        <label class="field"><span>Password</span><input name="password" type="password" autocomplete="${needsSetup ? 'new-password' : 'current-password'}" required ${needsSetup ? 'minlength="10"' : ''}>
+          ${needsSetup ? '<small>At least 10 characters.</small>' : ''}</label>
+        <label class="field" id="code-field" hidden><span>Authenticator code</span><input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="6-digit code"></label>
+        ${needsSetup ? '' : '<label class="auth-remember"><input type="checkbox" name="remember" checked> Keep me signed in</label>'}
+        <p class="error" id="auth-error">${esc(ssoError || '')}</p>
+        <button class="primary" style="width:100%;justify-content:center">${needsSetup ? 'Create account' : 'Sign in'}</button>
+        ${sso && !needsSetup ? `<div class="or">or</div><a class="btn sso" style="width:100%" href="/api/auth/sso/login"><svg width="16" height="16" viewBox="0 0 23 23"><rect x="1" y="1" width="10" height="10" fill="#f35325"/><rect x="12" y="1" width="10" height="10" fill="#81bc06"/><rect x="1" y="12" width="10" height="10" fill="#05a6f0"/><rect x="12" y="12" width="10" height="10" fill="#ffba08"/></svg> ${esc(sso)}</a>` : ''}
+        ${needsSetup ? '' : '<div class="auth-secure"><svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 018 0v3"/></svg> Protected by 2-factor authentication</div>'}
+      </form>
+    </section>
+  </div>`;
   $('#auth-form').addEventListener('submit', async e => {
     e.preventDefault();
-    const body = Object.fromEntries(new FormData(e.target));
+    const form = e.target;
+    const body = Object.fromEntries(new FormData(form));
+    if (!needsSetup) body.remember = form.remember ? form.remember.checked : true;
     try {
       const r = await api(needsSetup ? '/api/auth/setup' : '/api/auth/login', { method: 'POST', body });
       if (r && r.needsCode) { $('#code-field').hidden = false; $('#code-field input').focus(); $('#auth-error').textContent = ''; return; }
