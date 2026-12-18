@@ -79,9 +79,11 @@ Environment=Mdm__DataDirectory=$DATA
 WantedBy=multi-user.target
 EOF
 systemctl daemon-reload
-systemctl enable --now mdm
+systemctl enable mdm
+# restart (not just enable --now) so an already-running service picks up the new binary
+systemctl restart mdm
 sleep 4
-systemctl is-active --quiet mdm && echo "    service running" || { journalctl -u mdm -n 30 --no-pager; exit 1; }
+systemctl is-active --quiet mdm && echo "    service running (restarted)" || { journalctl -u mdm -n 30 --no-pager; exit 1; }
 
 echo "==> [6/8] nginx reverse proxy"
 cat >/etc/nginx/sites-available/mdm <<EOF
