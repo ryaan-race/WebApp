@@ -10,7 +10,7 @@ namespace MdmServer.Api;
 public static class HealthApi
 {
     public record HealthEmailSettings(bool Enabled, string? To, int? IntervalHours,
-        string? Subject, string? Title, string? Intro, string? Footer, string? Accent);
+        string? Subject, string? Title, string? Intro, string? Footer, string? Accent, string? Style);
 
     public static void Map(WebApplication app)
     {
@@ -42,8 +42,9 @@ public static class HealthApi
                 lastSentAt = await st.Get(SettingKeys.HealthEmailLastAt),
                 smtpConfigured = !string.IsNullOrWhiteSpace(await st.Get(SettingKeys.SmtpHost))
                                  && !string.IsNullOrWhiteSpace(await st.Get(SettingKeys.SmtpFrom)),
-                subject = tpl.Subject, title = tpl.Title, intro = tpl.Intro, footer = tpl.Footer, accent = tpl.Accent,
-                defaults = new { d.Subject, d.Title, d.Intro, d.Footer, d.Accent }
+                subject = tpl.Subject, title = tpl.Title, intro = tpl.Intro, footer = tpl.Footer, accent = tpl.Accent, style = tpl.Style,
+                styles = HealthEmail.Styles,
+                defaults = new { d.Subject, d.Title, d.Intro, d.Footer, d.Accent, d.Style }
             });
         });
 
@@ -61,6 +62,7 @@ public static class HealthApi
             await st.Set(SettingKeys.HealthEmailIntro, Clean(req.Intro));
             await st.Set(SettingKeys.HealthEmailFooter, Clean(req.Footer));
             await st.Set(SettingKeys.HealthEmailAccent, Clean(req.Accent));
+            await st.Set(SettingKeys.HealthEmailStyle, HealthEmail.NormalizeStyle(req.Style));
             audit.Log("health_email.settings", null, req.Enabled ? $"on, every {interval}h" : "off");
             await db.SaveChangesAsync();
             return Results.Ok();
@@ -80,7 +82,8 @@ public static class HealthApi
         {
             var org = await st.Get(SettingKeys.OrganizationName) ?? "MDM";
             var snap = await monitor.Collect();
-            var html = HealthEmail.Html(await sender.LoadTemplate(org), snap);
+            var (logoUrl, company) = await sender.Branding(snap);
+            var html = HealthEmail.Html(await sender.LoadTemplate(org), snap, logoUrl, company);
             return Results.Content(html, "text/html");
         });
     }

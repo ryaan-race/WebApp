@@ -15,6 +15,7 @@ public static class AdminApi
         string? SmtpHost, string? SmtpPort, string? SmtpUser, string? SmtpPassword, string? SmtpFrom, string? SmtpTo, bool? SmtpUseSsl,
         string? SiemWebhookUrl, string? BrandName, string? BrandAccent);
     public record TestEmailRequest(string? To);
+    public record CompanyRequest(string? Name, string? Address, string? Phone, string? Email, string? Website);
 
     static string? CleanGroups(string? g) =>
         string.IsNullOrWhiteSpace(g) ? null : string.Join(",", g.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct());
@@ -111,6 +112,14 @@ public static class AdminApi
             brandName = await s.Get(SettingKeys.BrandName),
             brandAccent = await s.Get(SettingKeys.BrandAccent),
             brandHasLogo = File.Exists(paths.BrandLogo),
+            company = new
+            {
+                name = await s.Get(SettingKeys.CompanyName),
+                address = await s.Get(SettingKeys.CompanyAddress),
+                phone = await s.Get(SettingKeys.CompanyPhone),
+                email = await s.Get(SettingKeys.CompanyEmail),
+                website = await s.Get(SettingKeys.CompanyWebsite)
+            },
             webhookUrl = user.Role() == Roles.Admin ? await s.Get(SettingKeys.WebhookUrl) : null,
             webhookType = await s.Get(SettingKeys.WebhookType) ?? "generic",
             alertMinSeverity = await s.Get(SettingKeys.AlertMinSeverity) ?? "info",
@@ -186,6 +195,21 @@ public static class AdminApi
             await s.Set(SettingKeys.SmtpUseSsl, req.SmtpUseSsl == true ? "1" : null);
 
             audit.Log("settings.updated");
+            await db.SaveChangesAsync();
+            return Results.Ok();
+        }).RequireAuthorization(Roles.Admin);
+
+        g.MapPut("/settings/company", async (CompanyRequest req, SettingsStore s, MdmDb db, Audit audit) =>
+        {
+            var web = req.Website?.Trim();
+            if (!string.IsNullOrEmpty(web) && !(Uri.TryCreate(web, UriKind.Absolute, out var w) && (w.Scheme == "https" || w.Scheme == "http")))
+                return Results.BadRequest(new { error = "Website must be a full address like https://example.com" });
+            await s.Set(SettingKeys.CompanyName, Blank(req.Name));
+            await s.Set(SettingKeys.CompanyAddress, Blank(req.Address));
+            await s.Set(SettingKeys.CompanyPhone, Blank(req.Phone));
+            await s.Set(SettingKeys.CompanyEmail, Blank(req.Email));
+            await s.Set(SettingKeys.CompanyWebsite, string.IsNullOrEmpty(web) ? null : web);
+            audit.Log("settings.company_updated");
             await db.SaveChangesAsync();
             return Results.Ok();
         }).RequireAuthorization(Roles.Admin);

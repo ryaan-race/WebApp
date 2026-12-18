@@ -41,7 +41,7 @@ public class HealthEmailScheduler(IServiceScopeFactory scopes, ILogger<HealthEma
 
 /// <summary>Builds the current health snapshot and emails it. Shared by the scheduler and the
 /// "send test" button so both go through the exact same path.</summary>
-public class HealthEmailSender(HealthMonitor monitor, SettingsStore settings)
+public class HealthEmailSender(HealthMonitor monitor, SettingsStore settings, StoragePaths paths)
 {
     /// <returns>(ok, error). error is null on success, or a human-readable reason.</returns>
     public async Task<(bool ok, string? error)> SendNow(string reason)
@@ -60,7 +60,8 @@ public class HealthEmailSender(HealthMonitor monitor, SettingsStore settings)
 
         var snap = await monitor.Collect();
         var tpl = await LoadTemplate(snap.Org);
-        var html = HealthEmail.Html(tpl, snap);
+        var (logoUrl, company) = await Branding(snap);
+        var html = HealthEmail.Html(tpl, snap, logoUrl, company);
         var text = HealthEmail.Text(snap);
         var subject = HealthEmail.Subject(tpl, snap);
 
@@ -80,6 +81,21 @@ public class HealthEmailSender(HealthMonitor monitor, SettingsStore settings)
             Title: await settings.Get(SettingKeys.HealthEmailTitle) ?? d.Title,
             Intro: await settings.Get(SettingKeys.HealthEmailIntro) ?? d.Intro,
             Footer: await settings.Get(SettingKeys.HealthEmailFooter) ?? d.Footer,
-            Accent: await settings.Get(SettingKeys.HealthEmailAccent) ?? d.Accent);
+            Accent: await settings.Get(SettingKeys.HealthEmailAccent) ?? d.Accent,
+            Style: HealthEmail.NormalizeStyle(await settings.Get(SettingKeys.HealthEmailStyle)));
+    }
+
+    /// <summary>The company name + an absolute logo URL for the email header (null when there is no
+    /// uploaded logo or no public base URL for an email client to fetch it from).</summary>
+    public async Task<(string? logoUrl, string? company)> Branding(HealthMonitor.Snapshot snap)
+    {
+        var company = await settings.Get(SettingKeys.CompanyName);
+        string? logoUrl = null;
+        if (File.Exists(paths.BrandLogo) && !string.IsNullOrWhiteSpace(snap.BaseUrl))
+        {
+            var ver = Uri.EscapeDataString(await settings.Get(SettingKeys.BrandLogoAt) ?? "1");
+            logoUrl = $"{snap.BaseUrl!.TrimEnd('/')}/brand/logo?v={ver}";
+        }
+        return (logoUrl, string.IsNullOrWhiteSpace(company) ? null : company);
     }
 }

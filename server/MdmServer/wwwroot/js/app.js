@@ -1947,8 +1947,20 @@ on('/settings', async view => {
         <p class="muted">Package <code>${esc(s.agent.packageName)}</code>. Get the signed APK from the GitHub Actions build of the <code>android</code> folder.</p>
         ${adminOnly(`<form id="af" class="btn-row"><input type="file" name="file" accept=".apk" required style="flex:2"><input name="version" placeholder="Version, e.g. 1.0.0" style="flex:1"><button class="primary">Upload</button></form>`)}
       </div>
-      ${adminOnly(`<div class="panel"><h2>Logo</h2>
-        <p class="muted" style="margin-top:0">Replaces the icon in the sidebar and on the sign-in page. PNG, JPG or SVG, under 2 MB. Square works best.</p>
+      ${adminOnly(`<div class="panel"><h2>Company</h2>
+        <p class="muted" style="margin-top:0">Your company details and logo. The logo appears in the sidebar, on the sign-in page and at the top of health emails.</p>
+        <form id="cf">
+          <label class="field"><span>Company name</span><input name="name" value="${esc((s.company && s.company.name) || '')}" placeholder="Prime Fixel"><small>Shown as the brand name on email templates.</small></label>
+          <label class="field"><span>Address</span><textarea name="address" rows="2" placeholder="Street, city, state, PIN">${esc((s.company && s.company.address) || '')}</textarea></label>
+          <div class="grid cols-2">
+            <label class="field"><span>Phone</span><input name="phone" value="${esc((s.company && s.company.phone) || '')}" placeholder="+91 …"></label>
+            <label class="field"><span>Email</span><input name="email" type="email" value="${esc((s.company && s.company.email) || '')}" placeholder="hello@primefixel.com"></label>
+          </div>
+          <label class="field"><span>Website</span><input name="website" value="${esc((s.company && s.company.website) || '')}" placeholder="https://primefixel.com"></label>
+          <button class="primary">Save company details</button>
+        </form>
+        <h3>Company logo</h3>
+        <p class="muted" style="margin-top:0">PNG, JPG or SVG, under 2 MB. Square works best.</p>
         ${s.brandHasLogo ? `<div class="logo-preview"><img src="/brand/logo?v=${Date.now()}" alt="Current logo"></div>` : ''}
         <form id="logof" class="btn-row"><input type="file" name="file" accept="image/*" required style="flex:2"><button class="primary">Upload</button>${s.brandHasLogo ? '<button type="button" class="danger" id="logodel">Remove</button>' : ''}</form>
       </div>`)}
@@ -1961,6 +1973,7 @@ on('/settings', async view => {
             <label class="field"><span>How often</span><select name="intervalHours">${[[6, 'Every 6 hours (4/day)'], [12, 'Every 12 hours (2/day)'], [24, 'Once a day'], [8, 'Every 8 hours (3/day)']].map(([v, l]) => `<option value="${v}" ${v === he.intervalHours ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
           </div>
           <h3>Email template</h3>
+          <label class="field"><span>Design</span><select name="style">${[['corporate', 'Corporate — clean rows'], ['cards', 'Dashboard — KPI banner + tiles'], ['midnight', 'Midnight — dark theme']].map(([v, l]) => `<option value="${v}" ${v === he.style ? 'selected' : ''}>${l}</option>`).join('')}</select><small>Pick a look, then use Preview to see it. Your company logo shows at the top when uploaded.</small></label>
           <label class="field"><span>Subject</span><input name="subject" value="${esc(he.subject || '')}" placeholder="${esc(he.defaults.subject)}"><small>Placeholders: <code>{status}</code> <code>{org}</code> <code>{time}</code>.</small></label>
           <div class="grid cols-2">
             <label class="field"><span>Heading</span><input name="title" value="${esc(he.title || '')}" placeholder="${esc(he.defaults.title)}"></label>
@@ -2015,7 +2028,7 @@ on('/settings', async view => {
   });
   const heBody = () => { const f = $('#hef'); return {
     enabled: f.enabled.checked, to: f.to.value, intervalHours: parseInt(f.intervalHours.value, 10),
-    subject: f.subject.value, title: f.title.value, intro: f.intro.value, footer: f.footer.value, accent: f.accent.value };
+    subject: f.subject.value, title: f.title.value, intro: f.intro.value, footer: f.footer.value, accent: f.accent.value, style: f.style.value };
   };
   const heSave = async () => { await api('/api/health-report/settings', { method: 'PUT', body: heBody() }); };
   $('#hef') && $('#hef').addEventListener('submit', async e => {
@@ -2035,6 +2048,12 @@ on('/settings', async view => {
   $('#he-test') && $('#he-test').addEventListener('click', async () => {
     try { await heSave(); await api('/api/health-report/test', { method: 'POST' }); toast('Test health email sent'); }
     catch (e) { fail(e); }
+  });
+  $('#cf') && $('#cf').addEventListener('submit', async e => {
+    e.preventDefault();
+    const f = e.target;
+    const body = { name: f.name.value, address: f.address.value, phone: f.phone.value, email: f.email.value, website: f.website.value };
+    try { await api('/api/settings/company', { method: 'PUT', body }); toast('Company details saved'); } catch (err) { fail(err); }
   });
   $('#fbf') && $('#fbf').addEventListener('submit', async e => {
     e.preventDefault();

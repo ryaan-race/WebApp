@@ -93,6 +93,13 @@ public static class SettingKeys
     public const string HealthEmailIntro = "HealthEmailIntro";           // intro paragraph
     public const string HealthEmailFooter = "HealthEmailFooter";         // footer line
     public const string HealthEmailAccent = "HealthEmailAccent";         // accent colour hex for the email
+    public const string HealthEmailStyle = "HealthEmailStyle";           // email design: corporate | cards | midnight
+    // --- Company profile (shown in the console and on email templates) ---
+    public const string CompanyName = "CompanyName";
+    public const string CompanyAddress = "CompanyAddress";
+    public const string CompanyPhone = "CompanyPhone";
+    public const string CompanyEmail = "CompanyEmail";
+    public const string CompanyWebsite = "CompanyWebsite";
 }
 
 public static class AgentInfo
