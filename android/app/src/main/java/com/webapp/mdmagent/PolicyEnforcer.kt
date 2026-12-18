@@ -119,6 +119,16 @@ object PolicyEnforcer {
 
         step("Wi-Fi") { applyWifi(context, s.optJSONArray("wifiNetworks") ?: JSONArray()) }
 
+        step("Certificates") { applyCaCerts(context, s.optJSONArray("caCertificates") ?: JSONArray()) }
+
+        step("VPN") {
+            val pkg = s.optString("alwaysOnVpnPackage").takeIf { it.isNotBlank() && it != "null" }
+            if (Build.VERSION.SDK_INT >= 29) runCatching {
+                if (pkg == null) dpm.setAlwaysOnVpnPackage(admin, null, false)
+                else dpm.setAlwaysOnVpnPackage(admin, pkg, s.optBoolean("alwaysOnVpnLockdown"))
+            }.onFailure { throw IllegalStateException("VPN app '$pkg' is not installed or does not support always-on.") }
+        }
+
         // Kiosk (policy wins over a manual KIOSK_ON command)
         // Lost mode owns the screen; kiosk is restored when lost mode ends.
         if (!lost) step("Kiosk") {
@@ -171,6 +181,10 @@ object PolicyEnforcer {
         for (r in RESTRICTIONS.values) runCatching { dpm.clearUserRestriction(admin, r) }
         if (Build.VERSION.SDK_INT >= 29) runCatching { dpm.clearUserRestriction(admin, UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES_GLOBALLY) }
         for (pkg in Prefs(context).hiddenByPolicy) runCatching { dpm.setApplicationHidden(admin, pkg, false) }
+        if (Build.VERSION.SDK_INT >= 29) runCatching { dpm.setAlwaysOnVpnPackage(admin, null, false) }
+        val prefs = Prefs(context)
+        for (pem in prefs.installedCaCerts) runCatching { dpm.uninstallCaCert(admin, pem.toByteArray()) }
+        prefs.installedCaCerts = emptySet()
     }
 
     /** The device owner may grant itself runtime permissions; that is how location and serial number work without prompts. */
@@ -228,6 +242,27 @@ object PolicyEnforcer {
             known[key] = id
         }
         prefs.wifiNetworks = known
+    }
+
+    /** Installs trusted CA certificates from the policy and removes ones we installed that were dropped. */
+    private fun applyCaCerts(context: Context, certs: JSONArray) {
+        val dpm = Dpm.get(context)
+        val admin = Dpm.admin(context)
+        val prefs = Prefs(context)
+        val wanted = (0 until certs.length()).mapNotNull { certs.getJSONObject(it).optString("pem").takeIf { p -> p.contains("CERTIFICATE") } }.toSet()
+        val installed = prefs.installedCaCerts.toMutableSet()
+
+        for (pem in installed - wanted) {
+            runCatching { dpm.uninstallCaCert(admin, pem.toByteArray()) }
+            installed.remove(pem)
+        }
+        for (pem in wanted) {
+            val bytes = pem.toByteArray()
+            if (runCatching { dpm.hasCaCertInstalled(admin, bytes) }.getOrDefault(false)) { installed.add(pem); continue }
+            val ok = runCatching { dpm.installCaCert(admin, bytes) }.getOrDefault(false)
+            if (ok) installed.add(pem) else throw IllegalStateException("A CA certificate could not be installed (check the PEM is valid).")
+        }
+        prefs.installedCaCerts = installed
     }
 
     fun JSONArray?.strings(): List<String> =

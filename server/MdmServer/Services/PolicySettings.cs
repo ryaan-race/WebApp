@@ -53,8 +53,23 @@ public class PolicySettings
     // Wi-Fi networks pushed to the device
     public List<WifiConfig> WifiNetworks { get; set; } = new();
 
+    // Trusted CA certificates installed on the device (e.g. a corporate root CA).
+    public List<CaCertConfig> CaCertificates { get; set; } = new();
+
+    // Always-on VPN: route all traffic through this installed VPN app. Empty = off.
+    public string? AlwaysOnVpnPackage { get; set; }
+    /// <summary>Lockdown: block all network traffic while the VPN is not connected.</summary>
+    public bool AlwaysOnVpnLockdown { get; set; }
+
     /// <summary>Text shown on the lock screen (device owner info).</summary>
     public string? LockScreenMessage { get; set; }
+}
+
+public class CaCertConfig
+{
+    public string Name { get; set; } = "";
+    /// <summary>PEM-encoded X.509 certificate (-----BEGIN CERTIFICATE----- …).</summary>
+    public string Pem { get; set; } = "";
 }
 
 public class WifiConfig

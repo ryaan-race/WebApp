@@ -962,6 +962,14 @@ on('/policies/(new|\\d+)', async (view, params, id) => {
         <div class="panel"><h2>Wi-Fi networks</h2>
           <div id="wifi"></div>${adminOnly('<button type="button" class="small" id="addwifi">+ Add network</button>')}
         </div>
+        <div class="panel"><h2>Certificates &amp; VPN</h2>
+          <label class="field"><span>Trusted CA certificates</span><small>Paste PEM certificates to install as trusted roots on the device.</small></label>
+          <div id="certs"></div>${adminOnly('<button type="button" class="small" id="addcert">+ Add certificate</button>')}
+          <div class="grid cols-2" style="margin-top:14px">
+            <label class="field"><span>Always-on VPN app</span><input name="alwaysOnVpnPackage" value="${esc(s.alwaysOnVpnPackage || '')}" placeholder="com.vendor.vpn" ${ro}><small>Package name of a VPN app already installed on the device. Leave blank for none.</small></label>
+            <label class="check" style="align-self:center"><input type="checkbox" name="alwaysOnVpnLockdown" ${s.alwaysOnVpnLockdown ? 'checked' : ''} ${ro}><span>Lockdown<small>Block all traffic when the VPN is disconnected.</small></span></label>
+          </div>
+        </div>
       </div>
     </div></form>`;
   const wifi = [...s.wifiNetworks];
@@ -977,6 +985,18 @@ on('/policies/(new|\\d+)', async (view, params, id) => {
   drawWifi();
   $('#addwifi') && $('#addwifi').addEventListener('click', () => { wifi.push({ ssid: '', security: 'WPA', password: '', hidden: false }); drawWifi(); });
 
+  const certs = [...(s.caCertificates || [])];
+  const drawCerts = () => {
+    $('#certs').innerHTML = certs.map((c, i) => `<div style="margin-bottom:10px">
+      <div class="btn-row"><input data-i="${i}" data-k="name" placeholder="Name (e.g. Corp Root CA)" value="${esc(c.name)}" style="flex:1" ${ro}>
+      ${adminOnly(`<button type="button" class="small ghost" data-crm="${i}">✕</button>`)}</div>
+      <textarea data-i="${i}" data-k="pem" rows="3" placeholder="-----BEGIN CERTIFICATE-----" style="width:100%;margin-top:6px;font-family:monospace;font-size:12px" ${ro}>${esc(c.pem)}</textarea></div>`).join('') || '<p class="muted">No certificates pushed.</p>';
+    $$('#certs [data-k]').forEach(inp => inp.addEventListener('input', () => { certs[+inp.dataset.i][inp.dataset.k] = inp.value; }));
+    $$('#certs [data-crm]').forEach(b => b.addEventListener('click', () => { certs.splice(+b.dataset.crm, 1); drawCerts(); }));
+  };
+  drawCerts();
+  $('#addcert') && $('#addcert').addEventListener('click', () => { certs.push({ name: '', pem: '' }); drawCerts(); });
+
   $('#save') && $('#save').addEventListener('click', async () => {
     const f = $('#pf'), val = n => f.elements[n].value, chk = n => f.elements[n].checked;
     const settings = { ...s };
@@ -991,6 +1011,9 @@ on('/policies/(new|\\d+)', async (view, params, id) => {
     settings.blockedPackages = val('blockedPackages').split(/\s+/).map(x => x.trim()).filter(Boolean);
     settings.requiredAppIds = $$('input[name=req]:checked', f).map(c => +c.value);
     settings.wifiNetworks = wifi.filter(w => w.ssid.trim());
+    settings.caCertificates = certs.filter(c => c.pem.trim()).map(c => ({ name: c.name.trim() || 'Certificate', pem: c.pem.trim() }));
+    settings.alwaysOnVpnPackage = val('alwaysOnVpnPackage').trim() || null;
+    settings.alwaysOnVpnLockdown = chk('alwaysOnVpnLockdown');
     try {
       const saved = await api(isNew ? '/api/policies' : '/api/policies/' + id, {
         method: isNew ? 'POST' : 'PUT', body: { name: val('name'), description: val('description'), isDefault: chk('isDefault'), settings }

@@ -66,6 +66,10 @@ class Prefs(context: Context) {
             val parts = it.split('\u0000'); if (parts.size == 2) parts[0] to parts[1].toInt() else null
         }.toMap()
         set(v) = sp.edit().putStringSet("wifi_networks", v.map { "${it.key}\u0000${it.value}" }.toSet()).apply()
+    /** PEM strings of CA certificates this agent installed, so they can be removed when dropped from policy. */
+    var installedCaCerts: Set<String>
+        get() = sp.getStringSet("installed_ca_certs", emptySet()) ?: emptySet()
+        set(v) = sp.edit().putStringSet("installed_ca_certs", v).apply()
 
     // Kiosk
     var kioskFromCommand: String?
