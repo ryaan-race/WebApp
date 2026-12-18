@@ -40,10 +40,13 @@ builder.Services.AddScoped<Geofencing>();
 builder.Services.AddScoped<ScheduledTaskRunner>();
 builder.Services.AddScoped<ComplianceEngine>();
 builder.Services.AddScoped<BackupService>();
+builder.Services.AddScoped<HealthMonitor>();
+builder.Services.AddScoped<HealthEmailSender>();
 builder.Services.AddHostedService<ComplianceWorker>();
 builder.Services.AddHostedService<ScheduledTaskWorker>();
 builder.Services.AddHostedService<SiemForwarder>();
 builder.Services.AddHostedService<BackupScheduler>();
+builder.Services.AddHostedService<HealthEmailScheduler>();
 
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase);
 
@@ -168,6 +171,7 @@ GeofencesApi.Map(app);
 SmartGroupsApi.Map(app);
 DrApi.Map(app);
 PortalApi.Map(app);
+HealthApi.Map(app);
 ScheduledTasksApi.Map(app);
 ReportsApi.Map(app);
 app.MapGet("/api/live", (HttpContext ctx, LiveHub hub, ClaimsPrincipal user) => hub.Stream(ctx, user)).RequireAuthorization();

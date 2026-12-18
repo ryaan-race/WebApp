@@ -83,6 +83,16 @@ public static class SettingKeys
     public const string BrandAccent = "BrandAccent";             // accent colour hex, e.g. #2563eb
     public const string BrandLogoAt = "BrandLogoAt";             // UTC a custom logo was uploaded (cache-buster; absent = none)
     public const string BrandLogoType = "BrandLogoType";         // uploaded logo's content type, e.g. image/png
+    // --- System health email digest ---
+    public const string HealthEmailEnabled = "HealthEmailEnabled";       // "1" = send the periodic health digest
+    public const string HealthEmailTo = "HealthEmailTo";                 // recipient(s), comma-separated
+    public const string HealthEmailIntervalHours = "HealthEmailIntervalHours"; // how often (default 6 -> 4/day)
+    public const string HealthEmailLastAt = "HealthEmailLastAt";         // UTC of the last digest sent
+    public const string HealthEmailSubject = "HealthEmailSubject";       // subject template (supports {status} {org} {time})
+    public const string HealthEmailTitle = "HealthEmailTitle";           // heading shown inside the email
+    public const string HealthEmailIntro = "HealthEmailIntro";           // intro paragraph
+    public const string HealthEmailFooter = "HealthEmailFooter";         // footer line
+    public const string HealthEmailAccent = "HealthEmailAccent";         // accent colour hex for the email
 }
 
 public static class AgentInfo

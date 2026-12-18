@@ -1889,7 +1889,7 @@ on('/app-events', async (view, params) => {
 
 // ---------- settings ----------
 on('/settings', async view => {
-  const [s, users, groups] = await Promise.all([api('/api/settings'), isAdmin() ? api('/api/users') : Promise.resolve([]), api('/api/devices/groups')]);
+  const [s, users, groups, he] = await Promise.all([api('/api/settings'), isAdmin() ? api('/api/users') : Promise.resolve([]), api('/api/devices/groups'), isAdmin() ? api('/api/health-report/settings') : Promise.resolve(null)]);
   const ro = isAdmin() ? '' : 'disabled';
   const fb = s.firebase;
   view.innerHTML = `<div class="page-head"><div><h1>Settings</h1></div></div>
@@ -1951,6 +1951,26 @@ on('/settings', async view => {
         ${s.brandHasLogo ? `<div class="logo-preview"><img src="/brand/logo?v=${Date.now()}" alt="Current logo"></div>` : ''}
         <form id="logof" class="btn-row"><input type="file" name="file" accept="image/*" required style="flex:2"><button class="primary">Upload</button>${s.brandHasLogo ? '<button type="button" class="danger" id="logodel">Remove</button>' : ''}</form>
       </div>`)}
+      ${he ? `<div class="panel"><h2>System health email</h2>
+        <p class="muted" style="margin-top:0">A scheduled status report (app, server, storage, database, backups, certificate) sent by email. Uses the SMTP settings above to send.${he.smtpConfigured ? '' : ' <span class="badge warn">Set up SMTP first</span>'} ${he.lastSentAt ? `<br><small>Last sent ${ago(he.lastSentAt)}.</small>` : ''}</p>
+        <form id="hef">
+          <label class="check"><input type="checkbox" name="enabled" ${he.enabled ? 'checked' : ''}><span>Send the health report automatically</span></label>
+          <div class="grid cols-2">
+            <label class="field"><span>Send to</span><input name="to" value="${esc(he.to || '')}" placeholder="primefixel@gmail.com"></label>
+            <label class="field"><span>How often</span><select name="intervalHours">${[[6, 'Every 6 hours (4/day)'], [12, 'Every 12 hours (2/day)'], [24, 'Once a day'], [8, 'Every 8 hours (3/day)']].map(([v, l]) => `<option value="${v}" ${v === he.intervalHours ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+          </div>
+          <h3>Email template</h3>
+          <label class="field"><span>Subject</span><input name="subject" value="${esc(he.subject || '')}" placeholder="${esc(he.defaults.subject)}"><small>Placeholders: <code>{status}</code> <code>{org}</code> <code>{time}</code>.</small></label>
+          <div class="grid cols-2">
+            <label class="field"><span>Heading</span><input name="title" value="${esc(he.title || '')}" placeholder="${esc(he.defaults.title)}"></label>
+            <label class="field"><span>Accent colour</span><input name="accent" type="color" value="${esc(he.accent || '#2563eb')}"></label>
+          </div>
+          <label class="field"><span>Intro text</span><textarea name="intro" rows="2" placeholder="${esc(he.defaults.intro)}">${esc(he.intro || '')}</textarea></label>
+          <label class="field"><span>Footer</span><textarea name="footer" rows="2" placeholder="${esc(he.defaults.footer)}">${esc(he.footer || '')}</textarea></label>
+          <p class="muted"><small>Email clients don't run JavaScript, so the message is rich HTML with inline styling (which is what mail supports). Preview shows exactly what recipients see.</small></p>
+          <div class="btn-row"><button class="primary">Save</button><button type="button" id="he-preview">Preview</button><button type="button" id="he-test">Send test now</button></div>
+        </form>
+      </div>` : ''}
       </div>
     <div>
       <div class="panel"><h2>Your account</h2>
@@ -1991,6 +2011,29 @@ on('/settings', async view => {
   });
   $('#testsiem') && $('#testsiem').addEventListener('click', async () => {
     try { await api('/api/settings/test-siem', { method: 'POST' }); toast('Test event sent to the SIEM endpoint'); } catch (e) { fail(e); }
+  });
+  const heBody = () => { const f = $('#hef'); return {
+    enabled: f.enabled.checked, to: f.to.value, intervalHours: parseInt(f.intervalHours.value, 10),
+    subject: f.subject.value, title: f.title.value, intro: f.intro.value, footer: f.footer.value, accent: f.accent.value };
+  };
+  const heSave = async () => { await api('/api/health-report/settings', { method: 'PUT', body: heBody() }); };
+  $('#hef') && $('#hef').addEventListener('submit', async e => {
+    e.preventDefault();
+    try { await heSave(); toast('Health email settings saved'); } catch (err) { fail(err); }
+  });
+  $('#he-preview') && $('#he-preview').addEventListener('click', async () => {
+    try {
+      await heSave();
+      const res = await fetch('/api/health-report/preview', { credentials: 'same-origin' });
+      const html = await res.text();
+      modal({ title: 'Health email preview', wide: true,
+        body: `<iframe srcdoc="${esc(html)}" style="width:100%;height:60vh;border:1px solid var(--border);border-radius:8px;background:#f5f6f8"></iframe>`,
+        actions: [{ label: 'Close' }] });
+    } catch (e) { fail(e); }
+  });
+  $('#he-test') && $('#he-test').addEventListener('click', async () => {
+    try { await heSave(); await api('/api/health-report/test', { method: 'POST' }); toast('Test health email sent'); }
+    catch (e) { fail(e); }
   });
   $('#fbf') && $('#fbf').addEventListener('submit', async e => {
     e.preventDefault();
