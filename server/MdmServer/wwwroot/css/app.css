@@ -81,7 +81,7 @@ code, .mono { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12.5
 .crumb { color: var(--muted); font-size: 13px; margin-bottom: 6px; }
 
 /* Panels */
-.panel { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); padding: 18px; }
+.panel { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); padding: 18px; overflow-x: auto; }
 .panel + .panel { margin-top: 16px; }
 .panel.flush { padding: 0; overflow: hidden; }
 .grid { display: grid; gap: 16px; }

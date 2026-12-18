@@ -12,7 +12,8 @@ public static class AdminApi
     public record UpdateUserRequest(string? DisplayName, string Role, string? Email, string? AllowedGroups, bool ResetTwoFactor = false, string? NewPassword = null);
     public record SettingsRequest(string? OrganizationName, string? PublicBaseUrl, string? WebhookUrl,
         string? WebhookType, string? AlertMinSeverity,
-        string? SmtpHost, string? SmtpPort, string? SmtpUser, string? SmtpPassword, string? SmtpFrom, string? SmtpTo, bool? SmtpUseSsl);
+        string? SmtpHost, string? SmtpPort, string? SmtpUser, string? SmtpPassword, string? SmtpFrom, string? SmtpTo, bool? SmtpUseSsl,
+        string? SiemWebhookUrl);
     public record TestEmailRequest(string? To);
 
     static string? CleanGroups(string? g) =>
@@ -97,6 +98,7 @@ public static class AdminApi
             webhookUrl = user.Role() == Roles.Admin ? await s.Get(SettingKeys.WebhookUrl) : null,
             webhookType = await s.Get(SettingKeys.WebhookType) ?? "generic",
             alertMinSeverity = await s.Get(SettingKeys.AlertMinSeverity) ?? "info",
+            siemWebhookUrl = user.Role() == Roles.Admin ? await s.Get(SettingKeys.SiemWebhookUrl) : null,
             smtp = user.Role() == Roles.Admin ? new
             {
                 host = await s.Get(SettingKeys.SmtpHost),
@@ -139,6 +141,14 @@ public static class AdminApi
                 return Results.BadRequest(new { error = "Webhook URL must start with https://" });
             await s.Set(SettingKeys.WebhookUrl, string.IsNullOrEmpty(hook) ? null : hook);
 
+            var siem = req.SiemWebhookUrl?.Trim();
+            if (!string.IsNullOrEmpty(siem) && !(Uri.TryCreate(siem, UriKind.Absolute, out var su) && su.Scheme == "https"))
+                return Results.BadRequest(new { error = "SIEM endpoint URL must start with https://" });
+            // When the SIEM URL changes (set, changed or cleared), reset the cursor so the forwarder starts cleanly from the current tail.
+            if ((await s.Get(SettingKeys.SiemWebhookUrl) ?? "") != (siem ?? ""))
+                await s.Set(SettingKeys.SiemCursor, null);
+            await s.Set(SettingKeys.SiemWebhookUrl, string.IsNullOrEmpty(siem) ? null : siem);
+
             var type = (req.WebhookType ?? "generic").ToLowerInvariant();
             await s.Set(SettingKeys.WebhookType, type is "slack" or "teams" ? type : "generic");
             var minSev = (req.AlertMinSeverity ?? "info").ToLowerInvariant();
@@ -163,6 +173,29 @@ public static class AdminApi
             await alerts.NotifyExternal("warning", "Test alert from the MDM console", "If you can read this, alerts reach this channel.", null);
             await db.SaveChangesAsync();
             return Results.Ok();
+        }).RequireAuthorization(Roles.Admin);
+
+        g.MapPost("/settings/test-siem", async (SettingsStore s, IHttpClientFactory http, Audit audit, MdmDb db) =>
+        {
+            var url = (await s.Get(SettingKeys.SiemWebhookUrl))?.Trim();
+            if (string.IsNullOrEmpty(url)) return Results.BadRequest(new { error = "Set a SIEM endpoint URL first (and save)." });
+            var sample = SiemForwarder.BuildNdjson(new[]
+            {
+                new AuditEntry { Id = 0, At = DateTime.UtcNow, Actor = "mdm", Action = "siem.test",
+                    Details = "Test event from the MDM console. If you can read this, audit forwarding works." }
+            }, await s.Get(SettingKeys.OrganizationName));
+            try
+            {
+                var client = http.CreateClient();
+                client.Timeout = TimeSpan.FromSeconds(15);
+                var resp = await client.PostAsync(url, new StringContent(sample, System.Text.Encoding.UTF8, "application/x-ndjson"));
+                audit.Log("settings.test_siem", url);
+                await db.SaveChangesAsync();
+                if (!resp.IsSuccessStatusCode)
+                    return Results.BadRequest(new { error = $"Endpoint returned HTTP {(int)resp.StatusCode}." });
+                return Results.Ok(new { status = (int)resp.StatusCode });
+            }
+            catch (Exception e) { return Results.BadRequest(new { error = "Could not reach endpoint: " + e.Message }); }
         }).RequireAuthorization(Roles.Admin);
 
         g.MapPost("/settings/test-email", async (TestEmailRequest req, SettingsStore s, Audit audit, MdmDb db) =>

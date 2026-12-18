@@ -41,6 +41,7 @@ builder.Services.AddScoped<ScheduledTaskRunner>();
 builder.Services.AddScoped<ComplianceEngine>();
 builder.Services.AddHostedService<ComplianceWorker>();
 builder.Services.AddHostedService<ScheduledTaskWorker>();
+builder.Services.AddHostedService<SiemForwarder>();
 
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase);
 

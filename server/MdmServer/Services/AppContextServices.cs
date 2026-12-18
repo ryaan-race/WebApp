@@ -71,6 +71,8 @@ public static class SettingKeys
     public const string SmtpFrom = "SmtpFrom";
     public const string SmtpTo = "SmtpTo";
     public const string SmtpUseSsl = "SmtpUseSsl"; // "1" to force implicit SSL
+    public const string SiemWebhookUrl = "SiemWebhookUrl";   // audit events POSTed here
+    public const string SiemCursor = "SiemCursor";           // last audit Id forwarded
 }
 
 public static class AgentInfo

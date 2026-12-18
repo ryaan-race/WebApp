@@ -79,6 +79,25 @@ public static class ReportsApi
             return csv.File("alerts");
         });
 
+        g.MapGet("/audit.csv", async (MdmDb db, ClaimsPrincipal user, string? search) =>
+        {
+            // Audit log is only for users who can see all devices (same rule as /api/audit).
+            if (Scope.Groups(user) != null)
+                return Results.Json(new { error = "The audit log is only for users who can see all devices." }, statusCode: 403);
+            var q = db.Audit.AsQueryable();
+            if (!string.IsNullOrWhiteSpace(search))
+            {
+                var t = search.Trim();
+                q = q.Where(a => a.Actor.Contains(t) || a.Action.Contains(t)
+                    || (a.Target != null && a.Target.Contains(t)) || (a.Details != null && a.Details.Contains(t)));
+            }
+            var rows = await q.OrderByDescending(a => a.Id).Take(50000).ToListAsync();
+            var csv = new CsvWriter("When (UTC)", "Actor", "Action", "Target", "Details", "IP");
+            foreach (var a in rows)
+                csv.Row(a.At.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture), a.Actor, a.Action, a.Target, a.Details, a.Ip);
+            return csv.File("audit-log");
+        }).RequireAuthorization(Roles.Admin);
+
         g.MapGet("/apps.csv", async (MdmDb db, ClaimsPrincipal user) =>
         {
             // App inventory across the fleet, counted per package.

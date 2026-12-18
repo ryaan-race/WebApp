@@ -1489,6 +1489,7 @@ on('/reports', async view => {
           <a class="btn" href="/api/reports/compliance.csv">⬇ Compliance</a>
           <a class="btn" href="/api/reports/alerts.csv">⬇ Alerts history</a>
           <a class="btn" href="/api/reports/apps.csv">⬇ App inventory</a>
+          ${isAdmin() ? '<a class="btn" href="/api/reports/audit.csv">⬇ Audit log</a>' : ''}
         </div>
         <p class="muted" style="margin-bottom:0">For a PDF, use <b>Print / Save as PDF</b> above and choose “Save as PDF” as the printer.</p>
       </div>`;
@@ -1557,7 +1558,10 @@ on('/settings', async view => {
           <label class="field"><span>Send alerts to</span><input name="smtpTo" value="${esc(s.smtp && s.smtp.to || '')}" placeholder="it@yourcompany.com, ops@…"></label>
         </div>
         <label class="check"><input type="checkbox" name="smtpUseSsl" ${s.smtp && s.smtp.useSsl ? 'checked' : ''}><span>Use implicit SSL (usually port 465)</span></label>
-        <div class="btn-row"><button class="primary">Save</button><button type="button" id="testhook">Test webhook</button><button type="button" id="testemail">Test email</button></div>`)}</form></div>
+        <h3>Audit forwarding (SIEM)</h3>
+        <label class="field"><span>SIEM endpoint URL</span><input name="siemWebhookUrl" value="${esc(s.siemWebhookUrl || '')}" placeholder="https://… collector that accepts NDJSON">
+          <small>Audit-log events are POSTed here as newline-delimited JSON (one event per line) within ~30 s, for Splunk HEC, Elastic, Datadog or any HTTPS collector. Leave blank to turn off.</small></label>
+        <div class="btn-row"><button class="primary">Save</button><button type="button" id="testhook">Test webhook</button><button type="button" id="testemail">Test email</button><button type="button" id="testsiem">Test SIEM</button></div>`)}</form></div>
       <div class="panel"><h2>Instant push (Firebase Cloud Messaging)</h2>
         <p>${fb.clientConfigured && fb.canSend ? `<span class="badge ok">On</span> Project <code>${esc(fb.projectId)}</code>. Commands reach phones within seconds.`
           : '<span class="badge">Off</span> Phones pick up commands at their next check-in (default every 60 s).'}</p>
@@ -1602,13 +1606,17 @@ on('/settings', async view => {
     if (isAdmin()) Object.assign(body, {
       webhookUrl: f.webhookUrl.value, webhookType: f.webhookType.value, alertMinSeverity: f.alertMinSeverity.value,
       smtpHost: f.smtpHost.value, smtpPort: f.smtpPort.value, smtpUser: f.smtpUser.value, smtpPassword: f.smtpPassword.value,
-      smtpFrom: f.smtpFrom.value, smtpTo: f.smtpTo.value, smtpUseSsl: f.smtpUseSsl.checked
+      smtpFrom: f.smtpFrom.value, smtpTo: f.smtpTo.value, smtpUseSsl: f.smtpUseSsl.checked,
+      siemWebhookUrl: f.siemWebhookUrl.value
     });
     try { await api('/api/settings', { method: 'PUT', body }); toast('Saved'); const me = await api('/api/auth/me'); state.org = me.organizationName; $('#org-name').textContent = state.org; route(); } catch (err) { fail(err); }
   });
   $('#testhook') && $('#testhook').addEventListener('click', async () => { try { await api('/api/settings/test-webhook', { method: 'POST' }); toast('Test sent to the webhook'); } catch (e) { fail(e); } });
   $('#testemail') && $('#testemail').addEventListener('click', async () => {
     try { const r = await api('/api/settings/test-email', { method: 'POST', body: {} }); toast('Test email sent to ' + r.sent); } catch (e) { fail(e); }
+  });
+  $('#testsiem') && $('#testsiem').addEventListener('click', async () => {
+    try { await api('/api/settings/test-siem', { method: 'POST' }); toast('Test event sent to the SIEM endpoint'); } catch (e) { fail(e); }
   });
   $('#fbf') && $('#fbf').addEventListener('submit', async e => {
     e.preventDefault();
@@ -1693,8 +1701,8 @@ const TOUR_STEPS = [
   { nav: 'policies', title: 'Policies', text: 'Passcode rules, restrictions, kiosk mode, blocked apps and Wi-Fi — applied to groups of devices.' },
   { nav: 'schedules', title: 'Scheduled tasks', text: 'Run commands automatically — a nightly sync, a morning reboot, or reminder messages.' },
   { nav: 'enrollment', title: 'Enrollment', text: 'Generate a QR code to enroll a new phone as a fully-managed device.' },
-  { nav: 'reports', title: 'Reports', text: 'Fleet summaries, breakdowns, and CSV / PDF export.' },
-  { nav: 'settings', title: 'Settings', text: 'Notifications (email, Slack, Teams), instant push, the agent APK, and console users.' },
+  { nav: 'reports', title: 'Reports', text: 'Fleet summaries, breakdowns, and CSV / PDF export — including a full audit-log download.' },
+  { nav: 'settings', title: 'Settings', text: 'Notifications (email, Slack, Teams), audit forwarding to your SIEM, instant push, the agent APK, and console users.' },
   { title: "You're all set", text: 'That’s the tour. Explore freely — and replay it anytime from “Take a tour”.' }
 ];
 
