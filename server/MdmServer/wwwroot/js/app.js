@@ -105,17 +105,18 @@ const ICONS = {
   settings: icon('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'),
   menu: icon('<path d="M3 6h18M3 12h18M3 18h18"/>'),
   close: icon('<path d="M18 6L6 18M6 6l12 12"/>'),
+  geofence: icon('<path d="M12 21s-6-5.3-6-10a6 6 0 1 1 12 0c0 4.7-6 10-6 10z"/><circle cx="12" cy="11" r="2.2"/>'),
   logout: icon('<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/>'),
   collapse: icon('<path d="M15 6l-6 6 6 6"/><path d="M20 6l-6 6 6 6"/>'),
   expand: icon('<path d="M9 6l6 6-6 6"/><path d="M4 6l6 6-6 6"/>')
 };
 // Sidebar nav, grouped by section
 const NAV_GROUPS = [
-  ['Monitor', [['overview', 'Overview'], ['devices', 'Devices'], ['alerts', 'Alerts'], ['compliance', 'Compliance']]],
+  ['Monitor', [['overview', 'Overview'], ['devices', 'Devices'], ['alerts', 'Alerts'], ['compliance', 'Compliance'], ['geofences', 'Geofences']]],
   ['Manage', [['policies', 'Policies'], ['apps', 'Apps'], ['app-events', 'App activity'], ['enrollment', 'Enrollment']]],
   ['System', [['audit', 'Audit log'], ['settings', 'Settings']]]
 ];
-const navIcon = { overview: 'overview', devices: 'devices', alerts: 'alerts', compliance: 'compliance', policies: 'policies', apps: 'apps', 'app-events': 'apps', enrollment: 'enroll', audit: 'audit', settings: 'settings' };
+const navIcon = { overview: 'overview', devices: 'devices', alerts: 'alerts', compliance: 'compliance', geofences: 'geofence', policies: 'policies', apps: 'apps', 'app-events': 'apps', enrollment: 'enroll', audit: 'audit', settings: 'settings' };
 
 // ---------- auth screens ----------
 async function renderLogin() {
@@ -220,7 +221,7 @@ function startLive() {
       if (state.liveRefresh && !document.hidden && !$('#modal-root').innerHTML) state.liveRefresh().catch(() => { });
     }, 400);
   };
-  ['device', 'command', 'policy'].forEach(t => es.addEventListener(t, ev => {
+  ['device', 'command', 'policy', 'geofence'].forEach(t => es.addEventListener(t, ev => {
     const data = JSON.parse(ev.data || '{}');
     if (!state.liveFilter || state.liveFilter(t, data)) kick(false);
   }));
@@ -1073,6 +1074,121 @@ async function editRule(r, groups, after) {
     } }]
   });
   if (ok) { toast('Rule saved and checked against all devices'); after(); }
+}
+
+// ---------- geofences (location zones with enter/leave alerts) ----------
+const GEO_COLOR = { info: '#2563eb', warning: '#d97706', critical: '#dc2626' };
+
+function renderGeofenceMap(el, fences, devices) {
+  if (typeof L === 'undefined') { el.innerHTML = '<p class="muted" style="padding:16px">Map library did not load.</p>'; return; }
+  const map = L.map(el, { zoomControl: true });
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map);
+  const bounds = [];
+  fences.forEach(f => {
+    const color = GEO_COLOR[f.severity] || GEO_COLOR.warning;
+    const c = L.circle([f.latitude, f.longitude], {
+      radius: f.radiusMeters, color, weight: 2, fillOpacity: f.enabled ? 0.12 : 0.04,
+      dashArray: f.enabled ? null : '5,6'
+    }).addTo(map);
+    c.bindPopup(`<b>${esc(f.name)}</b><br>${f.radiusMeters} m · ${f.group || 'All devices'}${f.enabled ? '' : '<br><i>Disabled</i>'}`);
+    bounds.push([f.latitude, f.longitude]);
+  });
+  devices.forEach(d => {
+    L.circleMarker([d.latitude, d.longitude], { radius: 6, color: '#111827', weight: 2, fillColor: '#32d583', fillOpacity: 1 })
+      .addTo(map).bindPopup(`<b>${esc(d.name)}</b><br>${esc(d.group || '')}`);
+    bounds.push([d.latitude, d.longitude]);
+  });
+  if (bounds.length) map.fitBounds(L.latLngBounds(bounds).pad(0.3), { maxZoom: 15 });
+  else map.setView([20, 0], 2);
+  setTimeout(() => map.invalidateSize(), 60);
+  return map;
+}
+
+on('/geofences', async view => {
+  const draw = async () => {
+    const [fences, events, groups, devices] = await Promise.all([
+      api('/api/geofences'), api('/api/geofences/events?limit=60'), api('/api/devices/groups'), api('/api/devices')]);
+    const devs = devices.filter(d => d.latitude != null && d.longitude != null);
+    view.innerHTML = `<div class="page-head"><div><h1>Geofences</h1><div class="sub">Circular zones that raise an alert when a device enters or leaves. Checked on every location update.</div></div>
+      ${adminOnly('<button class="primary" id="newgeo">+ New geofence</button>')}</div>
+      <div class="panel flush"><div id="gmap" class="map tall"></div></div>
+      <div class="panel flush"><table><thead><tr><th>Zone</th><th>Radius</th><th>Applies to</th><th>Alerts</th><th>Status</th>${adminOnly('<th></th>')}</tr></thead><tbody>
+      ${fences.map(f => `<tr><td><b>${esc(f.name)}</b> <span class="dotsev" style="background:${GEO_COLOR[f.severity] || GEO_COLOR.warning}"></span></td>
+        <td>${f.radiusMeters >= 1000 ? (f.radiusMeters / 1000).toFixed(f.radiusMeters % 1000 ? 1 : 0) + ' km' : f.radiusMeters + ' m'}</td>
+        <td>${esc(f.group || 'All devices')}</td>
+        <td class="sub">${[f.alertOnEnter ? 'Enter' : '', f.alertOnExit ? 'Leave' : ''].filter(Boolean).join(' + ') || 'None'}</td>
+        <td>${f.enabled ? '<span class="badge ok">On</span>' : '<span class="badge">Off</span>'}</td>
+        ${adminOnly(`<td class="btn-row" style="justify-content:flex-end"><button class="small" data-edit="${f.id}">Edit</button><button class="small danger" data-del="${f.id}">Delete</button></td>`)}</tr>`).join('')
+        || `<tr><td colspan="6" class="empty">No geofences yet.${isAdmin() ? ' Create one to start tracking enter/leave.' : ''}</td></tr>`}</tbody></table></div>
+      <h3>Recent activity</h3>
+      <div class="panel flush"><table><thead><tr><th>Device</th><th>Zone</th><th>Event</th><th>When</th></tr></thead><tbody>
+      ${events.map(e => `<tr class="click" data-dev="${e.deviceId}"><td><b>${esc(e.deviceName)}</b></td><td>${esc(e.geofenceName)}</td>
+        <td>${e.type === 'ENTER' ? '<span class="badge ok">Entered</span>' : '<span class="badge warn">Left</span>'}</td><td>${ago(e.at)}</td></tr>`).join('')
+        || '<tr><td colspan="4" class="empty">No enter/leave events yet.</td></tr>'}</tbody></table></div>`;
+
+    renderGeofenceMap($('#gmap', view), fences, devs);
+    const center = fences[0] ? [fences[0].latitude, fences[0].longitude] : (devs[0] ? [devs[0].latitude, devs[0].longitude] : [20, 0]);
+    $('#newgeo') && $('#newgeo').addEventListener('click', () => editGeofence(null, groups, center, draw));
+    $$('[data-edit]', view).forEach(b => b.addEventListener('click', () => editGeofence(fences.find(f => f.id === +b.dataset.edit), groups, center, draw)));
+    $$('[data-del]', view).forEach(b => b.addEventListener('click', async () => {
+      const f = fences.find(x => x.id === +b.dataset.del);
+      if (!await confirmDialog('Delete geofence', `Delete "${esc(f.name)}" and its history?`, 'Delete', true)) return;
+      try { await api('/api/geofences/' + f.id, { method: 'DELETE' }); draw(); } catch (e) { fail(e); }
+    }));
+    $$('tr[data-dev]', view).forEach(tr => tr.addEventListener('click', () => go('/devices/' + tr.dataset.dev)));
+  };
+  await draw();
+  autoRefresh(draw);
+});
+
+async function editGeofence(f, groups, center, after) {
+  const isNew = !f;
+  f = f || { name: '', latitude: center[0], longitude: center[1], radiusMeters: 200, enabled: true, alertOnEnter: true, alertOnExit: true, group: '', severity: 'warning' };
+  const ok = await modal({
+    title: isNew ? 'New geofence' : 'Edit geofence', wide: true,
+    body: `<form id="gf">
+      <p class="muted" style="margin-top:0">Tap the map to place the centre, then set the radius.</p>
+      <div id="gedit" class="map" style="height:300px;margin-bottom:14px"></div>
+      <label class="field"><span>Name</span><input name="name" value="${esc(f.name)}" placeholder="e.g. Head office" required></label>
+      <label class="field"><span>Radius: <b id="rv">${f.radiusMeters}</b> m</span>
+        <input name="radius" type="range" min="25" max="5000" step="25" value="${Math.min(f.radiusMeters, 5000)}"></label>
+      <div class="grid cols-2">
+        <label class="field"><span>Applies to group</span><select name="group"><option value="">All devices</option>${groups.map(g => `<option ${g === f.group ? 'selected' : ''}>${esc(g)}</option>`).join('')}</select></label>
+        <label class="field"><span>Alert severity</span><select name="severity">${['info', 'warning', 'critical'].map(s => `<option value="${s}" ${s === f.severity ? 'selected' : ''}>${s[0].toUpperCase() + s.slice(1)}</option>`).join('')}</select></label>
+      </div>
+      <label class="check"><input type="checkbox" name="alertOnEnter" ${f.alertOnEnter ? 'checked' : ''}><span>Alert when a device enters</span></label>
+      <label class="check"><input type="checkbox" name="alertOnExit" ${f.alertOnExit ? 'checked' : ''}><span>Alert when a device leaves</span></label>
+      <label class="check"><input type="checkbox" name="enabled" ${f.enabled ? 'checked' : ''}><span>Zone is active</span></label>
+      <input type="hidden" name="lat" value="${f.latitude}"><input type="hidden" name="lng" value="${f.longitude}">
+    </form>`,
+    onOpen: m => {
+      const form = $('#gf', m);
+      let latlng = [f.latitude, f.longitude];
+      if (typeof L === 'undefined') { $('#gedit', m).innerHTML = '<p class="muted" style="padding:12px">Map library did not load — enter coordinates is unavailable.</p>'; return; }
+      const map = L.map($('#gedit', m), { zoomControl: true }).setView(latlng, isNew ? 13 : 15);
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map);
+      const sev = () => GEO_COLOR[form.severity.value] || GEO_COLOR.warning;
+      const marker = L.marker(latlng, { draggable: true }).addTo(map);
+      let circle = L.circle(latlng, { radius: +form.radius.value, color: sev(), weight: 2, fillOpacity: 0.12 }).addTo(map);
+      const setLL = ll => { latlng = [ll.lat, ll.lng]; form.lat.value = ll.lat; form.lng.value = ll.lng; marker.setLatLng(latlng); circle.setLatLng(latlng); };
+      map.on('click', e => setLL(e.latlng));
+      marker.on('dragend', () => setLL(marker.getLatLng()));
+      form.radius.addEventListener('input', () => { $('#rv', m).textContent = form.radius.value; circle.setRadius(+form.radius.value); });
+      form.severity.addEventListener('change', () => circle.setStyle({ color: sev() }));
+      setTimeout(() => map.invalidateSize(), 80);
+    },
+    actions: [{ label: 'Cancel' }, { label: 'Save geofence', cls: 'primary', handler: m => {
+      const form = $('#gf', m);
+      if (!form.name.value.trim()) { toast('Name is required', true); return false; }
+      const body = {
+        name: form.name.value.trim(), latitude: +form.lat.value, longitude: +form.lng.value, radiusMeters: +form.radius.value,
+        enabled: form.enabled.checked, alertOnEnter: form.alertOnEnter.checked, alertOnExit: form.alertOnExit.checked,
+        group: form.group.value || null, severity: form.severity.value
+      };
+      return api(isNew ? '/api/geofences' : '/api/geofences/' + f.id, { method: isNew ? 'POST' : 'PUT', body });
+    } }]
+  });
+  if (ok) { toast('Geofence saved'); after(); }
 }
 
 // ---------- app activity (fleet-wide install/uninstall feed) ----------

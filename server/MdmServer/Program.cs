@@ -35,6 +35,7 @@ builder.Services.AddHttpClient();
 builder.Services.AddSingleton<LiveHub>();
 builder.Services.AddSingleton<Firebase>();
 builder.Services.AddScoped<Alerts>();
+builder.Services.AddScoped<Geofencing>();
 builder.Services.AddScoped<ComplianceEngine>();
 builder.Services.AddHostedService<ComplianceWorker>();
 
@@ -146,6 +147,7 @@ EnrollmentApi.Map(app);
 AdminApi.Map(app);
 AgentApi.Map(app);
 ComplianceApi.Map(app);
+GeofencesApi.Map(app);
 app.MapGet("/api/live", (HttpContext ctx, LiveHub hub, ClaimsPrincipal user) => hub.Stream(ctx, user)).RequireAuthorization();
 
 app.MapFallback(async ctx =>

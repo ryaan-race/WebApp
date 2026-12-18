@@ -17,6 +17,8 @@ public class MdmDb(DbContextOptions<MdmDb> options) : DbContext(options)
     public DbSet<ComplianceViolation> Violations => Set<ComplianceViolation>();
     public DbSet<Alert> Alerts => Set<Alert>();
     public DbSet<AppEvent> AppEvents => Set<AppEvent>();
+    public DbSet<Geofence> Geofences => Set<Geofence>();
+    public DbSet<GeofenceEvent> GeofenceEvents => Set<GeofenceEvent>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder c)
     {
@@ -43,5 +45,7 @@ public class MdmDb(DbContextOptions<MdmDb> options) : DbContext(options)
         b.Entity<Alert>().HasIndex(a => new { a.Acknowledged, a.At });
         b.Entity<AppEvent>().HasIndex(e => new { e.DeviceId, e.At });
         b.Entity<AppEvent>().HasIndex(e => e.At);
+        b.Entity<GeofenceEvent>().HasIndex(e => new { e.DeviceId, e.At });
+        b.Entity<GeofenceEvent>().HasIndex(e => e.At);
     }
 }

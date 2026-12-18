@@ -94,7 +94,7 @@ public static class AgentApi
             return Results.Ok(new { deviceId = device.Id, deviceToken, deviceName = device.Name });
         }).RequireRateLimiting("agent");
 
-        g.MapPost("/checkin", async (CheckInRequest req, HttpContext ctx, MdmDb db, Audit audit, ComplianceEngine compliance, Firebase firebase, LiveHub live) =>
+        g.MapPost("/checkin", async (CheckInRequest req, HttpContext ctx, MdmDb db, Audit audit, ComplianceEngine compliance, Firebase firebase, LiveHub live, Geofencing geofencing) =>
         {
             var device = await Authenticate(ctx, db);
             if (device == null) return Results.Unauthorized();
@@ -154,6 +154,7 @@ public static class AgentApi
                         DeviceId = device.Id, Latitude = req.Location.Latitude, Longitude = req.Location.Longitude,
                         Accuracy = req.Location.Accuracy, At = at
                     });
+                    await geofencing.Evaluate(device, req.Location.Latitude, req.Location.Longitude, at);
                 }
             }
 

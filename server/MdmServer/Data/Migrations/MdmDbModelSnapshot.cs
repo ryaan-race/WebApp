@@ -332,6 +332,9 @@ namespace MdmServer.Data.Migrations
                     b.Property<string>("Imei")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("InsideGeofencesJson")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("InstalledAppsJson")
                         .HasColumnType("TEXT");
 
@@ -503,6 +506,83 @@ namespace MdmServer.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("EnrollmentTokens");
+                });
+
+            modelBuilder.Entity("MdmServer.Data.Geofence", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("AlertOnEnter")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("AlertOnExit")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("Enabled")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Group")
+                        .HasColumnType("TEXT");
+
+                    b.Property<double>("Latitude")
+                        .HasColumnType("REAL");
+
+                    b.Property<double>("Longitude")
+                        .HasColumnType("REAL");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("RadiusMeters")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Severity")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("Geofences");
+                });
+
+            modelBuilder.Entity("MdmServer.Data.GeofenceEvent", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("At")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("DeviceId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("GeofenceId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<double>("Latitude")
+                        .HasColumnType("REAL");
+
+                    b.Property<double>("Longitude")
+                        .HasColumnType("REAL");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("At");
+
+                    b.HasIndex("DeviceId", "At");
+
+                    b.ToTable("GeofenceEvents");
                 });
 
             modelBuilder.Entity("MdmServer.Data.LocationPoint", b =>

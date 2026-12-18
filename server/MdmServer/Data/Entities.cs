@@ -64,6 +64,8 @@ public class Device
     public DateTime? LocationAt { get; set; }
     public string? InstalledAppsJson { get; set; }
     public string? KioskPackage { get; set; }
+    /// <summary>JSON array of geofence ids the device is currently inside (for enter/exit detection).</summary>
+    public string? InsideGeofencesJson { get; set; }
 
     // Security signals
     public bool? IsRooted { get; set; }
@@ -174,6 +176,42 @@ public class LocationPoint
     public double Longitude { get; set; }
     public double? Accuracy { get; set; }
     public DateTime At { get; set; } = DateTime.UtcNow;
+}
+
+public class Geofence
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = "";
+    public double Latitude { get; set; }
+    public double Longitude { get; set; }
+    /// <summary>Radius of the circular zone, in metres.</summary>
+    public int RadiusMeters { get; set; } = 200;
+    public bool Enabled { get; set; } = true;
+    public bool AlertOnEnter { get; set; } = true;
+    public bool AlertOnExit { get; set; } = true;
+    /// <summary>Only applies to devices in this group; empty = all devices.</summary>
+    public string? Group { get; set; }
+    /// <summary>info | warning | critical — severity of the alert this zone raises.</summary>
+    public string Severity { get; set; } = "warning";
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+}
+
+public class GeofenceEvent
+{
+    public long Id { get; set; }
+    public Guid DeviceId { get; set; }
+    public int GeofenceId { get; set; }
+    /// <summary>ENTER | EXIT</summary>
+    public string Type { get; set; } = "";
+    public double Latitude { get; set; }
+    public double Longitude { get; set; }
+    public DateTime At { get; set; } = DateTime.UtcNow;
+}
+
+public static class GeofenceEventTypes
+{
+    public const string Enter = "ENTER";
+    public const string Exit = "EXIT";
 }
 
 public class AuditEntry
