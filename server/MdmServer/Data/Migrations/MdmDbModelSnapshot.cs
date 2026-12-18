@@ -826,6 +826,35 @@ namespace MdmServer.Data.Migrations
                     b.ToTable("Settings");
                 });
 
+            modelBuilder.Entity("MdmServer.Data.SmartGroup", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Description")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Match")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RulesJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("SmartGroups");
+                });
+
             modelBuilder.Entity("MdmServer.Data.Device", b =>
                 {
                     b.HasOne("MdmServer.Data.Policy", "Policy")

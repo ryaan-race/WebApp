@@ -22,6 +22,7 @@ public class MdmDb(DbContextOptions<MdmDb> options) : DbContext(options)
     public DbSet<ScheduledTask> ScheduledTasks => Set<ScheduledTask>();
     public DbSet<AppUsageDay> AppUsage => Set<AppUsageDay>();
     public DbSet<BatterySample> BatterySamples => Set<BatterySample>();
+    public DbSet<SmartGroup> SmartGroups => Set<SmartGroup>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder c)
     {

@@ -150,6 +150,7 @@ const ICONS = {
   menu: icon('<path d="M3 6h18M3 12h18M3 18h18"/>'),
   close: icon('<path d="M18 6L6 18M6 6l12 12"/>'),
   geofence: icon('<path d="M12 21s-6-5.3-6-10a6 6 0 1 1 12 0c0 4.7-6 10-6 10z"/><circle cx="12" cy="11" r="2.2"/>'),
+  groups: icon('<path d="M12 2l9 5-9 5-9-5 9-5z"/><path d="M3 12l9 5 9-5"/><path d="M3 17l9 5 9-5"/>'),
   schedule: icon('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>'),
   report: icon('<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h5"/>'),
   logout: icon('<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/>'),
@@ -159,10 +160,10 @@ const ICONS = {
 // Sidebar nav, grouped by section
 const NAV_GROUPS = [
   ['Monitor', [['overview', 'Overview'], ['devices', 'Devices'], ['alerts', 'Alerts'], ['compliance', 'Compliance'], ['geofences', 'Geofences']]],
-  ['Manage', [['policies', 'Policies'], ['apps', 'Apps'], ['app-events', 'App activity'], ['schedules', 'Scheduled tasks'], ['enrollment', 'Enrollment']]],
+  ['Manage', [['policies', 'Policies'], ['smart-groups', 'Smart groups'], ['apps', 'Apps'], ['app-events', 'App activity'], ['schedules', 'Scheduled tasks'], ['enrollment', 'Enrollment']]],
   ['System', [['reports', 'Reports'], ['audit', 'Audit log'], ['settings', 'Settings']]]
 ];
-const navIcon = { overview: 'overview', devices: 'devices', alerts: 'alerts', compliance: 'compliance', geofences: 'geofence', policies: 'policies', apps: 'apps', 'app-events': 'apps', schedules: 'schedule', enrollment: 'enroll', reports: 'report', audit: 'audit', settings: 'settings' };
+const navIcon = { overview: 'overview', devices: 'devices', alerts: 'alerts', compliance: 'compliance', geofences: 'geofence', policies: 'policies', 'smart-groups': 'groups', apps: 'apps', 'app-events': 'apps', schedules: 'schedule', enrollment: 'enroll', reports: 'report', audit: 'audit', settings: 'settings' };
 
 // ---------- auth screens ----------
 async function renderLogin() {
@@ -1371,6 +1372,141 @@ async function editGeofence(f, groups, center, after) {
   if (ok) { toast('Geofence saved'); after(); }
 }
 
+// ---------- smart (dynamic) device groups ----------
+const SG_OPS = {
+  text: { eq: 'is', neq: 'is not', contains: 'contains' },
+  select: { eq: 'is', neq: 'is not' },
+  number: { eq: '=', lt: '<', gt: '>' },
+  bool: { isTrue: 'is yes', isFalse: 'is no' }
+};
+let SG_FIELDS = null;
+const sgType = key => (SG_FIELDS.find(f => f.key === key) || SG_FIELDS[0]).type;
+
+on('/smart-groups', async view => {
+  const draw = async () => {
+    if (!SG_FIELDS) SG_FIELDS = (await api('/api/smart-groups/fields')).fields;
+    const [groups, devGroups] = await Promise.all([api('/api/smart-groups'), api('/api/devices/groups')]);
+    view.innerHTML = `<div class="page-head"><div><h1>Smart groups</h1><div class="sub">Groups whose members are worked out live from device state — no manual assignment. Membership updates as devices check in.</div></div>
+      ${adminOnly('<button class="primary" id="newsg">+ New smart group</button>')}</div>
+      <div class="cards">
+      ${groups.map(g => `<div class="panel sg-card"><div class="sg-top"><div><h2 style="margin:0">${esc(g.name)}</h2>
+        ${g.description ? `<div class="sub">${esc(g.description)}</div>` : ''}</div>
+        <div class="sg-count" title="Devices matching now">${g.memberCount}</div></div>
+        <div class="sg-rules">${g.rules.map(r => `<span class="chip">${sgRuleText(r)}</span>`).join(g.match === 'any' ? '<span class="sg-join">or</span>' : '<span class="sg-join">and</span>') || '<span class="muted">No rules</span>'}</div>
+        <div class="btn-row" style="margin-top:12px"><button class="small" data-view="${g.id}">View ${g.memberCount} device${g.memberCount === 1 ? '' : 's'}</button>
+          ${adminOnly(`<button class="small" data-edit="${g.id}">Edit</button><button class="small danger" data-del="${g.id}">Delete</button>`)}</div></div>`).join('')
+        || `<div class="panel empty">No smart groups yet.${isAdmin() ? ' Create one to auto-group devices by OS, battery, compliance and more.' : ''}</div>`}
+      </div>`;
+    $('#newsg') && $('#newsg').addEventListener('click', () => editSmartGroup(null, devGroups, draw));
+    $$('[data-edit]', view).forEach(b => b.addEventListener('click', () => editSmartGroup(groups.find(g => g.id === +b.dataset.edit), devGroups, draw)));
+    $$('[data-view]', view).forEach(b => b.addEventListener('click', () => viewSmartGroup(+b.dataset.view)));
+    $$('[data-del]', view).forEach(b => b.addEventListener('click', async () => {
+      const g = groups.find(x => x.id === +b.dataset.del);
+      if (!await confirmDialog('Delete smart group', `Delete "${esc(g.name)}"? Devices are not affected — only the group definition is removed.`, 'Delete', true)) return;
+      try { await api('/api/smart-groups/' + g.id, { method: 'DELETE' }); draw(); } catch (e) { fail(e); }
+    }));
+  };
+  await draw();
+  autoRefresh(draw);
+});
+
+function sgRuleText(r) {
+  const f = SG_FIELDS.find(x => x.key === r.field);
+  const label = f ? f.label : r.field;
+  const opl = (SG_OPS[f ? f.type : 'text'] || {})[r.op] || r.op;
+  return (f && f.type === 'bool') ? `${esc(label)} ${esc(opl)}` : `${esc(label)} ${esc(opl)} ${esc(r.value || '')}`;
+}
+
+async function viewSmartGroup(id) {
+  let g;
+  try { g = await api('/api/smart-groups/' + id); } catch (e) { return fail(e); }
+  await modal({
+    title: g.name, wide: true,
+    body: `${g.description ? `<p class="muted" style="margin-top:0">${esc(g.description)}</p>` : ''}
+      <div class="sg-rules" style="margin-bottom:14px">${g.rules.map(r => `<span class="chip">${sgRuleText(r)}</span>`).join(g.match === 'any' ? '<span class="sg-join">or</span>' : '<span class="sg-join">and</span>')}</div>
+      <div class="panel flush" style="max-height:52vh;overflow:auto"><table><thead><tr><th>Device</th><th>Model</th><th>Android</th><th>Battery</th><th>Status</th></tr></thead><tbody>
+      ${g.members.map(d => `<tr class="click" data-dev="${d.id}"><td><b>${esc(d.name)}</b>${d.group ? `<div class="sub">${esc(d.group)}</div>` : ''}</td>
+        <td class="sub">${esc([d.manufacturer, d.model].filter(Boolean).join(' ') || '—')}</td><td>${esc(d.androidVersion || '—')}</td>
+        <td>${d.batteryLevel != null ? d.batteryLevel + '%' : '—'}</td>
+        <td>${d.online ? '<span class="badge ok">Online</span>' : '<span class="badge">Offline</span>'} ${d.compliant ? '' : '<span class="badge warn">Non-compliant</span>'}</td></tr>`).join('')
+        || '<tr><td colspan="5" class="empty">No devices match right now.</td></tr>'}</tbody></table></div>`,
+    onOpen: m => $$('tr[data-dev]', m).forEach(tr => tr.addEventListener('click', () => { $('#modal-root').innerHTML = ''; go('/devices/' + tr.dataset.dev); })),
+    actions: [{ label: 'Close', cls: 'primary' }]
+  });
+}
+
+async function editSmartGroup(g, devGroups, after) {
+  const isNew = !g;
+  const rules = (g && g.rules ? g.rules.map(r => ({ ...r })) : [{ field: 'androidApi', op: 'lt', value: '29' }]);
+  let match = (g && g.match) || 'all';
+
+  const valueControl = r => {
+    const t = sgType(r.field);
+    if (t === 'bool') return '';
+    if (t === 'select') return `<select class="sg-val"><option value="">—</option>${devGroups.map(x => `<option ${x === r.value ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>`;
+    return `<input class="sg-val" type="${t === 'number' ? 'number' : 'text'}" value="${esc(r.value || '')}" placeholder="${t === 'number' ? 'value' : 'text'}">`;
+  };
+  const opControl = r => {
+    const ops = SG_OPS[sgType(r.field)];
+    return `<select class="sg-op">${Object.entries(ops).map(([v, l]) => `<option value="${v}" ${v === r.op ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
+  };
+  const rowHtml = (r, i) => `<div class="sg-row" data-i="${i}">
+    <select class="sg-field">${SG_FIELDS.map(f => `<option value="${f.key}" ${f.key === r.field ? 'selected' : ''}>${esc(f.label)}</option>`).join('')}</select>
+    ${opControl(r)}${valueControl(r)}
+    <button type="button" class="icon-btn-sm sg-rm" title="Remove">✕</button></div>`;
+
+  const ok = await modal({
+    title: isNew ? 'New smart group' : 'Edit smart group', wide: true,
+    body: `<form id="sgf">
+      <label class="field"><span>Name</span><input name="name" value="${esc(g ? g.name : '')}" placeholder="e.g. Needs OS update" required></label>
+      <label class="field"><span>Description (optional)</span><input name="description" value="${esc(g ? g.description || '' : '')}" placeholder="What this group is for"></label>
+      <label class="field"><span>Match</span><select name="match"><option value="all" ${match === 'all' ? 'selected' : ''}>All rules (AND)</option><option value="any" ${match === 'any' ? 'selected' : ''}>Any rule (OR)</option></select></label>
+      <div class="sg-head"><span>Rules</span><button type="button" class="small" id="sgadd">+ Add rule</button></div>
+      <div id="sgrules"></div>
+      <div class="sg-preview" id="sgprev">—</div>
+    </form>`,
+    onOpen: m => {
+      const form = $('#sgf', m), host = $('#sgrules', m);
+      const render = () => { host.innerHTML = rules.map(rowHtml).join(''); wire(); preview(); };
+      const readRow = (el, i) => {
+        rules[i].field = $('.sg-field', el).value;
+        // keep op/value valid for the (possibly new) field type
+        const ops = Object.keys(SG_OPS[sgType(rules[i].field)]);
+        const opSel = $('.sg-op', el); if (opSel && ops.includes(opSel.value)) rules[i].op = opSel.value; else rules[i].op = ops[0];
+        const valEl = $('.sg-val', el); rules[i].value = valEl ? valEl.value : '';
+      };
+      const wire = () => $$('.sg-row', host).forEach(el => {
+        const i = +el.dataset.i;
+        $('.sg-field', el).addEventListener('change', () => { readRow(el, i); render(); });
+        const op = $('.sg-op', el); op && op.addEventListener('change', () => { rules[i].op = op.value; preview(); });
+        const val = $('.sg-val', el); val && val.addEventListener('input', () => { rules[i].value = val.value; preview(); });
+        $('.sg-rm', el).addEventListener('click', () => { rules.splice(i, 1); if (!rules.length) rules.push({ field: 'androidApi', op: 'lt', value: '29' }); render(); });
+      });
+      let pvTimer;
+      const preview = () => {
+        clearTimeout(pvTimer);
+        pvTimer = setTimeout(async () => {
+          try {
+            const r = await api('/api/smart-groups/preview', { method: 'POST', body: { match: form.match.value, rules } });
+            $('#sgprev', m).textContent = `Matches ${r.memberCount} device${r.memberCount === 1 ? '' : 's'} right now`;
+            $('#sgprev', m).classList.remove('bad');
+          } catch (e) { $('#sgprev', m).textContent = (e && e.message) || 'Check the rules'; $('#sgprev', m).classList.add('bad'); }
+        }, 250);
+      };
+      form.match.addEventListener('change', preview);
+      $('#sgadd', m).addEventListener('click', () => { rules.push({ field: 'batteryLevel', op: 'lt', value: '20' }); render(); });
+      render();
+    },
+    actions: [{ label: 'Cancel' }, { label: isNew ? 'Create group' : 'Save', cls: 'primary', handler: m => {
+      const form = $('#sgf', m);
+      if (!form.name.value.trim()) { toast('Name is required', true); return false; }
+      const body = { name: form.name.value.trim(), description: form.description.value.trim() || null, match: form.match.value, rules };
+      return api(isNew ? '/api/smart-groups' : '/api/smart-groups/' + g.id, { method: isNew ? 'POST' : 'PUT', body });
+    } }]
+  });
+  if (ok) { toast('Smart group saved'); after(); }
+}
+
 // ---------- scheduled tasks (recurring commands) ----------
 const SCHED_CMD = { SYNC: 'Sync now', LOCATE: 'Get location', LOCK: 'Lock screen', REBOOT: 'Reboot', RING: 'Ring / play sound', MESSAGE: 'Show message' };
 const pad2 = n => String(n).padStart(2, '0');
@@ -1699,6 +1835,7 @@ const TOUR_STEPS = [
   { nav: 'compliance', title: 'Compliance', text: 'Rules every device is checked against, with automatic actions after a grace period.' },
   { nav: 'geofences', title: 'Geofences', text: 'Draw map zones that raise an alert when a device enters or leaves.' },
   { nav: 'policies', title: 'Policies', text: 'Passcode rules, restrictions, kiosk mode, blocked apps and Wi-Fi — applied to groups of devices.' },
+  { nav: 'smart-groups', title: 'Smart groups', text: 'Auto-group devices by live rules — OS version, battery, compliance, root status and more. Membership updates itself.' },
   { nav: 'schedules', title: 'Scheduled tasks', text: 'Run commands automatically — a nightly sync, a morning reboot, or reminder messages.' },
   { nav: 'enrollment', title: 'Enrollment', text: 'Generate a QR code to enroll a new phone as a fully-managed device.' },
   { nav: 'reports', title: 'Reports', text: 'Fleet summaries, breakdowns, and CSV / PDF export — including a full audit-log download.' },

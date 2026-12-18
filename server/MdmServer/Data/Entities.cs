@@ -250,6 +250,22 @@ public class AuditEntry
     public string? Ip { get; set; }
 }
 
+/// <summary>
+/// A smart (dynamic) device group: membership is computed from rules evaluated against
+/// live device state, not assigned by hand. RulesJson is a JSON array of {field,op,value}.
+/// </summary>
+public class SmartGroup
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = "";
+    public string? Description { get; set; }
+    /// <summary>"all" = every rule must match, "any" = at least one.</summary>
+    public string Match { get; set; } = "all";
+    /// <summary>JSON array of rules: [{"field":"androidApi","op":"lt","value":"29"}, …].</summary>
+    public string RulesJson { get; set; } = "[]";
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+}
+
 public class AppEvent
 {
     public long Id { get; set; }
