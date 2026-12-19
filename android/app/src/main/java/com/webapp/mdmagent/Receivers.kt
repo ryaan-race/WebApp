@@ -26,10 +26,12 @@ class AdminReceiver : DeviceAdminReceiver() {
         @Suppress("DEPRECATION")
         val extras = intent.getParcelableExtra<PersistableBundle>(DevicePolicyManager.EXTRA_PROVISIONING_ADMIN_EXTRAS_BUNDLE)
         Provisioning.saveExtras(context, extras)
+        Provisioning.beacon(context, "provisioning_complete")
         Provisioning.onBecameOwner(context)
     }
 
     override fun onEnabled(context: Context, intent: Intent) {
+        Provisioning.beacon(context, "admin_enabled")
         if (Dpm.isDeviceOwner(context)) Provisioning.onBecameOwner(context)
     }
 }
@@ -66,17 +68,21 @@ object Provisioning {
     fun beacon(context: Context, step: String) {
         val base = Prefs(context).serverUrl?.trimEnd('/') ?: return
         val token = Prefs(context).enrollmentToken ?: Prefs(context).deviceToken ?: ""
-        Thread {
+        // Block briefly (join) so the request actually completes before the provisioning activity
+        // finishes and the process is torn down — otherwise the breadcrumb never reaches the server.
+        val t = Thread {
             runCatching {
                 val url = URL("$base/api/agent/beacon?step=${URLEncoder.encode(step, "UTF-8")}" +
                     "&token=${URLEncoder.encode(token.take(12), "UTF-8")}")
                 (url.openConnection() as HttpURLConnection).run {
-                    connectTimeout = 4000; readTimeout = 4000; requestMethod = "GET"
+                    connectTimeout = 3000; readTimeout = 3000; requestMethod = "GET"
                     responseCode
                     disconnect()
                 }
             }
-        }.start()
+        }
+        t.start()
+        runCatching { t.join(3500) }
     }
 }
 

@@ -49,6 +49,7 @@ class PolicyComplianceActivity : Activity() {
         // work hiccups; onBecameOwner only schedules background work and never throws.
         setResult(RESULT_OK)
         runCatching { Provisioning.onBecameOwner(this) }
+        Provisioning.beacon(this, "compliance_ok")
         finish()
     }
 }
