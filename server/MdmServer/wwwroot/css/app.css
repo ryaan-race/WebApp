@@ -373,6 +373,48 @@ td.btn-row > * + * { margin-left: 6px; }
 .tour-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .tour-count { color: var(--faint); font-size: 12px; font-variant-numeric: tabular-nums; }
 
+/* ---- Dark mode ---- */
+[data-theme="dark"] {
+  --bg: #0d1218; --panel: #161d27; --border: #273140; --text: #e6eaf0; --muted: #95a1b2; --faint: #6a7686;
+  --accent-soft: rgba(37,99,235,.20);
+  --ok: #2ecc8f; --ok-soft: rgba(46,204,143,.16);
+  --warn: #f0a04b; --warn-soft: rgba(240,160,75,.16);
+  --bad: #f06a5f; --bad-soft: rgba(240,106,95,.18);
+  --shadow: 0 1px 2px rgba(0,0,0,.3), 0 2px 6px rgba(0,0,0,.35);
+  color-scheme: dark;
+}
+[data-theme="dark"] th { background: #1b2430; }
+[data-theme="dark"] tbody tr.click:hover { background: #1b2430; }
+[data-theme="dark"] button, [data-theme="dark"] .btn { background: #1e2733; }
+[data-theme="dark"] button:hover, [data-theme="dark"] .btn:hover { background: #273140; }
+[data-theme="dark"] button.primary { color: #fff; }
+[data-theme="dark"] button.primary:hover { filter: brightness(1.08); }
+[data-theme="dark"] button.danger { border-color: rgba(240,106,95,.4); }
+[data-theme="dark"] button.ghost { background: transparent; }
+[data-theme="dark"] input, [data-theme="dark"] select, [data-theme="dark"] textarea { background: #10161e; }
+[data-theme="dark"] .icon-btn { background: #1e2733; }
+[data-theme="dark"] .badge { background: #273140; color: #aab4c2; }
+[data-theme="dark"] .meter, [data-theme="dark"] .bars .bar-row .track { background: #273140; }
+[data-theme="dark"] .modal, [data-theme="dark"] .tour-pop { background: var(--panel); }
+[data-theme="dark"] .notice.info { color: #93b4ff; }
+[data-theme="dark"] .auth-form input { background: #10161e; }
+[data-theme="dark"] .auth-form .btn.sso { background: #1e2733; }
+[data-theme="dark"] .sg-rm { background: #1e2733; }
+[data-theme="dark"] .map { background: #10161e; }
+[data-theme="dark"] pre.code { background: #060b12; }
+/* Theme toggle button in the sidebar footer */
+.theme-btn { display: flex; align-items: center; gap: 9px; color: #8893a3; font-size: 12.5px; font-weight: 500; padding: 9px 10px; border-radius: 9px; cursor: pointer; border: 1px dashed rgba(255,255,255,.12); background: transparent; width: 100%; }
+.theme-btn:hover { color: #fff; background: rgba(255,255,255,.05); }
+.theme-btn svg { width: 16px; height: 16px; flex: none; }
+.theme-btn .ci { display: inline-grid; place-items: center; }
+.theme-btn .moon-ic { display: none; }
+[data-theme="dark"] .theme-btn .sun-ic { display: none; }
+[data-theme="dark"] .theme-btn .moon-ic { display: inline-grid; }
+@media (min-width: 821px) {
+  body.side-collapsed .theme-btn { justify-content: center; width: 46px; padding: 10px; align-self: center; }
+  body.side-collapsed .theme-btn .lbl { display: none; }
+}
+
 /* ---- Print / Save as PDF (used by the Reports page) ---- */
 @media print {
   .side, .topbar, .side-scrim, .no-print, .page-head button { display: none !important; }

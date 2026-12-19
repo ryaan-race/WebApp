@@ -58,19 +58,21 @@ class CommandExecutor(private val context: Context, private val api: ApiClient) 
             "UNHIDE_APP" -> hide(payload.getString("packageName"), false)
             "CLEAR_APP_DATA" -> clearData(payload.getString("packageName"))
             "KIOSK_ON" -> {
-                val pkg = payload.getString("packageName")
-                prefs.kioskFromCommand = pkg
+                val arr = payload.optJSONArray("packages")
+                val pkgs = if (arr != null) (0 until arr.length()).map { arr.optString(it).trim() }.filter { it.isNotEmpty() }
+                           else listOf(payload.getString("packageName"))
+                prefs.kioskFromCommand = pkgs.joinToString(",")
                 if (prefs.lostMode) CommandOutcome(true, "Saved; kiosk starts when lost mode is turned off")
                 else {
-                    val err = Kiosk.apply(context, Kiosk.effectivePackage(context, currentPolicyKiosk()))
-                    if (err != null) { prefs.kioskFromCommand = null; CommandOutcome(false, err) } else CommandOutcome(true, "Kiosk mode on: $pkg")
+                    val err = Kiosk.apply(context, Kiosk.effectivePackages(context, currentPolicyKiosk()))
+                    if (err != null) { prefs.kioskFromCommand = null; CommandOutcome(false, err) } else CommandOutcome(true, "Kiosk mode on: ${pkgs.joinToString(", ")}")
                 }
             }
             "KIOSK_OFF" -> {
                 prefs.kioskFromCommand = null
-                val policyKiosk = currentPolicyKiosk()
-                Kiosk.apply(context, policyKiosk)
-                if (policyKiosk != null) CommandOutcome(false, "Kiosk is required by the policy; change the policy to turn it off.")
+                val policyPkgs = currentPolicyKiosk()
+                Kiosk.apply(context, policyPkgs)
+                if (policyPkgs.isNotEmpty()) CommandOutcome(false, "Kiosk is required by the policy; change the policy to turn it off.")
                 else CommandOutcome(true, "Kiosk mode off")
             }
             "LOST_MODE_ON" -> {
@@ -107,9 +109,9 @@ class CommandExecutor(private val context: Context, private val api: ApiClient) 
         CommandOutcome(false, e.message ?: e.javaClass.simpleName)
     }
 
-    private fun currentPolicyKiosk(): String? = prefs.policyJson?.let {
-        JSONObject(it).optString("kioskPackage").takeIf { s -> s.isNotBlank() && s != "null" }
-    }
+    private fun currentPolicyKiosk(): List<String> = prefs.policyJson?.let {
+        Kiosk.packagesFrom(JSONObject(it))
+    } ?: emptyList()
 
     private fun resetPassword(payload: JSONObject): CommandOutcome {
         val token = prefs.resetPasswordToken?.let { android.util.Base64.decode(it, android.util.Base64.NO_WRAP) }

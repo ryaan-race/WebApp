@@ -100,16 +100,28 @@ public class Alerts(MdmDb db, LiveHub live, IHttpClientFactory http, ILogger<Ale
         await client.SendMailAsync(msg);
     }
 
-    /// <summary>Sends one HTML email (with a plain-text fallback). Throws on failure.</summary>
-    public static async Task SendHtmlEmail(string host, int port, bool ssl, string? user, string? pass, string from, string to, string subject, string html, string? textFallback = null)
+    /// <summary>Sends one HTML email (with a plain-text fallback), optionally with file attachments. Throws on failure.</summary>
+    public static async Task SendHtmlEmail(string host, int port, bool ssl, string? user, string? pass, string from, string to, string subject, string html, string? textFallback = null, IEnumerable<(string name, byte[] bytes, string contentType)>? attachments = null)
     {
         using var msg = new MailMessage { From = new MailAddress(from), Subject = subject, Body = textFallback ?? "Open this message in an HTML-capable mail client.", IsBodyHtml = false };
         foreach (var addr in to.Split(new[] { ',', ';' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
             msg.To.Add(addr);
         var htmlView = AlternateView.CreateAlternateViewFromString(html, Encoding.UTF8, "text/html");
         msg.AlternateViews.Add(htmlView);
-        using var client = new SmtpClient(host, port) { EnableSsl = ssl, DeliveryMethod = SmtpDeliveryMethod.Network };
-        if (!string.IsNullOrWhiteSpace(user)) client.Credentials = new NetworkCredential(user, pass);
-        await client.SendMailAsync(msg);
+        var streams = new List<Stream>();
+        if (attachments != null)
+            foreach (var (name, bytes, contentType) in attachments)
+            {
+                var ms = new MemoryStream(bytes);
+                streams.Add(ms);
+                msg.Attachments.Add(new Attachment(ms, name, contentType));
+            }
+        try
+        {
+            using var client = new SmtpClient(host, port) { EnableSsl = ssl, DeliveryMethod = SmtpDeliveryMethod.Network };
+            if (!string.IsNullOrWhiteSpace(user)) client.Credentials = new NetworkCredential(user, pass);
+            await client.SendMailAsync(msg);
+        }
+        finally { foreach (var s in streams) s.Dispose(); }
     }
 }

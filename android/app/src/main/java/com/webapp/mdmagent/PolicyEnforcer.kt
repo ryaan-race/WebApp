@@ -132,8 +132,8 @@ object PolicyEnforcer {
         // Kiosk (policy wins over a manual KIOSK_ON command)
         // Lost mode owns the screen; kiosk is restored when lost mode ends.
         if (!lost) step("Kiosk") {
-            val policyKiosk = s.optString("kioskPackage").takeIf { it.isNotBlank() && it != "null" }
-            Kiosk.apply(context, Kiosk.effectivePackage(context, policyKiosk))?.let { throw IllegalStateException(it) }
+            val policyPkgs = Kiosk.packagesFrom(s)
+            Kiosk.apply(context, Kiosk.effectivePackages(context, policyPkgs))?.let { throw IllegalStateException(it) }
         }
 
         return errors
@@ -169,7 +169,7 @@ object PolicyEnforcer {
     fun clearAll(context: Context) {
         val dpm = Dpm.get(context)
         val admin = Dpm.admin(context)
-        runCatching { Kiosk.apply(context, null) }
+        runCatching { Kiosk.apply(context, emptyList()) }
         runCatching { dpm.setCameraDisabled(admin, false) }
         runCatching { dpm.setScreenCaptureDisabled(admin, false) }
         runCatching { dpm.setStatusBarDisabled(admin, false) }

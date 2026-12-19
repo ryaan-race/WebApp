@@ -100,6 +100,17 @@ public static class SettingKeys
     public const string CompanyPhone = "CompanyPhone";
     public const string CompanyEmail = "CompanyEmail";
     public const string CompanyWebsite = "CompanyWebsite";
+    // --- Data retention (auto-pruning of old history) ---
+    public const string RetentionEnabled = "RetentionEnabled";   // "1" = prune old history automatically
+    public const string RetentionDays = "RetentionDays";         // keep history this many days (default 90)
+    public const string RetentionLastAt = "RetentionLastAt";     // UTC of the last prune run
+    // --- Scheduled emailed fleet report ---
+    public const string ReportEmailEnabled = "ReportEmailEnabled";       // "1" = email the fleet report on a schedule
+    public const string ReportEmailTo = "ReportEmailTo";                 // recipient(s)
+    public const string ReportEmailFrequency = "ReportEmailFrequency";   // daily | weekly
+    public const string ReportEmailHour = "ReportEmailHour";             // hour of day (0-23, UTC)
+    public const string ReportEmailDow = "ReportEmailDow";               // day of week for weekly (0=Sun .. 6=Sat)
+    public const string ReportEmailLastAt = "ReportEmailLastAt";         // UTC of the last report sent
 }
 
 public static class AgentInfo

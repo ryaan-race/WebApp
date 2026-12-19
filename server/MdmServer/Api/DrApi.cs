@@ -11,6 +11,7 @@ namespace MdmServer.Api;
 public static class DrApi
 {
     public record DrSettingsRequest(bool Enabled, int? IntervalHours, int? Retention);
+    public record RetentionRequest(bool Enabled, int? Days);
 
     public static void Map(WebApplication app)
     {
@@ -69,6 +70,34 @@ public static class DrApi
             audit.Log("backup.settings", null, req.Enabled ? $"on, every {req.IntervalHours ?? 24}h, keep {req.Retention ?? 7}" : "off");
             await db.SaveChangesAsync();
             return Results.Ok();
+        });
+
+        // ---- Data retention (auto-pruning of old history) ----
+        g.MapGet("/retention", async (SettingsStore s, RetentionPruner pruner) => new
+        {
+            enabled = await s.Get(SettingKeys.RetentionEnabled) == "1",
+            days = await pruner.Days(),
+            lastRunAt = await s.Get(SettingKeys.RetentionLastAt),
+            defaultDays = RetentionPruner.DefaultDays,
+        });
+
+        g.MapPut("/retention", async (RetentionRequest req, SettingsStore s, Audit audit, MdmDb db) =>
+        {
+            var days = Math.Clamp(req.Days ?? RetentionPruner.DefaultDays, 7, 3650);
+            await s.Set(SettingKeys.RetentionEnabled, req.Enabled ? "1" : null);
+            await s.Set(SettingKeys.RetentionDays, days.ToString());
+            audit.Log("retention.settings", null, req.Enabled ? $"on, keep {days} days" : "off");
+            await db.SaveChangesAsync();
+            return Results.Ok();
+        });
+
+        g.MapPost("/retention/run", async (RetentionPruner pruner, SettingsStore s, Audit audit, MdmDb db) =>
+        {
+            var (total, byTable) = await pruner.Prune();
+            await s.Set(SettingKeys.RetentionLastAt, DateTime.UtcNow.ToString("O"));
+            audit.Log("retention.pruned", null, $"{total} rows");
+            await db.SaveChangesAsync();
+            return Results.Ok(new { total, byTable });
         });
     }
 

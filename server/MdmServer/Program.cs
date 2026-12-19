@@ -42,11 +42,15 @@ builder.Services.AddScoped<ComplianceEngine>();
 builder.Services.AddScoped<BackupService>();
 builder.Services.AddScoped<HealthMonitor>();
 builder.Services.AddScoped<HealthEmailSender>();
+builder.Services.AddScoped<RetentionPruner>();
+builder.Services.AddScoped<ReportEmailSender>();
 builder.Services.AddHostedService<ComplianceWorker>();
 builder.Services.AddHostedService<ScheduledTaskWorker>();
 builder.Services.AddHostedService<SiemForwarder>();
 builder.Services.AddHostedService<BackupScheduler>();
 builder.Services.AddHostedService<HealthEmailScheduler>();
+builder.Services.AddHostedService<RetentionService>();
+builder.Services.AddHostedService<ReportEmailScheduler>();
 
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase);
 

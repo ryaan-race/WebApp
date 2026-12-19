@@ -42,8 +42,12 @@ public class PolicySettings
     public List<int> RequiredAppIds { get; set; } = new();
     /// <summary>Package names hidden from the user.</summary>
     public List<string> BlockedPackages { get; set; } = new();
-    /// <summary>When set, device is locked to this app (kiosk / lock task mode).</summary>
+    /// <summary>When set, device is locked to this app (kiosk / lock task mode).
+    /// Kept for backward compatibility; the first entry of <see cref="KioskPackages"/> mirrors it.</summary>
     public string? KioskPackage { get; set; }
+    /// <summary>Apps the device is locked to in kiosk mode. The first is the primary (home) app;
+    /// the user can switch between the listed apps but cannot leave. Empty = normal use.</summary>
+    public List<string> KioskPackages { get; set; } = new();
 
     // Location & reporting
     public bool LocationTracking { get; set; } = true;

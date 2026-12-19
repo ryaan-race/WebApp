@@ -17,24 +17,38 @@ import android.os.Bundle
  */
 object Kiosk {
 
-    fun effectivePackage(context: Context, policyKiosk: String?): String? =
-        policyKiosk?.takeIf { it.isNotBlank() } ?: Prefs(context).kioskFromCommand
+    /** The kiosk apps that should be active: the policy's list wins, else a manual KIOSK_ON command. */
+    fun effectivePackages(context: Context, policyPackages: List<String>): List<String> =
+        if (policyPackages.isNotEmpty()) policyPackages
+        else (Prefs(context).kioskFromCommand ?: "").split(",").map { it.trim() }.filter { it.isNotEmpty() }
 
-    /** Brings the device to the wanted kiosk state. Returns an error message or null. */
-    fun apply(context: Context, pkg: String?): String? {
-        val prefs = Prefs(context)
-        if (pkg == prefs.kioskActive) {
-            if (pkg != null) launch(context)
-            return null
-        }
-        return if (pkg == null) { stop(context); null } else start(context, pkg)
+    /** Parses a kiosk package list from a policy/command JSON object: prefers the "kioskPackages"
+     * array, falling back to the single "kioskPackage" string. */
+    fun packagesFrom(json: org.json.JSONObject): List<String> {
+        val arr = json.optJSONArray("kioskPackages")
+        if (arr != null) return (0 until arr.length()).map { arr.optString(it).trim() }.filter { it.isNotEmpty() }
+        val one = json.optString("kioskPackage").takeIf { it.isNotBlank() && it != "null" }
+        return if (one != null) listOf(one) else emptyList()
     }
 
-    private fun start(context: Context, pkg: String): String? {
-        if (context.packageManager.getLaunchIntentForPackage(pkg) == null) return "Kiosk app $pkg is not installed."
+    /** Brings the device to the wanted kiosk state. Returns an error message or null. */
+    fun apply(context: Context, packages: List<String>): String? {
+        val prefs = Prefs(context)
+        val joined = packages.joinToString(",")
+        if (joined == (prefs.kioskActive ?: "")) {
+            if (packages.isNotEmpty()) launch(context)
+            return null
+        }
+        return if (packages.isEmpty()) { stop(context); null } else start(context, packages)
+    }
+
+    private fun start(context: Context, packages: List<String>): String? {
+        val primary = packages.first()
+        if (context.packageManager.getLaunchIntentForPackage(primary) == null) return "Kiosk app $primary is not installed."
         val dpm = Dpm.get(context)
         val admin = Dpm.admin(context)
-        dpm.setLockTaskPackages(admin, arrayOf(context.packageName, pkg))
+        val allowed = (listOf(context.packageName) + packages).distinct().toTypedArray()
+        dpm.setLockTaskPackages(admin, allowed)
         if (Build.VERSION.SDK_INT >= 28) dpm.setLockTaskFeatures(admin, DevicePolicyManager.LOCK_TASK_FEATURE_GLOBAL_ACTIONS)
         val home = ComponentName(context, KioskActivity::class.java)
         context.packageManager.setComponentEnabledSetting(home, PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP)
@@ -43,7 +57,7 @@ object Kiosk {
             addCategory(Intent.CATEGORY_DEFAULT)
         }
         dpm.addPersistentPreferredActivity(admin, filter, home)
-        Prefs(context).kioskActive = pkg
+        Prefs(context).kioskActive = packages.joinToString(",")
         launch(context)
         return null
     }
@@ -77,7 +91,7 @@ class KioskActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        val pkg = Prefs(this).kioskActive
+        val pkg = (Prefs(this).kioskActive ?: "").split(",").map { it.trim() }.firstOrNull { it.isNotEmpty() }
         if (pkg == null) { finish(); return }
         runCatching { startLockTask() }
         val launch = packageManager.getLaunchIntentForPackage(pkg) ?: return

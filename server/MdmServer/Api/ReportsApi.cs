@@ -9,9 +9,46 @@ namespace MdmServer.Api;
 
 public static class ReportsApi
 {
+    public record ReportEmailSettings(bool Enabled, string? To, string? Frequency, int? Hour, int? Dow);
+
     public static void Map(WebApplication app)
     {
         var g = app.MapGroup("/api/reports").RequireAuthorization();
+
+        // ---- Scheduled emailed fleet report (admin-only) ----
+        g.MapGet("/email", async (SettingsStore s) => Results.Ok(new
+        {
+            enabled = await s.Get(SettingKeys.ReportEmailEnabled) == "1",
+            to = await s.Get(SettingKeys.ReportEmailTo) ?? await s.Get(SettingKeys.SmtpTo),
+            frequency = await s.Get(SettingKeys.ReportEmailFrequency) ?? "weekly",
+            hour = int.TryParse(await s.Get(SettingKeys.ReportEmailHour), out var h) ? h : 8,
+            dow = int.TryParse(await s.Get(SettingKeys.ReportEmailDow), out var d) ? d : 1,
+            lastSentAt = await s.Get(SettingKeys.ReportEmailLastAt),
+            smtpConfigured = !string.IsNullOrWhiteSpace(await s.Get(SettingKeys.SmtpHost))
+                             && !string.IsNullOrWhiteSpace(await s.Get(SettingKeys.SmtpFrom)),
+        })).RequireAuthorization(Roles.Admin);
+
+        g.MapPut("/email", async (ReportEmailSettings req, SettingsStore s, Audit audit, MdmDb db) =>
+        {
+            var freq = (req.Frequency ?? "weekly").ToLowerInvariant();
+            if (freq != "daily" && freq != "weekly") freq = "weekly";
+            await s.Set(SettingKeys.ReportEmailEnabled, req.Enabled ? "1" : "0");
+            await s.Set(SettingKeys.ReportEmailTo, string.IsNullOrWhiteSpace(req.To) ? null : req.To.Trim());
+            await s.Set(SettingKeys.ReportEmailFrequency, freq);
+            await s.Set(SettingKeys.ReportEmailHour, Math.Clamp(req.Hour ?? 8, 0, 23).ToString());
+            await s.Set(SettingKeys.ReportEmailDow, Math.Clamp(req.Dow ?? 1, 0, 6).ToString());
+            audit.Log("report_email.settings", null, req.Enabled ? $"on, {freq}" : "off");
+            await db.SaveChangesAsync();
+            return Results.Ok();
+        }).RequireAuthorization(Roles.Admin);
+
+        g.MapPost("/email/test", async (ReportEmailSender sender, Audit audit, MdmDb db) =>
+        {
+            var (ok, error) = await sender.SendNow();
+            audit.Log("report_email.test", null, ok ? "sent" : error);
+            await db.SaveChangesAsync();
+            return ok ? Results.Ok(new { ok = true }) : Results.BadRequest(new { error });
+        }).RequireAuthorization(Roles.Admin);
 
         // Summary counts for the Reports page tiles.
         g.MapGet("/summary", async (MdmDb db, ClaimsPrincipal user) =>

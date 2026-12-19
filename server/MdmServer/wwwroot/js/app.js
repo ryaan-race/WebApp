@@ -173,7 +173,9 @@ const ICONS = {
   report: icon('<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h5"/>'),
   logout: icon('<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/>'),
   collapse: icon('<path d="M15 6l-6 6 6 6"/><path d="M20 6l-6 6 6 6"/>'),
-  expand: icon('<path d="M9 6l6 6-6 6"/><path d="M4 6l6 6-6 6"/>')
+  expand: icon('<path d="M9 6l6 6-6 6"/><path d="M4 6l6 6-6 6"/>'),
+  sun: icon('<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>'),
+  moon: icon('<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>')
 };
 // Sidebar nav, grouped by section
 const NAV_GROUPS = [
@@ -244,6 +246,18 @@ async function renderLogin() {
   });
 }
 
+// Dark / light theme. Persisted in localStorage; defaults to the OS preference.
+function setTheme(t) {
+  if (t === 'dark') document.documentElement.dataset.theme = 'dark';
+  else delete document.documentElement.dataset.theme;
+  try { localStorage.setItem('mdm.theme', t); } catch { }
+}
+(function applySavedTheme() {
+  let t; try { t = localStorage.getItem('mdm.theme'); } catch { }
+  if (!t) t = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  if (t === 'dark') document.documentElement.dataset.theme = 'dark';
+})();
+
 async function boot() {
   try {
     const me = await api('/api/auth/me');
@@ -276,6 +290,8 @@ function renderShell() {
           <div class="user-meta"><b>${esc(state.me.displayName)}</b><small>${esc(state.me.role)}${state.me.allowedGroups ? ` · ${esc(state.me.allowedGroups)}` : ''}</small></div>
           <button class="icon-btn-sm" id="logout" title="Sign out" aria-label="Sign out">${ICONS.logout}</button>
         </div>
+        <button class="theme-btn" id="theme-btn" title="Toggle dark mode" aria-label="Toggle dark mode">
+          <span class="ci sun-ic">${ICONS.sun}</span><span class="ci moon-ic">${ICONS.moon}</span><span class="lbl">Dark mode</span></button>
         <button class="collapse-btn" id="collapse-btn" title="Collapse sidebar" aria-label="Collapse sidebar">
           <span class="ci collapse-ic">${ICONS.collapse}</span><span class="ci expand-ic">${ICONS.expand}</span><span class="lbl">Collapse</span></button>
       </div>
@@ -296,6 +312,12 @@ function renderShell() {
   let collapsed = false; try { collapsed = localStorage.getItem('mdm.sideCollapsed') === '1'; } catch { }
   setCollapsed(collapsed);
   $('#collapse-btn').addEventListener('click', () => setCollapsed(!document.body.classList.contains('side-collapsed')));
+  const tb = $('#theme-btn');
+  if (tb) {
+    const sync = () => { const dark = document.documentElement.dataset.theme === 'dark'; tb.querySelector('.lbl').textContent = dark ? 'Light mode' : 'Dark mode'; tb.title = dark ? 'Switch to light mode' : 'Switch to dark mode'; };
+    sync();
+    tb.addEventListener('click', () => { setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'); sync(); });
+  }
   $('#logout').addEventListener('click', async () => { stopLive(); await api('/api/auth/logout', { method: 'POST' }); state.me = null; renderLogin(); });
   startLive();
   refreshAlertCount();
@@ -533,10 +555,16 @@ async function commandPayload(type, device) {
     const apps = (device && device.installedApps || []).filter(a => !a.system || a.packageName.includes('chrome'));
     return modal({
       title: 'Turn on kiosk mode',
-      body: `<p class="muted">Locks the device to one app. Home, recents and notifications are blocked until kiosk mode is turned off.</p>
-        <label class="field"><span>App</span>${apps.length ? `<select id="kp">${apps.map(a => `<option value="${esc(a.packageName)}">${esc(a.label || a.packageName)}</option>`).join('')}</select>`
-          : '<input id="kp" placeholder="com.company.app">'}</label>`,
-      actions: [{ label: 'Cancel' }, { label: 'Start kiosk', cls: 'primary', handler: m => ({ packageName: $('#kp', m).value.trim() }) }]
+      body: `<p class="muted">Locks the device to the chosen app(s). Home, recents and notifications are blocked until kiosk mode is turned off. The primary app is the home screen; add more to let the user switch between them.</p>
+        <label class="field"><span>Primary app</span>${apps.length ? `<select id="kp">${apps.map(a => `<option value="${esc(a.packageName)}">${esc(a.label || a.packageName)}</option>`).join('')}</select>`
+          : '<input id="kp" placeholder="com.company.app">'}</label>
+        <label class="field"><span>Additional apps (optional)</span><textarea id="kpx" rows="2" placeholder="com.android.chrome&#10;com.company.scanner"></textarea><small>One package name per line.</small></label>`,
+      actions: [{ label: 'Cancel' }, { label: 'Start kiosk', cls: 'primary', handler: m => {
+        const primary = $('#kp', m).value.trim();
+        const extra = ($('#kpx', m).value || '').split(/\s+/).map(x => x.trim()).filter(Boolean);
+        const packages = [primary, ...extra].filter(Boolean);
+        return { packageName: primary, packages };
+      } }]
     });
   }
   if (type === 'LOST_MODE_ON') {
@@ -943,7 +971,7 @@ on('/policies', async view => {
       const s = p.settings, h = [];
       if (s.passwordComplexity !== 'none') h.push(`Passcode: ${s.passwordComplexity}`);
       if (s.cameraDisabled) h.push('No camera');
-      if (s.kioskPackage) h.push('Kiosk');
+      { const kn = (s.kioskPackages && s.kioskPackages.length) || (s.kioskPackage ? 1 : 0); if (kn) h.push(kn > 1 ? `Kiosk (${kn} apps)` : 'Kiosk'); }
       if (s.factoryResetDisabled) h.push('No factory reset');
       if (s.requiredAppIds.length) h.push(`${s.requiredAppIds.length} required apps`);
       return `<tr class="click" data-id="${p.id}"><td><b>${esc(p.name)}</b> ${p.isDefault ? '<span class="badge info">Default</span>' : ''}<div class="sub">${esc(p.description || '')}</div></td>
@@ -1007,7 +1035,7 @@ on('/policies/(new|\\d+)', async (view, params, id) => {
               : '<small>Upload APKs on the <a href="#/apps">Apps</a> page to require them here.</small>'}
             <small>Installed silently and reinstalled if removed.</small></label>
           <label class="field"><span>Blocked apps</span><textarea name="blockedPackages" rows="3" placeholder="com.facebook.katana" ${ro}>${esc(s.blockedPackages.join('\n'))}</textarea><small>One package name per line. These apps are hidden.</small></label>
-          <label class="field"><span>Kiosk app</span><input name="kioskPackage" value="${esc(s.kioskPackage || '')}" placeholder="Leave empty for normal use" ${ro}><small>Package name of the single app the device is locked to.</small></label>
+          <label class="field"><span>Kiosk apps</span><textarea name="kioskPackages" rows="3" placeholder="com.example.pos&#10;com.android.chrome" ${ro}>${esc((s.kioskPackages && s.kioskPackages.length ? s.kioskPackages : (s.kioskPackage ? [s.kioskPackage] : [])).join('\n'))}</textarea><small>One package name per line. The device is locked to these apps — the first is the primary (home) app. Leave empty for normal use.</small></label>
         </div>
       </div>
       <div>
@@ -1071,7 +1099,8 @@ on('/policies/(new|\\d+)', async (view, params, id) => {
     settings.systemUpdatePolicy = val('systemUpdatePolicy');
     settings.locationTracking = chk('locationTracking');
     settings.lockScreenMessage = val('lockScreenMessage') || null;
-    settings.kioskPackage = val('kioskPackage').trim() || null;
+    settings.kioskPackages = val('kioskPackages').split(/\s+/).map(x => x.trim()).filter(Boolean);
+    settings.kioskPackage = settings.kioskPackages[0] || null;
     settings.blockedPackages = val('blockedPackages').split(/\s+/).map(x => x.trim()).filter(Boolean);
     settings.requiredAppIds = $$('input[name=req]:checked', f).map(c => +c.value);
     settings.wifiNetworks = wifi.filter(w => w.ssid.trim());
@@ -1671,7 +1700,7 @@ async function editSmartGroup(g, devGroups, after) {
 on('/dr', async view => {
   if (!isAdmin()) { view.innerHTML = '<div class="panel empty">Disaster recovery is available to admins only.</div>'; return; }
   const draw = async () => {
-    const s = await api('/api/dr/status');
+    const [s, rt] = await Promise.all([api('/api/dr/status'), api('/api/dr/retention')]);
     const latest = s.backups[0];
     view.innerHTML = `<div class="page-head"><div><h1>Disaster recovery</h1><div class="sub">Back up the whole console into a portable package, and redeploy it on another server if you ever need to.</div></div></div>
       <div class="tiles">
@@ -1707,6 +1736,12 @@ on('/dr', async view => {
           </ol>
           <p class="muted">Every package also contains a <code>RESTORE.md</code> with these steps. Full guide: <a href="https://github.com/ryaan-race/WebApp/blob/${esc(DR_BRANCH)}/docs/DISASTER-RECOVERY.md" target="_blank" rel="noopener">docs/DISASTER-RECOVERY.md</a>.</p>
         </div>
+        <div class="panel"><h2>Data retention</h2><form id="rtf">
+          <p class="muted" style="margin-top:0">Automatically trims old history so the database doesn't grow forever. Only prunes <b>location, battery, app-activity, app-usage and geofence history, and old command records</b> — never devices, policies, users, alerts or the audit log.</p>
+          <label class="check"><input type="checkbox" name="enabled" ${rt.enabled ? 'checked' : ''}><span>Prune old history automatically</span></label>
+          <label class="field"><span>Keep history for</span><select name="days">${[[30, '30 days'], [60, '60 days'], [90, '90 days'], [180, '180 days'], [365, '1 year']].map(([v, l]) => `<option value="${v}" ${v === rt.days ? 'selected' : ''}>${l}</option>`).join('')}</select><small>Records older than this are removed. Runs about once a day.${rt.lastRunAt ? ` Last run ${ago(rt.lastRunAt)}.` : ''}</small></label>
+          <div class="btn-row"><button class="primary">Save</button><button type="button" id="rt-run">Prune now</button></div>
+        </form></div>
       </div></div>
       <div class="panel flush"><table><thead><tr><th>Backup</th><th>Size</th><th>Created</th><th></th></tr></thead><tbody>
         ${s.backups.map(b => `<tr><td class="mono">${esc(b.name)}</td><td>${bytes(b.bytes)}</td><td>${dt(b.createdAt)}</td>
@@ -1722,6 +1757,17 @@ on('/dr', async view => {
       e.preventDefault(); const f = e.target;
       try { await api('/api/dr/settings', { method: 'PUT', body: { enabled: f.enabled.checked, intervalHours: +f.intervalHours.value, retention: +f.retention.value } }); toast('Saved'); draw(); }
       catch (err) { fail(err); }
+    });
+    $('#rtf').addEventListener('submit', async e => {
+      e.preventDefault(); const f = e.target;
+      try { await api('/api/dr/retention', { method: 'PUT', body: { enabled: f.enabled.checked, days: +f.days.value } }); toast('Saved'); draw(); }
+      catch (err) { fail(err); }
+    });
+    $('#rt-run').addEventListener('click', async e => {
+      if (!await confirmDialog('Prune old history', `Remove location, battery, app-activity, app-usage and geofence history, and command records older than ${$('select[name=days]', view).value} days? This cannot be undone.`, 'Prune now', true)) return;
+      e.target.disabled = true; e.target.textContent = 'Pruning…';
+      try { const r = await api('/api/dr/retention/run', { method: 'POST' }); toast(`Pruned ${r.total} old rows`); draw(); }
+      catch (err) { fail(err); e.target.disabled = false; e.target.textContent = 'Prune now'; }
     });
     $$('[data-del]', view).forEach(b => b.addEventListener('click', async () => {
       if (!await confirmDialog('Delete backup', `Delete "${esc(b.dataset.del)}"? This cannot be undone.`, 'Delete', true)) return;
@@ -1825,7 +1871,8 @@ async function editSchedule(t, groups, after) {
 // ---------- reports & export ----------
 on('/reports', async view => {
   const draw = async () => {
-    const s = await api('/api/reports/summary');
+    const [s, re] = await Promise.all([api('/api/reports/summary'), isAdmin() ? api('/api/reports/email') : Promise.resolve(null)]);
+    const DOW = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
     view.innerHTML = `<div class="page-head"><div><h1>Reports</h1><div class="sub">Fleet summary and data export. Generated ${dt(s.generatedAt)}.</div></div>
       <button class="btn" id="print">Print / Save as PDF</button></div>
       <div id="report-body">
@@ -1853,8 +1900,31 @@ on('/reports', async view => {
           ${isAdmin() ? '<a class="btn" href="/api/reports/audit.csv">⬇ Audit log</a>' : ''}
         </div>
         <p class="muted" style="margin-bottom:0">For a PDF, use <b>Print / Save as PDF</b> above and choose “Save as PDF” as the printer.</p>
-      </div>`;
+      </div>
+      ${re ? `<div class="panel no-print"><h2>Scheduled email report</h2>
+        <p class="muted" style="margin-top:0">Email this fleet summary on a schedule, with the full device list attached as a CSV. Uses the SMTP settings in Settings → Email alerts.${re.smtpConfigured ? '' : ' <span class="badge warn">Set up SMTP first</span>'}${re.lastSentAt ? `<br><small>Last sent ${ago(re.lastSentAt)}.</small>` : ''}</p>
+        <form id="ref">
+          <label class="check"><input type="checkbox" name="enabled" ${re.enabled ? 'checked' : ''}><span>Email the fleet report on a schedule</span></label>
+          <label class="field"><span>Send to</span><input name="to" value="${esc(re.to || '')}" placeholder="ops@yourcompany.com"></label>
+          <div class="grid cols-3">
+            <label class="field"><span>How often</span><select name="frequency">${[['daily', 'Every day'], ['weekly', 'Every week']].map(([v, l]) => `<option value="${v}" ${v === re.frequency ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+            <label class="field" id="ref-dow-wrap"><span>Day</span><select name="dow">${DOW.map((l, i) => `<option value="${i}" ${i === re.dow ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+            <label class="field"><span>Hour (UTC)</span><select name="hour">${Array.from({ length: 24 }, (_, i) => `<option value="${i}" ${i === re.hour ? 'selected' : ''}>${String(i).padStart(2, '0')}:00</option>`).join('')}</select></label>
+          </div>
+          <div class="btn-row"><button class="primary">Save</button><button type="button" id="re-test">Send now</button></div>
+        </form></div>` : ''}`;
     $('#print').addEventListener('click', () => window.print());
+    const ref = $('#ref');
+    if (ref) {
+      const syncDow = () => { $('#ref-dow-wrap').hidden = ref.frequency.value !== 'weekly'; };
+      syncDow(); ref.frequency.addEventListener('change', syncDow);
+      const body = () => ({ enabled: ref.enabled.checked, to: ref.to.value, frequency: ref.frequency.value, hour: +ref.hour.value, dow: +ref.dow.value });
+      ref.addEventListener('submit', async e => { e.preventDefault(); try { await api('/api/reports/email', { method: 'PUT', body: body() }); toast('Saved'); draw(); } catch (err) { fail(err); } });
+      $('#re-test').addEventListener('click', async e => {
+        try { await api('/api/reports/email', { method: 'PUT', body: body() }); await api('/api/reports/email/test', { method: 'POST' }); toast('Report emailed'); }
+        catch (err) { fail(err); }
+      });
+    }
   };
   await draw();
   autoRefresh(draw, 120000);
@@ -2150,14 +2220,15 @@ const TOUR_STEPS = [
   { nav: 'broadcast', title: 'Broadcast', text: 'Send one command — sync, lock, locate, a message — to every device in a group at once.' },
   { nav: 'schedules', title: 'Scheduled tasks', text: 'Run commands automatically — a nightly sync, a morning reboot, or reminder messages.' },
   { nav: 'enrollment', title: 'Enrollment', text: 'Generate a QR code to enroll a new phone as a fully-managed device.' },
-  { nav: 'reports', title: 'Reports', text: 'Fleet summaries, breakdowns, and CSV / PDF export — including a full audit-log download.' },
-  { nav: 'dr', title: 'Disaster recovery', text: 'Back up the whole console into a portable package and redeploy it on another server. Turn on automatic backups here.' },
+  { nav: 'reports', title: 'Reports', text: 'Fleet summaries, breakdowns, and CSV / PDF export — including a full audit-log download. You can also email the fleet report automatically on a daily or weekly schedule.' },
+  { nav: 'dr', title: 'Disaster recovery', text: 'Back up the whole console into a portable package and redeploy it on another server. Turn on automatic backups — and data retention, which trims old history so the database stays lean — here.' },
   { nav: 'settings', title: 'Settings', text: 'Notifications (email, Slack, Teams), audit forwarding to your SIEM, instant push, the agent APK, and console users.' },
+  { sel: '#theme-btn', title: 'Dark mode', text: 'Switch the console between light and dark here. Your choice is remembered on this device.' },
   { title: "You're all set", text: 'That’s the tour. Explore freely — and replay it anytime from “Take a tour”.' }
 ];
 
 function startTour(steps = TOUR_STEPS) {
-  steps = steps.filter(s => !s.nav || $(`.nav a[data-nav="${s.nav}"]`));
+  steps = steps.filter(s => (!s.nav || $(`.nav a[data-nav="${s.nav}"]`)) && (!s.sel || $(s.sel)));
   if (!steps.length) return;
   let i = 0;
   const mobile = window.innerWidth <= 820;
@@ -2172,7 +2243,7 @@ function startTour(steps = TOUR_STEPS) {
   const next = () => { if (i >= steps.length - 1) end(); else { i++; show(); } };
   const show = () => {
     const s = steps[i];
-    const target = s.nav ? $(`.nav a[data-nav="${s.nav}"]`) : null;
+    const target = s.nav ? $(`.nav a[data-nav="${s.nav}"]`) : s.sel ? $(s.sel) : null;
     if (target) { target.scrollIntoView({ block: 'nearest' }); const r = target.getBoundingClientRect(); ring.hidden = false; scrim.hidden = true; Object.assign(ring.style, { top: r.top - 4 + 'px', left: r.left - 4 + 'px', width: r.width + 8 + 'px', height: r.height + 8 + 'px' }); }
     else { ring.hidden = true; scrim.hidden = false; }
     pop.innerHTML = `<h3>${esc(s.title)}</h3><p>${esc(s.text)}</p>

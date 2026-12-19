@@ -31,7 +31,8 @@ public static class PoliciesApi
         if (s.LocationIntervalMinutes is < 1 or > 1440) return "Location interval must be 1 to 1440 minutes.";
         if (s.SystemUpdatePolicy is not ("default" or "automatic" or "windowed" or "postpone")) return "Invalid system update policy.";
         if (s.WifiNetworks.Any(w => string.IsNullOrWhiteSpace(w.Ssid))) return "Every Wi-Fi network needs an SSID.";
-        if (s.KioskPackage == AgentInfo.PackageName) return "The kiosk app cannot be the MDM agent.";
+        if (s.KioskPackage == AgentInfo.PackageName || s.KioskPackages.Contains(AgentInfo.PackageName))
+            return "The kiosk app cannot be the MDM agent.";
         return null;
     }
 
