@@ -204,6 +204,21 @@ public static class DevicesApi
         g.MapGet("/devices/groups", async (MdmDb db, ClaimsPrincipal user) =>
             await db.Devices.Filter(user).Where(d => d.Group != null && d.Group != "").Select(d => d.Group!).Distinct().OrderBy(x => x).ToListAsync());
 
+        g.MapGet("/devices/map", async (MdmDb db, ClaimsPrincipal user) =>
+        {
+            var devices = await db.Devices.Filter(user)
+                .Where(d => d.Status == DeviceStatus.Active && d.Latitude != null && d.Longitude != null)
+                .ToListAsync();
+            var violating = await Violating(db);
+            return devices.Select(d => new
+            {
+                d.Id, d.Name, d.Group, d.Model, d.Manufacturer,
+                lat = d.Latitude, lng = d.Longitude, d.LocationAt,
+                online = IsOnline(d), compliant = IsCompliant(d, violating),
+                lost = d.LostMode, battery = d.BatteryLevel
+            });
+        });
+
         g.MapGet("/devices/{id:guid}", async (Guid id, MdmDb db, ClaimsPrincipal user) =>
         {
             var d = await db.Devices.Include(x => x.Policy).FirstOrDefaultAsync(x => x.Id == id);

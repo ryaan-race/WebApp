@@ -175,15 +175,16 @@ const ICONS = {
   collapse: icon('<path d="M15 6l-6 6 6 6"/><path d="M20 6l-6 6 6 6"/>'),
   expand: icon('<path d="M9 6l6 6-6 6"/><path d="M4 6l6 6-6 6"/>'),
   sun: icon('<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>'),
-  moon: icon('<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>')
+  moon: icon('<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>'),
+  map: icon('<path d="M9 3L3 5.5v15L9 18l6 3 6-2.5v-15L15 6 9 3z"/><path d="M9 3v15M15 6v15"/>')
 };
 // Sidebar nav, grouped by section
 const NAV_GROUPS = [
-  ['Monitor', [['overview', 'Overview'], ['devices', 'Devices'], ['alerts', 'Alerts'], ['compliance', 'Compliance'], ['geofences', 'Geofences']]],
+  ['Monitor', [['overview', 'Overview'], ['devices', 'Devices'], ['map', 'Fleet map'], ['alerts', 'Alerts'], ['compliance', 'Compliance'], ['geofences', 'Geofences']]],
   ['Manage', [['policies', 'Policies'], ['smart-groups', 'Smart groups'], ['broadcast', 'Broadcast'], ['apps', 'Apps'], ['app-events', 'App activity'], ['schedules', 'Scheduled tasks'], ['enrollment', 'Enrollment']]],
   ['System', [['reports', 'Reports'], ['audit', 'Audit log'], ['dr', 'Disaster recovery'], ['settings', 'Settings']]]
 ];
-const navIcon = { overview: 'overview', devices: 'devices', alerts: 'alerts', compliance: 'compliance', geofences: 'geofence', policies: 'policies', 'smart-groups': 'groups', broadcast: 'broadcast', apps: 'apps', 'app-events': 'apps', schedules: 'schedule', enrollment: 'enroll', reports: 'report', audit: 'audit', dr: 'backup', settings: 'settings' };
+const navIcon = { overview: 'overview', devices: 'devices', map: 'map', alerts: 'alerts', compliance: 'compliance', geofences: 'geofence', policies: 'policies', 'smart-groups': 'groups', broadcast: 'broadcast', apps: 'apps', 'app-events': 'apps', schedules: 'schedule', enrollment: 'enroll', reports: 'report', audit: 'audit', dr: 'backup', settings: 'settings' };
 
 // ---------- auth screens ----------
 async function renderLogin() {
@@ -518,6 +519,60 @@ on('/devices', async (view, params) => {
   $('#group').addEventListener('change', load);
   await load();
   autoRefresh(load);
+});
+
+// ---------- fleet map ----------
+// One live map of every device that has a recent location, colour-coded by status.
+// Status priority (most urgent first): lost → not compliant → offline → online.
+function fleetStatus(d) {
+  if (d.lost) return { key: 'lost', label: 'Lost mode', css: 'bad' };
+  if (!d.compliant) return { key: 'noncompliant', label: 'Not compliant', css: 'warn' };
+  if (!d.online) return { key: 'offline', label: 'Offline', css: 'faint' };
+  return { key: 'online', label: 'Online', css: 'ok' };
+}
+on('/map', async view => {
+  const cvar = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim() || n;
+  const legend = [['online', 'Online'], ['noncompliant', 'Not compliant'], ['offline', 'Offline'], ['lost', 'Lost mode']];
+  view.innerHTML = `
+    <div class="page-head"><div><h1>Fleet map</h1><div class="sub" id="fleet-sub">Loading…</div></div></div>
+    <div class="panel flush">
+      <div class="map-legend" id="fleet-legend"></div>
+      <div class="map tall" id="fleet-map"></div>
+    </div>
+    <p class="muted" id="fleet-empty" hidden style="padding:16px 2px">No devices have reported a location yet. Once a managed phone checks in with location enabled, it will appear here. You can also send a “Locate” command from a device page.</p>`;
+  let map = null, layer = null, fitted = false;
+  if (typeof L !== 'undefined') {
+    map = L.map($('#fleet-map'), { zoomControl: true }).setView([20, 78], 4);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map);
+    setTimeout(() => map && map.invalidateSize(), 50);
+  } else {
+    $('#fleet-map').innerHTML = '<p class="muted" style="padding:16px">Map library did not load.</p>';
+  }
+  const draw = async () => {
+    const devices = await api('/api/devices/map');
+    if (!$('#fleet-map')) return;
+    const c = { lost: cvar('--bad'), noncompliant: cvar('--warn'), offline: cvar('--faint'), online: cvar('--ok') };
+    const counts = { lost: 0, noncompliant: 0, offline: 0, online: 0 };
+    devices.forEach(d => counts[fleetStatus(d).key]++);
+    $('#fleet-sub').textContent = `${devices.length} device${devices.length === 1 ? '' : 's'} with a known location · ${state.org}`;
+    $('#fleet-legend').innerHTML = legend.map(([k, l]) => `<span class="lg"><i style="background:${c[k]}"></i>${l} <b>${counts[k]}</b></span>`).join('');
+    $('#fleet-empty').hidden = devices.length > 0;
+    if (!map) return;
+    if (layer) map.removeLayer(layer);
+    layer = L.layerGroup().addTo(map);
+    const pts = [];
+    devices.forEach(d => {
+      const st = fleetStatus(d), latlng = [d.lat, d.lng];
+      pts.push(latlng);
+      L.circleMarker(latlng, { radius: 8, color: '#fff', weight: 2, fillColor: c[st.key], fillOpacity: 0.95 })
+        .addTo(layer)
+        .bindPopup(`<b>${esc(d.name)}</b><br><span style="color:${c[st.key]}">●</span> ${st.label}<br>${esc([d.manufacturer, d.model].filter(Boolean).join(' ') || '—')}${d.group ? '<br>Group: ' + esc(d.group) : ''}${d.battery != null ? '<br>Battery: ' + d.battery + '%' : ''}${d.locationAt ? '<br><small>Seen ' + ago(d.locationAt) + '</small>' : ''}<br><a href="#/devices/${d.id}">Open device →</a>`);
+    });
+    if (pts.length && !fitted) { map.fitBounds(L.latLngBounds(pts).pad(0.25), { maxZoom: 15 }); fitted = true; }
+  };
+  await draw();
+  autoRefresh(draw);
+  state.cleanup = () => { if (map) { map.remove(); map = null; } };
 });
 
 /** Asks for the extra input some commands need. Returns the payload, or null if cancelled. */
@@ -2212,6 +2267,7 @@ const TOUR_STEPS = [
   { title: 'Welcome to your MDM console', text: 'A quick one-minute tour of what you can do here. You can replay it anytime from “Take a tour” on the Overview.' },
   { nav: 'overview', title: 'Overview', text: 'Fleet health at a glance — device counts, alerts and recent activity. Tap any tile to drill in.' },
   { nav: 'devices', title: 'Devices', text: 'Every enrolled phone. Open one for live details, location and installed apps, and to send commands — lock, wipe, ring, message and more. Each device can also issue a self-service code so its holder can locate, ring, lock or report it lost from a public page, with no login.' },
+  { nav: 'map', title: 'Fleet map', text: 'See every device that has reported a location on one live map, colour-coded by status — online, offline, not compliant or lost. Tap a pin to open that device.' },
   { nav: 'alerts', title: 'Alerts', text: 'Everything needing attention: rooted devices, SIM swaps, geofence breaches, offline devices and more.' },
   { nav: 'compliance', title: 'Compliance', text: 'Rules every device is checked against, with automatic actions after a grace period.' },
   { nav: 'geofences', title: 'Geofences', text: 'Draw map zones that raise an alert when a device enters or leaves.' },
