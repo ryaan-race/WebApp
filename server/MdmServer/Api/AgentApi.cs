@@ -205,6 +205,22 @@ public static class AgentApi
                     payload["url"] = $"{baseUrl}/api/agent/apps/{a.Id}/download";
                     payload["sha256"] = a.Sha256;
                 }
+                if (c.Type == CommandTypes.PushFile && payload["fileId"] is { } fileNode)
+                {
+                    var f = await db.Files.FindAsync(fileNode.GetValue<int>());
+                    if (f == null)
+                    {
+                        c.Status = CommandStatus.Failed;
+                        c.Result = "File was removed from the content library.";
+                        c.CompletedAt = DateTime.UtcNow;
+                        continue;
+                    }
+                    payload["name"] = f.Name;
+                    payload["fileName"] = ContentApi.DownloadName(f);
+                    payload["contentType"] = f.ContentType;
+                    payload["url"] = $"{baseUrl}/api/agent/content/{f.Id}/download";
+                    payload["sha256"] = f.Sha256;
+                }
                 c.Status = CommandStatus.Sent;
                 c.SentAt = DateTime.UtcNow;
                 commands.Add(new JsonObject { ["id"] = c.Id, ["type"] = c.Type, ["payload"] = payload });
@@ -274,7 +290,35 @@ public static class AgentApi
                 ? Results.NotFound()
                 : Results.File(Path.Combine(paths.Apps, a.FileName), "application/vnd.android.package-archive", enableRangeProcessing: true);
         });
+
+        // A content-library file the agent delivers to the device (saved to Downloads, user notified).
+        g.MapGet("/content/{id:int}/download", async (int id, HttpContext ctx, MdmDb db, StoragePaths paths) =>
+        {
+            if (await Authenticate(ctx, db) == null) return Results.Unauthorized();
+            var f = await db.Files.FindAsync(id);
+            return f == null
+                ? Results.NotFound()
+                : Results.File(Path.Combine(paths.Files, f.FileName), f.ContentType, enableRangeProcessing: true);
+        });
+
+        // Read receipt: the device user tapped "Acknowledge" on a message that required it.
+        g.MapPost("/ack", async (AckRequest req, HttpContext ctx, MdmDb db, LiveHub live) =>
+        {
+            var device = await Authenticate(ctx, db);
+            if (device == null) return Results.Unauthorized();
+            var c = await db.Commands.FirstOrDefaultAsync(x => x.Id == req.Id && x.DeviceId == device.Id);
+            if (c == null) return Results.NotFound();
+            if (c.AcknowledgedAt == null)
+            {
+                c.AcknowledgedAt = DateTime.UtcNow;
+                await db.SaveChangesAsync();
+                live.Publish("command", new { deviceId = device.Id }, device.Group);
+            }
+            return Results.Ok();
+        });
     }
+
+    public record AckRequest(long Id);
 
     /// <summary>Upserts the device's daily per-app foreground time. Each entry is the running total for that day, so we overwrite.</summary>
     static async Task ApplyUsage(MdmDb db, Device device, List<AppUsageInfo> usage)

@@ -67,6 +67,12 @@ public class PolicySettings
 
     /// <summary>Text shown on the lock screen (device owner info).</summary>
     public string? LockScreenMessage { get; set; }
+
+    // Web content filtering (applied to Chrome via managed configuration).
+    /// <summary>off = no filtering; allowlist = only the listed URLs load; blocklist = the listed URLs are blocked.</summary>
+    public string WebFilterMode { get; set; } = "off";
+    /// <summary>URL patterns for the filter (Chrome URLAllowlist/URLBlocklist syntax, e.g. "example.com", "https://*").</summary>
+    public List<string> WebFilterUrls { get; set; } = new();
 }
 
 public class CaCertConfig

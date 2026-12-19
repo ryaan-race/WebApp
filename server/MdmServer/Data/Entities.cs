@@ -158,6 +158,8 @@ public class Command
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime? SentAt { get; set; }
     public DateTime? CompletedAt { get; set; }
+    /// <summary>When set, the device user tapped "Acknowledge" on a message that required it (read receipt).</summary>
+    public DateTime? AcknowledgedAt { get; set; }
 }
 
 public static class CommandStatus
@@ -179,6 +181,21 @@ public class ManagedApp
     public string FileName { get; set; } = "";
     public long SizeBytes { get; set; }
     public string Sha256 { get; set; } = "";
+    public DateTime UploadedAt { get; set; } = DateTime.UtcNow;
+}
+
+/// <summary>A file in the content library that admins can push to devices (documents, images, PDFs, etc.).
+/// The device saves it to Downloads and notifies the user — transparent, no silent delivery.</summary>
+public class ManagedFile
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = "";
+    public string? Description { get; set; }
+    public string FileName { get; set; } = "";
+    public string ContentType { get; set; } = "application/octet-stream";
+    public long SizeBytes { get; set; }
+    public string Sha256 { get; set; } = "";
+    public string? UploadedBy { get; set; }
     public DateTime UploadedAt { get; set; } = DateTime.UtcNow;
 }
 

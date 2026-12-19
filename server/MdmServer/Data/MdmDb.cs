@@ -9,6 +9,7 @@ public class MdmDb(DbContextOptions<MdmDb> options) : DbContext(options)
     public DbSet<Policy> Policies => Set<Policy>();
     public DbSet<Command> Commands => Set<Command>();
     public DbSet<ManagedApp> Apps => Set<ManagedApp>();
+    public DbSet<ManagedFile> Files => Set<ManagedFile>();
     public DbSet<EnrollmentToken> EnrollmentTokens => Set<EnrollmentToken>();
     public DbSet<LocationPoint> Locations => Set<LocationPoint>();
     public DbSet<AuditEntry> Audit => Set<AuditEntry>();
@@ -46,6 +47,7 @@ public class MdmDb(DbContextOptions<MdmDb> options) : DbContext(options)
         b.Entity<AuditEntry>().HasIndex(a => a.At);
         b.Entity<Setting>().HasKey(s => s.Key);
         b.Entity<ManagedApp>().HasIndex(a => a.PackageName);
+        b.Entity<ManagedFile>().HasIndex(f => f.UploadedAt);
         b.Entity<ComplianceViolation>().HasIndex(v => new { v.DeviceId, v.RuleId, v.ResolvedAt });
         b.Entity<Alert>().HasIndex(a => new { a.Acknowledged, a.At });
         b.Entity<AppEvent>().HasIndex(e => new { e.DeviceId, e.At });

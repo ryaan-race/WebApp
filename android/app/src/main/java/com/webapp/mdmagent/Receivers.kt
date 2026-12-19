@@ -42,6 +42,33 @@ object Provisioning {
     }
 }
 
+/** The device user tapped "Acknowledge" on a message that required it: report the read receipt to the server. */
+class AckReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val cmdId = intent.getLongExtra("cmdId", 0)
+        val notifId = intent.getIntExtra("notifId", 0)
+        if (cmdId <= 0) return
+        val pending = goAsync()
+        Thread {
+            try {
+                val prefs = Prefs(context)
+                val url = prefs.serverUrl
+                val token = prefs.deviceToken
+                if (url != null && token != null) {
+                    kotlinx.coroutines.runBlocking {
+                        ApiClient(url, token).post("/api/agent/ack", org.json.JSONObject().put("id", cmdId))
+                    }
+                }
+                context.getSystemService(android.app.NotificationManager::class.java).cancel(notifId)
+            } catch (e: Exception) {
+                Log.w(MdmApp.TAG, "Acknowledge failed", e)
+            } finally {
+                pending.finish()
+            }
+        }.start()
+    }
+}
+
 /** An app was installed or removed: check in soon so the server can log it. */
 class PackageChangeReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {

@@ -180,7 +180,8 @@ object Agent {
                 results.put(JSONObject().put("id", id).put("status", "Succeeded").put("message", "Already done"))
                 continue
             }
-            val outcome = if (Dpm.isDeviceOwner(context)) executor.execute(type, c.optJSONObject("payload") ?: JSONObject())
+            val payload = (c.optJSONObject("payload") ?: JSONObject()).put("_cmdId", id)
+            val outcome = if (Dpm.isDeviceOwner(context)) executor.execute(type, payload)
                 else CommandOutcome(false, "Agent is not device owner")
             prefs.executedCommands = prefs.executedCommands + id.toString()
             results.put(JSONObject().put("id", id).put("status", if (outcome.ok) "Succeeded" else "Failed").put("message", outcome.message))

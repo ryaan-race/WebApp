@@ -7,6 +7,7 @@ import android.content.Context
 import android.net.wifi.WifiConfiguration
 import android.net.wifi.WifiManager
 import android.os.Build
+import android.os.Bundle
 import android.os.UserManager
 import android.util.Log
 import org.json.JSONArray
@@ -121,6 +122,11 @@ object PolicyEnforcer {
 
         step("Certificates") { applyCaCerts(context, s.optJSONArray("caCertificates") ?: JSONArray()) }
 
+        // Web content filter: push Chrome's managed URLAllowlist / URLBlocklist.
+        step("Web filter") {
+            applyWebFilter(context, s.optString("webFilterMode", "off"), s.optJSONArray("webFilterUrls").strings())
+        }
+
         step("VPN") {
             val pkg = s.optString("alwaysOnVpnPackage").takeIf { it.isNotBlank() && it != "null" }
             if (Build.VERSION.SDK_INT >= 29) runCatching {
@@ -142,6 +148,28 @@ object PolicyEnforcer {
     @Suppress("DEPRECATION")
     private fun setMinLength(dpm: DevicePolicyManager, admin: android.content.ComponentName, length: Int) =
         dpm.setPasswordMinimumLength(admin, length)
+
+    /** Browsers whose managed configuration we set for URL filtering. */
+    private val FILTERED_BROWSERS = listOf("com.android.chrome")
+
+    /**
+     * Applies a web content filter through Chrome's managed configuration (URLAllowlist / URLBlocklist).
+     * allowlist = only the listed URLs load; blocklist = the listed URLs are blocked; off = clear the filter.
+     */
+    private fun applyWebFilter(context: Context, mode: String, urls: List<String>) {
+        val dpm = Dpm.get(context)
+        val admin = Dpm.admin(context)
+        val bundle = Bundle()
+        when (mode) {
+            "allowlist" -> {
+                bundle.putStringArray("URLBlocklist", arrayOf("*"))
+                bundle.putStringArray("URLAllowlist", urls.toTypedArray())
+            }
+            "blocklist" -> bundle.putStringArray("URLBlocklist", urls.toTypedArray())
+            else -> { /* off: an empty bundle clears any filter we set before */ }
+        }
+        for (pkg in FILTERED_BROWSERS) runCatching { dpm.setApplicationRestrictions(admin, pkg, bundle) }
+    }
 
     /** Installs required apps that are missing or older than the catalog version. Retries at most every 30 min per app. */
     suspend fun installRequiredApps(context: Context, api: ApiClient, apps: JSONArray): List<String> {
@@ -182,6 +210,7 @@ object PolicyEnforcer {
         if (Build.VERSION.SDK_INT >= 29) runCatching { dpm.clearUserRestriction(admin, UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES_GLOBALLY) }
         for (pkg in Prefs(context).hiddenByPolicy) runCatching { dpm.setApplicationHidden(admin, pkg, false) }
         if (Build.VERSION.SDK_INT >= 29) runCatching { dpm.setAlwaysOnVpnPackage(admin, null, false) }
+        for (pkg in FILTERED_BROWSERS) runCatching { dpm.setApplicationRestrictions(admin, pkg, Bundle()) }
         val prefs = Prefs(context)
         for (pem in prefs.installedCaCerts) runCatching { dpm.uninstallCaCert(admin, pem.toByteArray()) }
         prefs.installedCaCerts = emptySet()

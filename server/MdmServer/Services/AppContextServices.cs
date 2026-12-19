@@ -8,6 +8,7 @@ public class StoragePaths
 {
     public string Root { get; }
     public string Apps => Path.Combine(Root, "apps");
+    public string Files => Path.Combine(Root, "files");
     public string AgentApk => Path.Combine(Root, "agent", "agent.apk");
     public string FirebaseDir => Path.Combine(Root, "firebase");
     public string FirebaseServiceAccount => Path.Combine(FirebaseDir, "service-account.json");
@@ -22,6 +23,7 @@ public class StoragePaths
             : Path.GetFullPath(configured);
         Directory.CreateDirectory(Root);
         Directory.CreateDirectory(Apps);
+        Directory.CreateDirectory(Files);
         Directory.CreateDirectory(Path.GetDirectoryName(AgentApk)!);
         Directory.CreateDirectory(FirebaseDir);
         Directory.CreateDirectory(Path.GetDirectoryName(BrandLogo)!);

@@ -169,6 +169,7 @@ AuthApi.Map(app);
 DevicesApi.Map(app);
 PoliciesApi.Map(app);
 AppsApi.Map(app);
+ContentApi.Map(app);
 EnrollmentApi.Map(app);
 AdminApi.Map(app);
 AgentApi.Map(app);

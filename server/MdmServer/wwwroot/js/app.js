@@ -177,15 +177,16 @@ const ICONS = {
   expand: icon('<path d="M9 6l6 6-6 6"/><path d="M4 6l6 6-6 6"/>'),
   sun: icon('<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>'),
   moon: icon('<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>'),
-  map: icon('<path d="M9 3L3 5.5v15L9 18l6 3 6-2.5v-15L15 6 9 3z"/><path d="M9 3v15M15 6v15"/>')
+  map: icon('<path d="M9 3L3 5.5v15L9 18l6 3 6-2.5v-15L15 6 9 3z"/><path d="M9 3v15M15 6v15"/>'),
+  content: icon('<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M12 18v-6M9 15h6"/>')
 };
 // Sidebar nav, grouped by section
 const NAV_GROUPS = [
   ['Monitor', [['overview', 'Overview'], ['devices', 'Devices'], ['map', 'Fleet map'], ['alerts', 'Alerts'], ['compliance', 'Compliance'], ['geofences', 'Geofences']]],
-  ['Manage', [['policies', 'Policies'], ['smart-groups', 'Smart groups'], ['broadcast', 'Broadcast'], ['apps', 'Apps'], ['app-events', 'App activity'], ['schedules', 'Scheduled tasks'], ['enrollment', 'Enrollment']]],
+  ['Manage', [['policies', 'Policies'], ['smart-groups', 'Smart groups'], ['broadcast', 'Broadcast'], ['apps', 'Apps'], ['content', 'Content'], ['app-events', 'App activity'], ['schedules', 'Scheduled tasks'], ['enrollment', 'Enrollment']]],
   ['System', [['reports', 'Reports'], ['audit', 'Audit log'], ['dr', 'Disaster recovery'], ['settings', 'Settings']]]
 ];
-const navIcon = { overview: 'overview', devices: 'devices', map: 'map', alerts: 'alerts', compliance: 'compliance', geofences: 'geofence', policies: 'policies', 'smart-groups': 'groups', broadcast: 'broadcast', apps: 'apps', 'app-events': 'apps', schedules: 'schedule', enrollment: 'enroll', reports: 'report', audit: 'audit', dr: 'backup', settings: 'settings' };
+const navIcon = { overview: 'overview', devices: 'devices', map: 'map', alerts: 'alerts', compliance: 'compliance', geofences: 'geofence', policies: 'policies', 'smart-groups': 'groups', broadcast: 'broadcast', apps: 'apps', content: 'content', 'app-events': 'apps', schedules: 'schedule', enrollment: 'enroll', reports: 'report', audit: 'audit', dr: 'backup', settings: 'settings' };
 
 // ---------- auth screens ----------
 async function renderLogin() {
@@ -583,10 +584,11 @@ async function commandPayload(type, device) {
   if (type === 'MESSAGE') {
     return modal({
       title: 'Send a message', body: `<label class="field"><span>Title</span><input id="mt" value="Message from IT"></label>
-        <label class="field"><span>Message</span><textarea id="mx" rows="3" required></textarea></label>`,
+        <label class="field"><span>Message</span><textarea id="mx" rows="3" required></textarea></label>
+        <label class="check"><input type="checkbox" id="mack"><span>Require acknowledgment<small>The message stays until the user taps "Acknowledge"; you'll see when they do.</small></span></label>`,
       actions: [{ label: 'Cancel' }, { label: 'Send', cls: 'primary', handler: m => {
         if (!$('#mx', m).value.trim()) { toast('Write a message', true); return false; }
-        return { title: $('#mt', m).value, text: $('#mx', m).value };
+        return { title: $('#mt', m).value, text: $('#mx', m).value, requireAck: $('#mack', m).checked };
       } }]
     });
   }
@@ -642,7 +644,7 @@ async function commandPayload(type, device) {
 const COMMAND_LABELS = {
   SYNC: 'Sync now', LOCK: 'Lock screen', RING: 'Ring', LOCATE: 'Locate', MESSAGE: 'Send message', RESET_PASSWORD: 'Reset passcode',
   REBOOT: 'Reboot', INSTALL_APP: 'Install app', LOST_MODE_ON: 'Lost mode on', LOST_MODE_OFF: 'Lost mode off', UNINSTALL_APP: 'Uninstall app', HIDE_APP: 'Hide app', UNHIDE_APP: 'Unhide app',
-  CLEAR_APP_DATA: 'Clear app data', KIOSK_ON: 'Kiosk on', KIOSK_OFF: 'Kiosk off', WIPE: 'Factory reset', RETIRE: 'Remove management'
+  CLEAR_APP_DATA: 'Clear app data', KIOSK_ON: 'Kiosk on', KIOSK_OFF: 'Kiosk off', WIPE: 'Factory reset', RETIRE: 'Remove management', PUSH_FILE: 'Push file'
 };
 const statusBadge = s => `<span class="badge ${{ Succeeded: 'ok', Failed: 'bad', Pending: 'info', Sent: 'info' }[s] || ''}">${esc(s)}</span>`;
 
@@ -884,7 +886,7 @@ const TABS = {
     const cmds = await api(`/api/devices/${d.id}/commands`);
     el.innerHTML = `<div class="panel flush"><table><thead><tr><th>Command</th><th>Status</th><th>Result</th><th>By</th><th>Created</th><th>Completed</th><th></th></tr></thead><tbody>
       ${cmds.map(c => `<tr><td><b>${esc(COMMAND_LABELS[c.type] || c.type)}</b>${c.payload && c.payload.packageName ? `<div class="sub mono">${esc(c.payload.packageName)}</div>` : ''}${c.payload && c.payload.text ? `<div class="sub">${esc(c.payload.text)}</div>` : ''}</td>
-        <td>${statusBadge(c.status)}</td><td class="sub">${esc(c.result || '')}</td><td>${esc(c.createdBy || '')}</td>
+        <td>${statusBadge(c.status)}</td><td class="sub">${esc(c.result || '')}${c.payload && c.payload.requireAck ? (c.acknowledgedAt ? ` <span class="badge ok" title="${dt(c.acknowledgedAt)}">Acknowledged ${esc(ago(c.acknowledgedAt))}</span>` : ' <span class="badge info">Awaiting acknowledgment</span>') : ''}</td><td>${esc(c.createdBy || '')}</td>
         <td>${dt(c.createdAt)}</td><td>${dt(c.completedAt)}</td>
         <td>${maySend(c.type) && (c.status === 'Pending' || c.status === 'Sent') ? `<button class="small" data-cancel="${c.id}">Cancel</button>` : ''}</td></tr>`).join('')
         || '<tr><td colspan="7" class="empty">No commands sent yet.</td></tr>'}</tbody></table></div>`;
@@ -1128,6 +1130,13 @@ on('/policies/(new|\\d+)', async (view, params, id) => {
             <label class="check" style="align-self:center"><input type="checkbox" name="alwaysOnVpnLockdown" ${s.alwaysOnVpnLockdown ? 'checked' : ''} ${ro}><span>Lockdown<small>Block all traffic when the VPN is disconnected.</small></span></label>
           </div>
         </div>
+        <div class="panel"><h2>Web filtering</h2>
+          <label class="field"><span>Mode</span><select name="webFilterMode" ${ro}>
+            ${[['off', 'Off — no filtering'], ['allowlist', 'Allowlist — only these URLs load'], ['blocklist', 'Blocklist — these URLs are blocked']]
+              .map(([v, l]) => `<option value="${v}" ${(s.webFilterMode || 'off') === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
+            <small>Applied to Chrome on the device via managed configuration.</small></label>
+          <label class="field"><span>URLs</span><textarea name="webFilterUrls" rows="4" placeholder="example.com&#10;https://*.company.com" ${ro}>${esc((s.webFilterUrls || []).join('\n'))}</textarea><small>One per line. Supports Chrome's allowlist/blocklist patterns (e.g. <code>example.com</code>, <code>https://*</code>).</small></label>
+        </div>
       </div>
     </div></form>`;
   const wifi = [...s.wifiNetworks];
@@ -1173,6 +1182,8 @@ on('/policies/(new|\\d+)', async (view, params, id) => {
     settings.caCertificates = certs.filter(c => c.pem.trim()).map(c => ({ name: c.name.trim() || 'Certificate', pem: c.pem.trim() }));
     settings.alwaysOnVpnPackage = val('alwaysOnVpnPackage').trim() || null;
     settings.alwaysOnVpnLockdown = chk('alwaysOnVpnLockdown');
+    settings.webFilterMode = val('webFilterMode');
+    settings.webFilterUrls = val('webFilterUrls').split(/\r?\n/).map(x => x.trim()).filter(Boolean);
     try {
       const saved = await api(isNew ? '/api/policies' : '/api/policies/' + id, {
         method: isNew ? 'POST' : 'PUT', body: { name: val('name'), description: val('description'), isDefault: chk('isDefault'), settings }
@@ -1228,6 +1239,50 @@ on('/apps', async view => {
         } }]
       });
       if (ok) toast(`Install queued on ${ok.queued} devices`);
+    }
+  }));
+});
+
+// ---------- content library ----------
+on('/content', async view => {
+  const files = await api('/api/content');
+  view.innerHTML = `<div class="page-head"><div><h1>Content</h1><div class="sub">Push documents, PDFs and images to devices. Each file is saved to the device's Downloads and the user is notified — nothing is delivered silently.</div></div>
+    ${adminOnly('<button class="primary" id="up">Upload file</button>')}</div>
+    <div class="panel flush"><table><thead><tr><th>File</th><th>Type</th><th>Size</th><th>Uploaded</th>${adminOnly('<th></th>')}</tr></thead><tbody>
+    ${files.map(f => `<tr data-id="${f.id}"><td><b>${esc(f.name)}</b>${f.description ? `<div class="sub">${esc(f.description)}</div>` : ''}<div class="sub mono">${esc(f.fileName)}</div></td>
+      <td class="sub">${esc(f.contentType)}</td><td>${bytes(f.sizeBytes)}</td><td>${dt(f.uploadedAt)}</td>
+      ${adminOnly(`<td class="btn-row" style="justify-content:flex-end"><button class="small" data-act="push">Push to…</button><a class="btn small" href="/api/content/${f.id}/download">Download</a><button class="small danger" data-act="del">Delete</button></td>`)}</tr>`).join('')
+      || '<tr><td colspan="5" class="empty">No files uploaded yet.</td></tr>'}</tbody></table></div>`;
+  $('#up') && $('#up').addEventListener('click', async () => {
+    const ok = await modal({
+      title: 'Upload a file',
+      body: `<form id="cff"><label class="field"><span>File</span><input type="file" name="file" required><small>Up to 100 MB. Any type — PDF, image, document, etc.</small></label>
+        <label class="field"><span>Name</span><input name="name" placeholder="Leave blank to use the file name"></label>
+        <label class="field"><span>Description (optional)</span><input name="description" placeholder="What is this file?"></label></form>`,
+      actions: [{ label: 'Cancel' }, { label: 'Upload', cls: 'primary', handler: m => api('/api/content', { method: 'POST', body: new FormData($('#cff', m)) }) }]
+    });
+    if (ok) { toast('Uploaded'); route(); }
+  });
+  $$('[data-act]', view).forEach(b => b.addEventListener('click', async () => {
+    const id = +b.closest('tr').dataset.id, file = files.find(f => f.id === id);
+    if (b.dataset.act === 'del') {
+      if (!await confirmDialog('Delete file', `Remove ${esc(file.name)} from the library? Copies already delivered to devices stay there.`, 'Delete', true)) return;
+      try { await api('/api/content/' + id, { method: 'DELETE' }); route(); } catch (e) { fail(e); }
+    } else {
+      const devices = await api('/api/devices');
+      const ok = await modal({
+        title: `Push ${file.name}`,
+        body: devices.length ? `<p class="muted">The file is saved to each device's Downloads and the user is shown a notification.</p>
+          <label class="check"><input type="checkbox" id="selall"><span><b>All devices</b></span></label>
+          ${devices.map(d => `<label class="check"><input type="checkbox" class="dv" value="${d.id}"><span>${esc(d.name)} <small>${esc(d.model || '')}</small></span></label>`).join('')}` : '<p class="muted">No devices enrolled.</p>',
+        onOpen: m => $('#selall', m) && $('#selall', m).addEventListener('change', e => $$('.dv', m).forEach(c => c.checked = e.target.checked)),
+        actions: [{ label: 'Cancel' }, { label: 'Push file', cls: 'primary', handler: async m => {
+          const ids = $$('.dv:checked', m).map(c => c.value);
+          if (!ids.length) { toast('Pick at least one device', true); return false; }
+          return api('/api/commands/bulk', { method: 'POST', body: { deviceIds: ids, type: 'PUSH_FILE', payload: { fileId: id } } });
+        } }]
+      });
+      if (ok) toast(`Push queued on ${ok.queued} devices`);
     }
   }));
 });
@@ -2335,7 +2390,8 @@ const TOUR_STEPS = [
   { nav: 'alerts', title: 'Alerts', text: 'Everything needing attention: rooted devices, SIM swaps, geofence breaches, offline devices and more. Admins can turn on a daily email digest that summarizes the open alerts.' },
   { nav: 'compliance', title: 'Compliance', text: 'Rules every device is checked against, with automatic actions after a grace period.' },
   { nav: 'geofences', title: 'Geofences', text: 'Draw map zones that raise an alert when a device enters or leaves.' },
-  { nav: 'policies', title: 'Policies', text: 'Passcode rules, restrictions, kiosk mode, blocked apps and Wi-Fi — applied to groups of devices.' },
+  { nav: 'policies', title: 'Policies', text: 'Passcode rules, restrictions, kiosk mode, blocked apps, Wi-Fi, OS updates and web filtering (allow or block URLs in Chrome) — applied to groups of devices.' },
+  { nav: 'content', title: 'Content', text: 'Upload files — PDFs, images, documents — and push them to devices. Each one is saved to the device’s Downloads and the user is notified; nothing is delivered silently.' },
   { nav: 'smart-groups', title: 'Smart groups', text: 'Auto-group devices by live rules — OS version, battery, compliance, root status and more. Membership updates itself.' },
   { nav: 'broadcast', title: 'Broadcast', text: 'Send one command — sync, lock, locate, a message — to every device in a group at once.' },
   { nav: 'schedules', title: 'Scheduled tasks', text: 'Run commands automatically — a nightly sync, a morning reboot, or reminder messages.' },

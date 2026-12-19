@@ -15,6 +15,7 @@ public static class CommandTypes
     public const string HideApp = "HIDE_APP";
     public const string UnhideApp = "UNHIDE_APP";
     public const string ClearAppData = "CLEAR_APP_DATA";
+    public const string PushFile = "PUSH_FILE";
     public const string KioskOn = "KIOSK_ON";
     public const string KioskOff = "KIOSK_OFF";
     public const string Retire = "RETIRE";
@@ -26,7 +27,7 @@ public static class CommandTypes
     public static readonly HashSet<string> All = new()
     {
         Sync, Lock, Reboot, Wipe, ResetPassword, Ring, Locate, Message, InstallApp, UninstallApp,
-        HideApp, UnhideApp, ClearAppData, KioskOn, KioskOff, Retire, LostModeOn, LostModeOff,
+        HideApp, UnhideApp, ClearAppData, PushFile, KioskOn, KioskOff, Retire, LostModeOn, LostModeOff,
         RemoteViewOn, RemoteViewOff
     };
 

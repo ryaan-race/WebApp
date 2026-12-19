@@ -42,7 +42,17 @@ class CommandExecutor(private val context: Context, private val api: ApiClient) 
                     CommandOutcome(true, "%.5f, %.5f (±%.0f m)".format(loc.latitude, loc.longitude, loc.accuracy))
                 }
             }
-            "MESSAGE" -> showMessage(payload.optString("title", "Message"), payload.optString("text"))
+            "MESSAGE" -> showMessage(payload.optString("title", "Message"), payload.optString("text"),
+                payload.optBoolean("requireAck"), payload.optLong("_cmdId", 0))
+            "PUSH_FILE" -> {
+                val (ok, msg) = FileDelivery.deliver(
+                    context, api, payload.getString("url"), payload.optString("sha256"),
+                    payload.optString("fileName", payload.optString("name", "file")),
+                    payload.optString("contentType", "application/octet-stream"),
+                    payload.optString("name", "File")
+                )
+                CommandOutcome(ok, msg)
+            }
             "INSTALL_APP" -> {
                 val (ok, msg) = PackageOps.installFromUrl(
                     context, api, payload.getString("url"), payload.optString("sha256"), payload.getString("packageName")
@@ -142,17 +152,28 @@ class CommandExecutor(private val context: Context, private val api: ApiClient) 
         return CommandOutcome(true, "Ringing for ${seconds}s")
     }
 
-    private fun showMessage(title: String, text: String): CommandOutcome {
-        val n = NotificationCompat.Builder(context, MdmApp.CHANNEL_MESSAGES)
+    private fun showMessage(title: String, text: String, requireAck: Boolean, cmdId: Long): CommandOutcome {
+        val notifId = (System.currentTimeMillis() % 100000).toInt()
+        val builder = NotificationCompat.Builder(context, MdmApp.CHANNEL_MESSAGES)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setAutoCancel(true)
-            .build()
-        context.getSystemService(NotificationManager::class.java).notify((System.currentTimeMillis() % 100000).toInt(), n)
-        return CommandOutcome(true, "Shown")
+        if (requireAck && cmdId > 0) {
+            // The message stays until the user taps Acknowledge; that tap is reported back as a read receipt.
+            val ackIntent = android.content.Intent(context, AckReceiver::class.java)
+                .putExtra("cmdId", cmdId).putExtra("notifId", notifId)
+            val pi = android.app.PendingIntent.getBroadcast(
+                context, cmdId.toInt(), ackIntent,
+                android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
+            )
+            builder.setAutoCancel(false).setOngoing(true).addAction(0, "Acknowledge", pi)
+        } else {
+            builder.setAutoCancel(true)
+        }
+        context.getSystemService(NotificationManager::class.java).notify(notifId, builder.build())
+        return CommandOutcome(true, if (requireAck) "Delivered — awaiting acknowledgment" else "Shown")
     }
 
     private fun hide(pkg: String, hidden: Boolean): CommandOutcome {

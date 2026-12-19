@@ -72,7 +72,7 @@ public static class DevicesApi
     {
         c.Id, c.DeviceId, c.Type,
         Payload = c.PayloadJson == null ? null : JsonNode.Parse(c.PayloadJson),
-        c.Status, c.Result, c.CreatedBy, c.CreatedAt, c.SentAt, c.CompletedAt
+        c.Status, c.Result, c.CreatedBy, c.CreatedAt, c.SentAt, c.CompletedAt, c.AcknowledgedAt
     };
 
     /// <summary>Resolve a broadcast target to the active devices the user may see. Returns (devices, label, error).</summary>
@@ -617,6 +617,10 @@ public static class DevicesApi
             case CommandTypes.InstallApp:
                 var appId = payload.TryGetPropertyValue("appId", out var a) ? a?.GetValue<int>() : null;
                 if (appId == null || await db.Apps.FindAsync(appId.Value) == null) return (null, "Pick an app from the catalog.");
+                break;
+            case CommandTypes.PushFile:
+                var fileId = payload.TryGetPropertyValue("fileId", out var fv) ? fv?.GetValue<int>() : null;
+                if (fileId == null || await db.Files.FindAsync(fileId.Value) == null) return (null, "Pick a file from the content library.");
                 break;
             case CommandTypes.UninstallApp:
             case CommandTypes.HideApp:

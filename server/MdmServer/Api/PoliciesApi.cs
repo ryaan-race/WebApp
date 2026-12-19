@@ -33,6 +33,9 @@ public static class PoliciesApi
         if (s.WifiNetworks.Any(w => string.IsNullOrWhiteSpace(w.Ssid))) return "Every Wi-Fi network needs an SSID.";
         if (s.KioskPackage == AgentInfo.PackageName || s.KioskPackages.Contains(AgentInfo.PackageName))
             return "The kiosk app cannot be the MDM agent.";
+        if (s.WebFilterMode is not ("off" or "allowlist" or "blocklist")) return "Invalid web filter mode.";
+        if (s.WebFilterMode != "off" && !s.WebFilterUrls.Any(u => !string.IsNullOrWhiteSpace(u)))
+            return "Add at least one URL for the web filter, or set it to off.";
         return null;
     }
 
