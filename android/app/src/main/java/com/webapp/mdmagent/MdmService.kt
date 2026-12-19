@@ -28,9 +28,19 @@ class MdmService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        val n = buildNotification(this)
-        if (Build.VERSION.SDK_INT >= 34) startForeground(NOTIFICATION_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-        else startForeground(NOTIFICATION_ID, n)
+        // startForeground can throw (e.g. ForegroundServiceStartNotAllowed on Android 12+ if we
+        // were started from the background). If it does, give up quietly instead of crashing the
+        // process — a crash during provisioning shows the user "Something went wrong".
+        try {
+            val n = buildNotification(this)
+            if (Build.VERSION.SDK_INT >= 34) startForeground(NOTIFICATION_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            else startForeground(NOTIFICATION_ID, n)
+        } catch (e: Exception) {
+            Log.w(MdmApp.TAG, "startForeground failed; stopping service", e)
+            running = false
+            stopSelf()
+            return
+        }
         scope.launch {
             while (true) {
                 val delaySeconds = try { Agent.checkIn(applicationContext) } catch (e: Exception) {

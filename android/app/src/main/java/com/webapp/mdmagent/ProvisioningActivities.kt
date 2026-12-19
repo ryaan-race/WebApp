@@ -13,7 +13,21 @@ class ProvisioningModeActivity : Activity() {
         @Suppress("DEPRECATION")
         val extras = intent.getParcelableExtra<PersistableBundle>(DevicePolicyManager.EXTRA_PROVISIONING_ADMIN_EXTRAS_BUNDLE)
         Provisioning.saveExtras(this, extras)
-        val result = Intent().putExtra(DevicePolicyManager.EXTRA_PROVISIONING_MODE, DevicePolicyManager.PROVISIONING_MODE_FULLY_MANAGED_DEVICE)
+        Provisioning.beacon(this, "mode")
+        // We want a fully managed device, but we must return a mode the system offered us
+        // (EXTRA_PROVISIONING_ALLOWED_PROVISIONING_MODES). Returning a mode that isn't allowed
+        // makes the wizard fail with "Something went wrong".
+        @Suppress("DEPRECATION")
+        val allowed = intent.getIntegerArrayListExtra(
+            DevicePolicyManager.EXTRA_PROVISIONING_ALLOWED_PROVISIONING_MODES
+        )
+        val mode = when {
+            allowed == null || allowed.isEmpty() ||
+                allowed.contains(DevicePolicyManager.PROVISIONING_MODE_FULLY_MANAGED_DEVICE) ->
+                DevicePolicyManager.PROVISIONING_MODE_FULLY_MANAGED_DEVICE
+            else -> allowed.first()
+        }
+        val result = Intent().putExtra(DevicePolicyManager.EXTRA_PROVISIONING_MODE, mode)
         extras?.let { result.putExtra(DevicePolicyManager.EXTRA_PROVISIONING_ADMIN_EXTRAS_BUNDLE, it) }
         setResult(RESULT_OK, result)
         finish()
@@ -30,8 +44,11 @@ class PolicyComplianceActivity : Activity() {
         @Suppress("DEPRECATION")
         val extras = intent.getParcelableExtra<PersistableBundle>(DevicePolicyManager.EXTRA_PROVISIONING_ADMIN_EXTRAS_BUNDLE)
         Provisioning.saveExtras(this, extras)
-        Provisioning.onBecameOwner(this)
+        Provisioning.beacon(this, "compliance")
+        // Always tell the wizard we're satisfied first, so setup can finish even if enrollment
+        // work hiccups; onBecameOwner only schedules background work and never throws.
         setResult(RESULT_OK)
+        runCatching { Provisioning.onBecameOwner(this) }
         finish()
     }
 }

@@ -9,9 +9,15 @@ import android.os.PersistableBundle
 import android.util.Log
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.OutOfQuotaPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
 class AdminReceiver : DeviceAdminReceiver() {
@@ -35,10 +41,67 @@ object Provisioning {
         extras?.getString("enrollment_token")?.let { prefs.enrollmentToken = it }
     }
 
+    /**
+     * Called when the device becomes fully managed, during the sensitive setup-wizard window.
+     * We must NOT start a foreground service here: on Android 14/15 an FGS start in this window
+     * throws and kills the process mid-handoff, which the wizard reports as "Something went wrong".
+     * Instead we enroll via a WorkManager job (reaches the server) and let it start the service
+     * once setup is done. Everything is wrapped so nothing here can crash provisioning.
+     */
     fun onBecameOwner(context: Context) {
-        PolicyEnforcer.grantSelfPermissions(context)
-        MdmService.start(context)
-        CheckInWorker.schedule(context)
+        beacon(context, "owner")
+        runCatching { PolicyEnforcer.grantSelfPermissions(context) }
+            .onFailure { Log.w(MdmApp.TAG, "grantSelfPermissions failed", it) }
+        runCatching { EnrollWorker.kick(context) }
+            .onFailure { Log.w(MdmApp.TAG, "EnrollWorker kick failed", it) }
+        runCatching { CheckInWorker.schedule(context) }
+            .onFailure { Log.w(MdmApp.TAG, "CheckInWorker schedule failed", it) }
+        beacon(context, "owner_done")
+    }
+
+    /**
+     * Fire-and-forget breadcrumb to the server so its access log shows how far provisioning got,
+     * even if the agent later dies. Never throws, never blocks the caller for more than a moment.
+     */
+    fun beacon(context: Context, step: String) {
+        val base = Prefs(context).serverUrl?.trimEnd('/') ?: return
+        val token = Prefs(context).enrollmentToken ?: Prefs(context).deviceToken ?: ""
+        Thread {
+            runCatching {
+                val url = URL("$base/api/agent/beacon?step=${URLEncoder.encode(step, "UTF-8")}" +
+                    "&token=${URLEncoder.encode(token.take(12), "UTF-8")}")
+                (url.openConnection() as HttpURLConnection).run {
+                    connectTimeout = 4000; readTimeout = 4000; requestMethod = "GET"
+                    responseCode
+                    disconnect()
+                }
+            }
+        }.start()
+    }
+}
+
+/**
+ * One-shot enrollment right after provisioning. Runs expedited and OFF the setup-wizard path, so
+ * reaching the network can't crash provisioning. It enrolls + first check-in, then starts the
+ * foreground service (now safe, because setup has finished).
+ */
+class EnrollWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
+        Provisioning.beacon(applicationContext, "enroll_worker")
+        runCatching { Agent.checkIn(applicationContext) }
+            .onFailure { Log.w(MdmApp.TAG, "Enroll check-in failed", it) }
+        runCatching { MdmService.start(applicationContext) }
+        return Result.success()
+    }
+
+    companion object {
+        fun kick(context: Context) {
+            val req = OneTimeWorkRequestBuilder<EnrollWorker>()
+                .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+                .build()
+            WorkManager.getInstance(context)
+                .enqueueUniqueWork("enroll", ExistingWorkPolicy.REPLACE, req)
+        }
     }
 }
 

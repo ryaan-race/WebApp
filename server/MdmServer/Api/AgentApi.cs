@@ -316,6 +316,15 @@ public static class AgentApi
             }
             return Results.Ok();
         });
+
+        // Lightweight provisioning breadcrumb. The agent hits this (fire-and-forget) at each setup
+        // step so the server access log shows exactly how far QR enrollment got, even if the agent
+        // later crashes. Anonymous and side-effect-free; the query string carries the detail.
+        g.MapGet("/beacon", (string? step, string? token, ILoggerFactory lf) =>
+        {
+            lf.CreateLogger("Provisioning").LogInformation("beacon step={Step} token={Token}", step, token);
+            return Results.NoContent();
+        });
     }
 
     public record AckRequest(long Id);
