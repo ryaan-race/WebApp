@@ -2046,7 +2046,7 @@ on('/app-events', async (view, params) => {
 
 // ---------- settings ----------
 on('/settings', async view => {
-  const [s, users, groups, he] = await Promise.all([api('/api/settings'), isAdmin() ? api('/api/users') : Promise.resolve([]), api('/api/devices/groups'), isAdmin() ? api('/api/health-report/settings') : Promise.resolve(null)]);
+  const [s, users, groups, he, apiKeys] = await Promise.all([api('/api/settings'), isAdmin() ? api('/api/users') : Promise.resolve([]), api('/api/devices/groups'), isAdmin() ? api('/api/health-report/settings') : Promise.resolve(null), isAdmin() ? api('/api/api-keys') : Promise.resolve(null)]);
   const ro = isAdmin() ? '' : 'disabled';
   const fb = s.firebase;
   view.innerHTML = `<div class="page-head"><div><h1>Settings</h1></div></div>
@@ -2161,6 +2161,14 @@ on('/settings', async view => {
           <td>${ago(u.lastLoginAt)}</td><td class="btn-row" style="justify-content:flex-end"><button class="small" data-edit="${u.id}">Edit</button>${u.username === state.me.username ? '' : `<button class="small danger" data-del="${u.id}">Remove</button>`}</td></tr>`).join('')}</tbody></table>
         <p><button class="small" id="adduser">+ Add user</button></p>
         <p class="muted">Admin: everything. Helpdesk: lock, locate, ring, message, passcode reset, reboot, lost mode. Viewer: read-only. Limit any user to certain device groups.</p></div>`)}
+      ${apiKeys ? `<div class="panel"><h2>API keys</h2>
+        <p class="muted" style="margin-top:0">Read-only keys so other systems can pull device and alert data over HTTP (<code>GET /api/v1/devices</code>, <code>/alerts</code>, <code>/summary</code>). Send the key as an <code>Authorization: Bearer …</code> or <code>X-Api-Key</code> header. Keys can read but never change anything.</p>
+        <table><thead><tr><th>Name</th><th>Key</th><th>Last used</th><th>Created</th><th></th></tr></thead><tbody id="apikey-rows">
+        ${apiKeys.map(k => `<tr${k.revoked ? ' class="muted"' : ''}><td><b>${esc(k.name)}</b>${k.revoked ? ' <span class="badge">Revoked</span>' : ''}</td>
+          <td class="mono">${esc(k.prefix)}…</td><td>${k.lastUsedAt ? ago(k.lastUsedAt) : '<span class="sub">never</span>'}</td><td>${dt(k.createdAt)}</td>
+          <td class="btn-row" style="justify-content:flex-end">${k.revoked ? '' : `<button class="small danger" data-revoke="${k.id}">Revoke</button>`}</td></tr>`).join('')
+          || '<tr><td colspan="5" class="empty">No API keys yet.</td></tr>'}</tbody></table>
+        <p><button class="small" id="addkey">+ Create API key</button></p></div>` : ''}
     </div></div>`;
 
   $('#sf').addEventListener('submit', async e => {
@@ -2292,6 +2300,30 @@ on('/settings', async view => {
     if (!await confirmDialog('Remove user', 'Remove this user from the console?', 'Remove', true)) return;
     try { await api('/api/users/' + b.dataset.del, { method: 'DELETE' }); route(); } catch (e) { fail(e); }
   }));
+  $('#addkey') && $('#addkey').addEventListener('click', async () => {
+    const name = await modal({
+      title: 'Create API key',
+      body: `<label class="field"><span>Name</span><input id="kn" placeholder="e.g. Reporting dashboard"></label>
+        <p class="muted">The key is read-only — it can fetch device and alert data but can never make changes.</p>`,
+      actions: [{ label: 'Cancel' }, { label: 'Create', cls: 'primary', handler: m => $('#kn', m).value.trim() || false }]
+    });
+    if (!name) return;
+    try {
+      const r = await api('/api/api-keys', { method: 'POST', body: { name } });
+      await modal({
+        title: 'API key created',
+        body: `<p>Copy this key now — for security it is shown only once and cannot be retrieved later.</p>
+          <div class="ss-code" style="word-break:break-all;user-select:all">${esc(r.secret)}</div>
+          <p class="muted">Use it as a header: <code>Authorization: Bearer ${esc(r.secret.slice(0, 12))}…</code> or <code>X-Api-Key: …</code></p>`,
+        actions: [{ label: 'Copy key', handler: () => { navigator.clipboard?.writeText(r.secret).then(() => toast('Copied'), () => {}); return false; } }, { label: 'Done', cls: 'primary' }]
+      });
+      route();
+    } catch (e) { fail(e); }
+  });
+  $$('[data-revoke]', view).forEach(b => b.addEventListener('click', async () => {
+    if (!await confirmDialog('Revoke API key', 'Any system using this key will stop working immediately. This cannot be undone.', 'Revoke', true)) return;
+    try { await api('/api/api-keys/' + b.dataset.revoke, { method: 'DELETE' }); toast('Key revoked'); route(); } catch (e) { fail(e); }
+  }));
 });
 
 // ---------- guided tour ----------
@@ -2310,7 +2342,7 @@ const TOUR_STEPS = [
   { nav: 'enrollment', title: 'Enrollment', text: 'Generate a QR code to enroll a new phone as a fully-managed device.' },
   { nav: 'reports', title: 'Reports', text: 'Fleet summaries, breakdowns, and CSV / PDF export — including a full audit-log download. You can also email the fleet report automatically on a daily or weekly schedule.' },
   { nav: 'dr', title: 'Disaster recovery', text: 'Back up the whole console into a portable package and redeploy it on another server. Turn on automatic backups — and data retention, which trims old history so the database stays lean — here.' },
-  { nav: 'settings', title: 'Settings', text: 'Notifications (email, Slack, Teams), audit forwarding to your SIEM, instant push, the agent APK, and console users.' },
+  { nav: 'settings', title: 'Settings', text: 'Notifications (email, Slack, Teams), audit forwarding to your SIEM, instant push, the agent APK, console users, and read-only API keys for other systems to pull device and alert data.' },
   { sel: '#theme-btn', title: 'Dark mode', text: 'Switch the console between light and dark here. Your choice is remembered on this device.' },
   { title: "You're all set", text: 'That’s the tour. Explore freely — and replay it anytime from “Take a tour”.' }
 ];

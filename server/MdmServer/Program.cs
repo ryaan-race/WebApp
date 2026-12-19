@@ -180,6 +180,7 @@ PortalApi.Map(app);
 HealthApi.Map(app);
 ScheduledTasksApi.Map(app);
 ReportsApi.Map(app);
+ApiKeysApi.Map(app);
 app.MapGet("/api/live", (HttpContext ctx, LiveHub hub, ClaimsPrincipal user) => hub.Stream(ctx, user)).RequireAuthorization();
 
 app.MapFallback(async ctx =>

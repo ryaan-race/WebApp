@@ -112,6 +112,21 @@ public class Device
     public bool IsDemo { get; set; }
 }
 
+/// <summary>A read-only API key that lets an external system pull device/alert data over HTTP.
+/// Only the SHA-256 hash is stored; the plaintext key is shown once at creation.</summary>
+public class ApiKey
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = "";
+    public string KeyHash { get; set; } = "";
+    /// <summary>First few characters of the key, for display (e.g. "mdmk_AbCd").</summary>
+    public string Prefix { get; set; } = "";
+    public string? CreatedBy { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public DateTime? LastUsedAt { get; set; }
+    public DateTime? RevokedAt { get; set; }
+}
+
 public static class DeviceStatus
 {
     public const string Active = "Active";
