@@ -116,7 +116,44 @@ public static class ComplianceApi
             await db.SaveChangesAsync();
             return Results.Ok();
         }).RequireAuthorization(DevicesApi.OperatorPolicy);
+
+        // ---- Daily alert-digest email (admin-only) ----
+        g.MapGet("/alerts/digest", async (SettingsStore s) => Results.Ok(new
+        {
+            enabled = await s.Get(SettingKeys.AlertDigestEnabled) == "1",
+            to = await s.Get(SettingKeys.AlertDigestTo) ?? await s.Get(SettingKeys.SmtpTo),
+            hour = int.TryParse(await s.Get(SettingKeys.AlertDigestHour), out var h) ? h : 8,
+            minSeverity = await s.Get(SettingKeys.AlertDigestMinSeverity) ?? "info",
+            skipEmpty = await s.Get(SettingKeys.AlertDigestSkipEmpty) == "1",
+            lastSentAt = await s.Get(SettingKeys.AlertDigestLastAt),
+            smtpConfigured = !string.IsNullOrWhiteSpace(await s.Get(SettingKeys.SmtpHost))
+                             && !string.IsNullOrWhiteSpace(await s.Get(SettingKeys.SmtpFrom)),
+        })).RequireAuthorization(Roles.Admin);
+
+        g.MapPut("/alerts/digest", async (AlertDigestSettings req, SettingsStore s, Audit audit, MdmDb db) =>
+        {
+            var sev = (req.MinSeverity ?? "info").ToLowerInvariant();
+            if (sev != "info" && sev != "warning" && sev != "critical") sev = "info";
+            await s.Set(SettingKeys.AlertDigestEnabled, req.Enabled ? "1" : "0");
+            await s.Set(SettingKeys.AlertDigestTo, string.IsNullOrWhiteSpace(req.To) ? null : req.To.Trim());
+            await s.Set(SettingKeys.AlertDigestHour, Math.Clamp(req.Hour ?? 8, 0, 23).ToString());
+            await s.Set(SettingKeys.AlertDigestMinSeverity, sev);
+            await s.Set(SettingKeys.AlertDigestSkipEmpty, req.SkipEmpty ? "1" : "0");
+            audit.Log("alert_digest.settings", null, req.Enabled ? $"on, {sev}+" : "off");
+            await db.SaveChangesAsync();
+            return Results.Ok();
+        }).RequireAuthorization(Roles.Admin);
+
+        g.MapPost("/alerts/digest/test", async (AlertDigestSender sender, Audit audit, MdmDb db) =>
+        {
+            var (ok, error, _) = await sender.SendNow(manual: true);
+            audit.Log("alert_digest.test", null, ok ? "sent" : error);
+            await db.SaveChangesAsync();
+            return ok ? Results.Ok(new { ok = true }) : Results.BadRequest(new { error });
+        }).RequireAuthorization(Roles.Admin);
     }
+
+    public record AlertDigestSettings(bool Enabled, string? To, int? Hour, string? MinSeverity, bool SkipEmpty);
 
     static void Copy(RuleRequest req, ComplianceRule r)
     {

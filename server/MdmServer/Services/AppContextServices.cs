@@ -111,6 +111,13 @@ public static class SettingKeys
     public const string ReportEmailHour = "ReportEmailHour";             // hour of day (0-23, UTC)
     public const string ReportEmailDow = "ReportEmailDow";               // day of week for weekly (0=Sun .. 6=Sat)
     public const string ReportEmailLastAt = "ReportEmailLastAt";         // UTC of the last report sent
+    // --- Alert digest email (daily summary of open alerts) ---
+    public const string AlertDigestEnabled = "AlertDigestEnabled";       // "1" = email a daily alert summary
+    public const string AlertDigestTo = "AlertDigestTo";                 // recipient(s)
+    public const string AlertDigestHour = "AlertDigestHour";             // hour of day (0-23, UTC)
+    public const string AlertDigestMinSeverity = "AlertDigestMinSeverity"; // info | warning | critical
+    public const string AlertDigestSkipEmpty = "AlertDigestSkipEmpty";   // "1" = don't send when there are no open alerts
+    public const string AlertDigestLastAt = "AlertDigestLastAt";         // UTC of the last digest sent
 }
 
 public static class AgentInfo

@@ -1321,7 +1321,7 @@ on('/audit', async (view, params) => {
 on('/alerts', async (view, params) => {
   const all = params.get('all') === '1';
   const draw = async () => {
-    const list = await api('/api/alerts' + (all ? '?all=true' : ''));
+    const [list, ad] = await Promise.all([api('/api/alerts' + (all ? '?all=true' : '')), isAdmin() ? api('/api/alerts/digest') : Promise.resolve(null)]);
     view.innerHTML = `<div class="page-head"><div><h1>Alerts</h1><div class="sub">Compliance problems, automatic actions and enrollments. ${adminOnly('Forward them to Teams or Slack in <a href="#/settings">Settings</a>.')}</div></div>
       <div class="btn-row"><a class="btn" href="#/alerts${all ? '' : '?all=1'}">${all ? 'Show open only' : 'Show acknowledged too'}</a>
       ${operatorOnly(list.some(a => !a.acknowledged) ? '<button class="primary" id="ackall">Acknowledge all</button>' : '')}</div></div>
@@ -1329,10 +1329,31 @@ on('/alerts', async (view, params) => {
       ${list.map(a => `<tr><td>${dt(a.at)}</td><td>${sevBadge(a.severity)}</td><td><b>${esc(a.title)}</b>${a.details ? `<div class="sub">${esc(a.details)}</div>` : ''}</td>
         <td>${a.deviceId ? `<a href="#/devices/${a.deviceId}">${esc(a.deviceName || 'Device')}</a>` : '—'}</td>
         <td>${a.acknowledged ? `<span class="sub">Ack by ${esc(a.acknowledgedBy || '')}</span>` : operatorOnly(`<button class="small" data-ack="${a.id}">Acknowledge</button>`)}</td></tr>`).join('')
-        || '<tr><td colspan="5" class="empty">No open alerts. 🎉</td></tr>'}</tbody></table></div>`;
+        || '<tr><td colspan="5" class="empty">No open alerts. 🎉</td></tr>'}</tbody></table></div>
+      ${ad ? `<div class="panel" id="digest-panel"><h2>Daily alert digest</h2>
+        <p class="muted" style="margin-top:0">Email a summary of the open alerts once a day. Uses the SMTP settings in Settings → Email alerts.${ad.smtpConfigured ? '' : ' <span class="badge warn">Set up SMTP first</span>'}${ad.lastSentAt ? `<br><small>Last sent ${ago(ad.lastSentAt)}.</small>` : ''}</p>
+        <form id="adf">
+          <label class="check"><input type="checkbox" name="enabled" ${ad.enabled ? 'checked' : ''}><span>Email a daily alert digest</span></label>
+          <label class="field"><span>Send to</span><input name="to" value="${esc(ad.to || '')}" placeholder="ops@yourcompany.com"></label>
+          <div class="grid cols-2">
+            <label class="field"><span>Hour (UTC)</span><select name="hour">${Array.from({ length: 24 }, (_, i) => `<option value="${i}" ${i === ad.hour ? 'selected' : ''}>${String(i).padStart(2, '0')}:00</option>`).join('')}</select></label>
+            <label class="field"><span>Include</span><select name="minSeverity">${[['info', 'All alerts'], ['warning', 'Warning and critical'], ['critical', 'Critical only']].map(([v, l]) => `<option value="${v}" ${v === ad.minSeverity ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+          </div>
+          <label class="check"><input type="checkbox" name="skipEmpty" ${ad.skipEmpty ? 'checked' : ''}><span>Don't send on days with no open alerts</span></label>
+          <div class="btn-row"><button class="primary">Save</button><button type="button" id="ad-test">Send now</button></div>
+        </form></div>` : ''}`;
     const ack = async ids => { try { await api('/api/alerts/ack', { method: 'POST', body: ids }); refreshAlertCount(); draw(); } catch (e) { fail(e); } };
     $$('[data-ack]', view).forEach(b => b.addEventListener('click', () => ack([+b.dataset.ack])));
     $('#ackall') && $('#ackall').addEventListener('click', () => ack(list.filter(a => !a.acknowledged).map(a => a.id)));
+    const adf = $('#adf');
+    if (adf) {
+      const body = () => ({ enabled: adf.enabled.checked, to: adf.to.value, hour: +adf.hour.value, minSeverity: adf.minSeverity.value, skipEmpty: adf.skipEmpty.checked });
+      adf.addEventListener('submit', async e => { e.preventDefault(); try { await api('/api/alerts/digest', { method: 'PUT', body: body() }); toast('Saved'); draw(); } catch (err) { fail(err); } });
+      $('#ad-test').addEventListener('click', async () => {
+        try { await api('/api/alerts/digest', { method: 'PUT', body: body() }); await api('/api/alerts/digest/test', { method: 'POST' }); toast('Digest emailed'); }
+        catch (err) { fail(err); }
+      });
+    }
   };
   await draw();
   autoRefresh(draw, 60000, () => false);
@@ -2279,7 +2300,7 @@ const TOUR_STEPS = [
   { nav: 'overview', title: 'Overview', text: 'Fleet health at a glance — device counts, alerts and recent activity. Tap any tile to drill in.' },
   { nav: 'devices', title: 'Devices', text: 'Every enrolled phone. Open one for live details, location and installed apps, and to send commands — lock, wipe, ring, message and more. Assign an owner and tags to each device, then filter the list by tag. Each device can also issue a self-service code so its holder can locate, ring, lock or report it lost from a public page, with no login.' },
   { nav: 'map', title: 'Fleet map', text: 'See every device that has reported a location on one live map, colour-coded by status — online, offline, not compliant or lost. Tap a pin to open that device.' },
-  { nav: 'alerts', title: 'Alerts', text: 'Everything needing attention: rooted devices, SIM swaps, geofence breaches, offline devices and more.' },
+  { nav: 'alerts', title: 'Alerts', text: 'Everything needing attention: rooted devices, SIM swaps, geofence breaches, offline devices and more. Admins can turn on a daily email digest that summarizes the open alerts.' },
   { nav: 'compliance', title: 'Compliance', text: 'Rules every device is checked against, with automatic actions after a grace period.' },
   { nav: 'geofences', title: 'Geofences', text: 'Draw map zones that raise an alert when a device enters or leaves.' },
   { nav: 'policies', title: 'Policies', text: 'Passcode rules, restrictions, kiosk mode, blocked apps and Wi-Fi — applied to groups of devices.' },
