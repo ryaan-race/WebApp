@@ -33,6 +33,11 @@ public class Device
     public string Name { get; set; } = "";
     public string? Group { get; set; }
     public string? Notes { get; set; }
+    /// <summary>Comma-separated free-form labels for filtering/organizing (e.g. "VIP,warehouse").</summary>
+    public string? Tags { get; set; }
+    /// <summary>The person this device belongs to / is assigned to.</summary>
+    public string? OwnerName { get; set; }
+    public string? OwnerEmail { get; set; }
     public string TokenHash { get; set; } = "";
     public string Status { get; set; } = DeviceStatus.Active;
 

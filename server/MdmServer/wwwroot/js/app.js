@@ -78,6 +78,7 @@ function onlineBadge(d) {
   return d.online ? '<span class="badge ok"><i class="dot"></i>Online</span>' : '<span class="badge"><i class="dot"></i>Offline</span>';
 }
 const riskBadges = d => `${d.lostMode ? '<span class="badge bad">Lost mode</span>' : ''} ${d.isRooted ? '<span class="badge bad">Rooted</span>' : ''} ${d.simChanged ? '<span class="badge warn">SIM changed</span>' : ''}`;
+const tagChips = tags => { const t = (tags || '').split(',').map(x => x.trim()).filter(Boolean); return t.length ? `<div class="tag-chips">${t.map(x => `<span class="tag-chip">${esc(x)}</span>`).join('')}</div>` : ''; };
 const complianceBadge = d => d.compliant ? '<span class="badge ok">Compliant</span>' : '<span class="badge warn">Not compliant</span>';
 function battery(d) {
   if (d.batteryLevel == null) return '—';
@@ -437,7 +438,7 @@ on('/overview', async view => {
 
 // ---------- devices ----------
 on('/devices', async (view, params) => {
-  const [groups, policies] = await Promise.all([api('/api/devices/groups'), api('/api/policies')]);
+  const [groups, policies, tags] = await Promise.all([api('/api/devices/groups'), api('/api/policies'), api('/api/devices/tags')]);
   const status = params.get('status') || '';
   view.innerHTML = `
     <div class="page-head"><div><h1>Devices</h1><div class="sub" id="dev-count"></div></div>
@@ -450,6 +451,7 @@ on('/devices', async (view, params) => {
             .map(([v, l]) => `<option value="${v}" ${v === status ? 'selected' : ''}>${l}</option>`).join('')}
         </select>
         <select id="group"><option value="">All groups</option>${groups.map(g => `<option>${esc(g)}</option>`).join('')}</select>
+        ${tags.length ? `<select id="tag"><option value="">All tags</option>${tags.map(t => `<option>${esc(t)}</option>`).join('')}</select>` : ''}
       </div>
       <div class="bulkbar" id="bulk" hidden></div>
       <table><thead><tr>${operatorOnly('<th style="width:30px"><input type="checkbox" id="all"></th>')}<th>Device</th><th>Status</th><th>Battery</th><th>Storage</th><th>Policy</th><th>Android</th><th>Last seen</th></tr></thead>
@@ -458,12 +460,12 @@ on('/devices', async (view, params) => {
   const selected = new Set();
   let devices = [];
   const load = async () => {
-    const qs = new URLSearchParams({ search: $('#q').value, status: $('#status').value, group: $('#group').value });
+    const qs = new URLSearchParams({ search: $('#q').value, status: $('#status').value, group: $('#group').value, tag: ($('#tag') ? $('#tag').value : '') });
     devices = await api('/api/devices?' + qs);
     $('#dev-count').textContent = `${devices.length} device${devices.length === 1 ? '' : 's'}`;
     $('#rows').innerHTML = devices.map(d => `<tr class="click" data-id="${d.id}">
       ${operatorOnly(`<td><input type="checkbox" class="sel" value="${d.id}" ${selected.has(d.id) ? 'checked' : ''}></td>`)}
-      <td><b>${esc(d.name)}</b> ${d.isDemo ? '<span class="badge" title="Sample device, not a real phone">Demo</span>' : ''}<div class="sub">${esc([d.manufacturer, d.model].filter(Boolean).join(' '))}${d.group ? ' · ' + esc(d.group) : ''}</div></td>
+      <td><b>${esc(d.name)}</b> ${d.isDemo ? '<span class="badge" title="Sample device, not a real phone">Demo</span>' : ''}<div class="sub">${esc([d.manufacturer, d.model].filter(Boolean).join(' '))}${d.group ? ' · ' + esc(d.group) : ''}${d.ownerName ? ' · ' + esc(d.ownerName) : ''}</div>${tagChips(d.tags)}</td>
       <td>${onlineBadge(d)} ${d.status === 'Active' && !d.compliant ? '<span class="badge warn" title="Not compliant">!</span>' : ''} ${d.kioskPackage ? '<span class="badge info">Kiosk</span>' : ''} ${riskBadges(d)}</td>
       <td>${battery(d)}</td><td>${storage(d)}</td><td>${esc(d.policyName || '—')}</td>
       <td>${esc(d.androidVersion || '—')}</td><td>${ago(d.lastSeenAt)}</td></tr>`).join('')
@@ -517,6 +519,7 @@ on('/devices', async (view, params) => {
   let t; $('#q').addEventListener('input', () => { clearTimeout(t); t = setTimeout(load, 250); });
   $('#status').addEventListener('change', load);
   $('#group').addEventListener('change', load);
+  $('#tag') && $('#tag').addEventListener('change', load);
   await load();
   autoRefresh(load);
 });
@@ -720,10 +723,16 @@ async function editDevice(d, policies, after) {
     title: 'Edit device',
     body: `<label class="field"><span>Name</span><input id="n" value="${esc(d.name)}"></label>
       <label class="field"><span>Group</span><input id="g" value="${esc(d.group || '')}" placeholder="e.g. Warehouse, Sales"></label>
+      <div class="grid cols-2">
+        <label class="field"><span>Owner</span><input id="on" value="${esc(d.ownerName || '')}" placeholder="Person's name"></label>
+        <label class="field"><span>Owner email</span><input id="oe" type="email" value="${esc(d.ownerEmail || '')}" placeholder="name@company.com"></label>
+      </div>
+      <label class="field"><span>Tags</span><input id="tg" value="${esc(d.tags || '')}" placeholder="Comma-separated, e.g. VIP, warehouse, loaner"></label>
       <label class="field"><span>Policy</span><select id="p">${policies.map(p => `<option value="${p.id}" ${p.id === d.policyId ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>
       <label class="field"><span>Notes</span><textarea id="no" rows="3">${esc(d.notes || '')}</textarea></label>`,
     actions: [{ label: 'Cancel' }, { label: 'Save', cls: 'primary', handler: m => api('/api/devices/' + d.id, {
-      method: 'PATCH', body: { name: $('#n', m).value, group: $('#g', m).value, notes: $('#no', m).value, policyId: +$('#p', m).value }
+      method: 'PATCH', body: { name: $('#n', m).value, group: $('#g', m).value, notes: $('#no', m).value, policyId: +$('#p', m).value,
+        ownerName: $('#on', m).value, ownerEmail: $('#oe', m).value, tags: $('#tg', m).value }
     }) }]
   });
   if (ok) { toast('Saved'); after(); }
@@ -802,6 +811,8 @@ const TABS = {
         <dt>Android</dt><dd>${esc(d.androidVersion || '—')} (API ${d.sdkInt || '?'})</dd><dt>Security patch</dt><dd>${esc(d.securityPatch || '—')}</dd>
         <dt>Mode</dt><dd>${esc(d.managementMode || '—')}</dd><dt>Agent version</dt><dd>${esc(d.agentVersion || '—')}</dd>
         <dt>Group</dt><dd>${esc(d.group || '—')}</dd><dt>Enrolled</dt><dd>${dt(d.enrolledAt)}</dd>
+        <dt>Owner</dt><dd>${d.ownerName || d.ownerEmail ? esc(d.ownerName || '') + (d.ownerEmail ? ` <a href="mailto:${esc(d.ownerEmail)}">${esc(d.ownerEmail)}</a>` : '') : '—'}</dd>
+        <dt>Tags</dt><dd>${d.tags ? tagChips(d.tags) : '—'}</dd>
         ${d.notes ? `<dt>Notes</dt><dd>${esc(d.notes)}</dd>` : ''}
       </dl></div>
       <div class="panel"><h2>Status</h2><dl class="kv">
@@ -2266,7 +2277,7 @@ on('/settings', async view => {
 const TOUR_STEPS = [
   { title: 'Welcome to your MDM console', text: 'A quick one-minute tour of what you can do here. You can replay it anytime from “Take a tour” on the Overview.' },
   { nav: 'overview', title: 'Overview', text: 'Fleet health at a glance — device counts, alerts and recent activity. Tap any tile to drill in.' },
-  { nav: 'devices', title: 'Devices', text: 'Every enrolled phone. Open one for live details, location and installed apps, and to send commands — lock, wipe, ring, message and more. Each device can also issue a self-service code so its holder can locate, ring, lock or report it lost from a public page, with no login.' },
+  { nav: 'devices', title: 'Devices', text: 'Every enrolled phone. Open one for live details, location and installed apps, and to send commands — lock, wipe, ring, message and more. Assign an owner and tags to each device, then filter the list by tag. Each device can also issue a self-service code so its holder can locate, ring, lock or report it lost from a public page, with no login.' },
   { nav: 'map', title: 'Fleet map', text: 'See every device that has reported a location on one live map, colour-coded by status — online, offline, not compliant or lost. Tap a pin to open that device.' },
   { nav: 'alerts', title: 'Alerts', text: 'Everything needing attention: rooted devices, SIM swaps, geofence breaches, offline devices and more.' },
   { nav: 'compliance', title: 'Compliance', text: 'Rules every device is checked against, with automatic actions after a grace period.' },

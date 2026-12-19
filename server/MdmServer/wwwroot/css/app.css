@@ -360,6 +360,8 @@ td.btn-row > * + * { margin-left: 6px; }
 .map-legend .lg { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; color: var(--muted); }
 .map-legend .lg i { width: 11px; height: 11px; border-radius: 50%; display: inline-block; box-shadow: 0 0 0 2px var(--panel), 0 0 0 3px var(--border); }
 .map-legend .lg b { color: var(--text); font-weight: 600; }
+.tag-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.tag-chip { display: inline-block; font-size: 11px; line-height: 1; padding: 4px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-weight: 600; white-space: nowrap; }
 
 /* ---- Remote screen view ---- */
 .screen-stage { margin-top: 12px; display: flex; align-items: center; justify-content: center; background: #0e1420; border-radius: 10px; min-height: 360px; padding: 16px; }

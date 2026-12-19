@@ -9,7 +9,8 @@ namespace MdmServer.Api;
 
 public static class DevicesApi
 {
-    public record UpdateDeviceRequest(string? Name, string? Group, string? Notes, int? PolicyId, bool ClearPolicy = false);
+    public record UpdateDeviceRequest(string? Name, string? Group, string? Notes, int? PolicyId, bool ClearPolicy = false,
+        string? Tags = null, string? OwnerName = null, string? OwnerEmail = null);
     public record CommandRequest(string Type, JsonObject? Payload);
     public record BulkCommandRequest(List<Guid> DeviceIds, string Type, JsonObject? Payload);
     public record BroadcastRequest(string TargetType, string? TargetValue, string? Type, JsonObject? Payload);
@@ -25,6 +26,20 @@ public static class DevicesApi
     public static bool IsCompliant(Device d, ISet<Guid>? violating = null) =>
         PolicyApplied(d) && (violating == null || !violating.Contains(d.Id));
 
+    /// <summary>Clean a comma-separated tag string: trim, drop blanks/dups (case-insensitive), store comma-joined; "" -> null.</summary>
+    public static string? NormalizeTags(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var tags = raw.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(t => seen.Add(t)).ToList();
+        return tags.Count == 0 ? null : string.Join(",", tags);
+    }
+
+    public static IEnumerable<string> SplitTags(string? tags) =>
+        string.IsNullOrWhiteSpace(tags) ? Enumerable.Empty<string>()
+        : tags.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
     public static async Task<HashSet<Guid>> Violating(MdmDb db) =>
         (await db.Violations.Where(v => v.ResolvedAt == null).Select(v => v.DeviceId).Distinct().ToListAsync()).ToHashSet();
 
@@ -34,7 +49,7 @@ public static class DevicesApi
         d.BatteryLevel, d.Charging, d.StorageTotal, d.StorageFree, d.LastSeenAt, d.EnrolledAt,
         d.PolicyId, PolicyName = d.Policy?.Name, d.KioskPackage, d.AgentVersion,
         Online = IsOnline(d), Compliant = IsCompliant(d, violating), d.Latitude, d.Longitude, d.LostMode, d.IsRooted,
-        PushEnabled = d.FcmToken != null, d.IsDemo
+        PushEnabled = d.FcmToken != null, d.IsDemo, d.Tags, d.OwnerName, d.OwnerEmail
     };
 
     public static object ToDetail(Device d, ISet<Guid> violating) => new
@@ -46,6 +61,7 @@ public static class DevicesApi
         d.Latitude, d.Longitude, d.LocationAccuracy, d.LocationAt, d.KioskPackage, d.PolicyId,
         PolicyName = d.Policy?.Name, PolicyVersion = d.Policy?.Version, d.AppliedPolicyVersion, d.PolicyError,
         d.CheckInIntervalSeconds, d.EnrolledAt, d.LastSeenAt, Online = IsOnline(d), Compliant = IsCompliant(d, violating),
+        d.Tags, d.OwnerName, d.OwnerEmail,
         PolicyApplied = PolicyApplied(d), d.IsRooted, d.RootReason, d.SimInfo, SimChanged = d.SimBaseline != null && d.SimFingerprint != null && d.SimBaseline != d.SimFingerprint,
         d.LostMode, d.LostModeMessage, d.LostModePhone, d.LostModeSince, PushEnabled = d.FcmToken != null, d.FcmTokenAt,
         d.PortalCode, d.IsDemo,
@@ -178,7 +194,7 @@ public static class DevicesApi
             };
         });
 
-        g.MapGet("/devices", async (MdmDb db, ClaimsPrincipal user, string? search, string? status, string? group) =>
+        g.MapGet("/devices", async (MdmDb db, ClaimsPrincipal user, string? search, string? status, string? group, string? tag) =>
         {
             var q = db.Devices.Filter(user).Include(d => d.Policy).AsQueryable();
             q = status == "retired"
@@ -190,9 +206,13 @@ public static class DevicesApi
                 var s = search.Trim().ToLower();
                 q = q.Where(d => d.Name.ToLower().Contains(s) || (d.Serial ?? "").ToLower().Contains(s) ||
                                  (d.Imei ?? "").Contains(s) || (d.Model ?? "").ToLower().Contains(s) ||
-                                 (d.Group ?? "").ToLower().Contains(s));
+                                 (d.Group ?? "").ToLower().Contains(s) ||
+                                 (d.OwnerName ?? "").ToLower().Contains(s) || (d.OwnerEmail ?? "").ToLower().Contains(s) ||
+                                 (d.Tags ?? "").ToLower().Contains(s));
             }
             var list = await q.OrderBy(d => d.Name).ToListAsync();
+            if (!string.IsNullOrWhiteSpace(tag))
+                list = list.Where(d => SplitTags(d.Tags).Any(t => string.Equals(t, tag.Trim(), StringComparison.OrdinalIgnoreCase))).ToList();
             var violating = await Violating(db);
             if (status == "online") list = list.Where(IsOnline).ToList();
             if (status == "offline") list = list.Where(d => !IsOnline(d)).ToList();
@@ -203,6 +223,12 @@ public static class DevicesApi
 
         g.MapGet("/devices/groups", async (MdmDb db, ClaimsPrincipal user) =>
             await db.Devices.Filter(user).Where(d => d.Group != null && d.Group != "").Select(d => d.Group!).Distinct().OrderBy(x => x).ToListAsync());
+
+        g.MapGet("/devices/tags", async (MdmDb db, ClaimsPrincipal user) =>
+        {
+            var raw = await db.Devices.Filter(user).Where(d => d.Tags != null && d.Tags != "").Select(d => d.Tags!).ToListAsync();
+            return raw.SelectMany(SplitTags).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(t => t, StringComparer.OrdinalIgnoreCase);
+        });
 
         g.MapGet("/devices/map", async (MdmDb db, ClaimsPrincipal user) =>
         {
@@ -255,6 +281,10 @@ public static class DevicesApi
             if (req.Name != null) d.Name = req.Name.Trim();
             if (req.Group != null) d.Group = req.Group.Trim() == "" ? null : req.Group.Trim();
             if (req.Notes != null) d.Notes = req.Notes;
+            if (req.Tags != null)
+                d.Tags = NormalizeTags(req.Tags);
+            if (req.OwnerName != null) d.OwnerName = req.OwnerName.Trim() == "" ? null : req.OwnerName.Trim();
+            if (req.OwnerEmail != null) d.OwnerEmail = req.OwnerEmail.Trim() == "" ? null : req.OwnerEmail.Trim();
             if (req.ClearPolicy) d.PolicyId = null;
             else if (req.PolicyId.HasValue)
             {
@@ -525,6 +555,9 @@ public static class DevicesApi
             Status = DeviceStatus.Active,
             TokenHash = "demo-" + Guid.NewGuid().ToString("N"),
             Group = new[] { "Sales", "Field", "Support", "Operations" }[r.Next(4)],
+            OwnerName = owner,
+            OwnerEmail = owner.ToLowerInvariant() + "@primefixel.com",
+            Tags = string.Join(",", new[] { "company-owned", "loaner", "VIP", "warehouse", "field-kit" }.OrderBy(_ => r.Next()).Take(r.Next(1, 3))),
             Manufacturer = make, Model = model, SdkInt = sdk, AndroidVersion = ver,
             Serial = "DEMO" + r.Next(100000, 999999), Imei = r.NextInt64(350000000000000, 359999999999999).ToString(),
             SecurityPatch = now.AddDays(-r.Next(5, 60)).ToString("yyyy-MM-01"),

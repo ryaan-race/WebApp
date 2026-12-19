@@ -484,6 +484,12 @@ namespace MdmServer.Data.Migrations
                     b.Property<string>("Notes")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("OwnerEmail")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("OwnerName")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("PolicyError")
                         .HasColumnType("TEXT");
 
@@ -526,6 +532,9 @@ namespace MdmServer.Data.Migrations
 
                     b.Property<long?>("StorageTotal")
                         .HasColumnType("INTEGER");
+
+                    b.Property<string>("Tags")
+                        .HasColumnType("TEXT");
 
                     b.Property<string>("TokenHash")
                         .IsRequired()
