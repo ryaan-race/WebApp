@@ -27,6 +27,11 @@ android {
                 storePassword = System.getenv("MDM_KEYSTORE_PASSWORD")
                 keyAlias = System.getenv("MDM_KEY_ALIAS")
                 keyPassword = System.getenv("MDM_KEY_PASSWORD")
+                // Enable all signature schemes so device-owner provisioning works regardless of
+                // which checksum method Android uses (v1 JAR + v2/v3 block).
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
             }
         }
     }

@@ -325,6 +325,9 @@ public static class AdminApi
             File.Move(tmp, paths.AgentApk, overwrite: true);
             // Android expects the URL-safe base64 SHA-256 of the APK file in the provisioning QR code.
             await s.Set(SettingKeys.AgentApkSha256, Security.Base64Url(hash));
+            // Robust device-owner checksum: SHA-256 of the signing certificate (works on
+            // modern Android and with v2/v3-only signed APKs). Falls back to file hash if absent.
+            await s.Set(SettingKeys.AgentApkSignatureChecksum, ApkSignature.SignatureChecksum(paths.AgentApk));
             await s.Set(SettingKeys.AgentApkVersion, form["version"].ToString().Trim() is { Length: > 0 } v ? v : null);
             await s.Set(SettingKeys.AgentApkUploadedAt, DateTime.UtcNow.ToString("o"));
             audit.Log("agent.uploaded", AgentInfo.PackageName, form["version"]);

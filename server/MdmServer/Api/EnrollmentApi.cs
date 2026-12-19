@@ -26,14 +26,14 @@ public static class EnrollmentApi
     /// </summary>
     public static async Task<JsonObject?> ProvisioningPayload(EnrollmentToken t, HttpContext ctx, SettingsStore settings, IConfiguration config)
     {
-        var checksum = await settings.Get(SettingKeys.AgentApkSha256);
-        if (checksum == null) return null;
+        var sigChecksum = await settings.Get(SettingKeys.AgentApkSignatureChecksum);
+        var fileChecksum = await settings.Get(SettingKeys.AgentApkSha256);
+        if (sigChecksum == null && fileChecksum == null) return null;
         var baseUrl = await ctx.BaseUrl(settings, config);
         var json = new JsonObject
         {
             ["android.app.extra.PROVISIONING_DEVICE_ADMIN_COMPONENT_NAME"] = AgentInfo.AdminComponent,
             ["android.app.extra.PROVISIONING_DEVICE_ADMIN_PACKAGE_DOWNLOAD_LOCATION"] = $"{baseUrl}/agent/agent.apk",
-            ["android.app.extra.PROVISIONING_DEVICE_ADMIN_PACKAGE_CHECKSUM"] = checksum,
             ["android.app.extra.PROVISIONING_LEAVE_ALL_SYSTEM_APPS_ENABLED"] = true,
             ["android.app.extra.PROVISIONING_SKIP_ENCRYPTION"] = false,
             ["android.app.extra.PROVISIONING_ADMIN_EXTRAS_BUNDLE"] = new JsonObject
@@ -42,6 +42,12 @@ public static class EnrollmentApi
                 ["enrollment_token"] = t.Token
             }
         };
+        // Prefer the signing-certificate checksum (robust on modern Android / v2/v3-only APKs).
+        // Only fall back to the deprecated file-hash checksum if we couldn't read the cert.
+        if (sigChecksum != null)
+            json["android.app.extra.PROVISIONING_DEVICE_ADMIN_SIGNATURE_CHECKSUM"] = sigChecksum;
+        else
+            json["android.app.extra.PROVISIONING_DEVICE_ADMIN_PACKAGE_CHECKSUM"] = fileChecksum;
         if (!string.IsNullOrEmpty(t.WifiSsid))
         {
             json["android.app.extra.PROVISIONING_WIFI_SSID"] = t.WifiSsid;

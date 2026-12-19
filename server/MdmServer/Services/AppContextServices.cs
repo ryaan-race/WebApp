@@ -63,6 +63,7 @@ public static class SettingKeys
     public const string OrganizationName = "OrganizationName";
     public const string PublicBaseUrl = "PublicBaseUrl";
     public const string AgentApkSha256 = "AgentApkSha256";
+    public const string AgentApkSignatureChecksum = "AgentApkSignatureChecksum";
     public const string AgentApkVersion = "AgentApkVersion";
     public const string AgentApkUploadedAt = "AgentApkUploadedAt";
     public const string WebhookUrl = "WebhookUrl";

@@ -147,7 +147,19 @@ var app = builder.Build();
 
 using (var scope = app.Services.CreateScope())
 {
-    DbBootstrap.Upgrade(scope.ServiceProvider.GetRequiredService<MdmDb>(), app.Configuration["Mdm:DbProvider"]);
+    var bootDb = scope.ServiceProvider.GetRequiredService<MdmDb>();
+    DbBootstrap.Upgrade(bootDb, app.Configuration["Mdm:DbProvider"]);
+    // Backfill the APK signing-certificate checksum from an already-uploaded APK, so existing
+    // deployments get robust enrollment without needing to re-upload the agent.
+    if (!bootDb.Settings.Any(s => s.Key == SettingKeys.AgentApkSignatureChecksum))
+    {
+        var apkPath = scope.ServiceProvider.GetRequiredService<StoragePaths>().AgentApk;
+        if (File.Exists(apkPath) && ApkSignature.SignatureChecksum(apkPath) is { } sig)
+        {
+            bootDb.Settings.Add(new Setting { Key = SettingKeys.AgentApkSignatureChecksum, Value = sig });
+            bootDb.SaveChanges();
+        }
+    }
 }
 
 app.UseForwardedHeaders();
