@@ -26,7 +26,13 @@ class MdmApp : Application() {
         // Only start the service once enrollment is complete. During the provisioning window
         // (device owner set, but not yet enrolled) starting a foreground service can crash the
         // process; EnrollWorker starts it afterwards instead.
-        runCatching { if (Dpm.isDeviceOwner(this) && Prefs(this).isEnrolled) MdmService.start(this) }
+        runCatching {
+            if (Dpm.isDeviceOwner(this)) {
+                val prefs = Prefs(this)
+                if (prefs.isEnrolled) MdmService.start(this)
+                else EnrollWorker.kick(this)   // finish enrollment promptly after provisioning
+            }
+        }
         runCatching { CheckInWorker.schedule(this) }
     }
 

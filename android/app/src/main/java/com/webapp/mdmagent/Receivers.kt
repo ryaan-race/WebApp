@@ -68,9 +68,9 @@ object Provisioning {
     fun beacon(context: Context, step: String) {
         val base = Prefs(context).serverUrl?.trimEnd('/') ?: return
         val token = Prefs(context).enrollmentToken ?: Prefs(context).deviceToken ?: ""
-        // Block briefly (join) so the request actually completes before the provisioning activity
-        // finishes and the process is torn down — otherwise the breadcrumb never reaches the server.
-        val t = Thread {
+        // Non-blocking: the DPC app has no network during the setup wizard, so this is best-effort
+        // only and must never delay the main thread.
+        Thread {
             runCatching {
                 val url = URL("$base/api/agent/beacon?step=${URLEncoder.encode(step, "UTF-8")}" +
                     "&token=${URLEncoder.encode(token.take(12), "UTF-8")}")
@@ -80,9 +80,7 @@ object Provisioning {
                     disconnect()
                 }
             }
-        }
-        t.start()
-        runCatching { t.join(3500) }
+        }.start()
     }
 }
 

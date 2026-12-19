@@ -44,12 +44,10 @@ class PolicyComplianceActivity : Activity() {
         @Suppress("DEPRECATION")
         val extras = intent.getParcelableExtra<PersistableBundle>(DevicePolicyManager.EXTRA_PROVISIONING_ADMIN_EXTRAS_BUNDLE)
         Provisioning.saveExtras(this, extras)
-        Provisioning.beacon(this, "compliance")
-        // Always tell the wizard we're satisfied first, so setup can finish even if enrollment
-        // work hiccups; onBecameOwner only schedules background work and never throws.
+        // Keep this activity absolutely minimal — just tell the wizard we're satisfied and finish.
+        // All enrollment work happens from AdminReceiver.onProfileProvisioningComplete/onEnabled,
+        // which fire after this returns, so nothing heavy runs on the setup-wizard's critical path.
         setResult(RESULT_OK)
-        runCatching { Provisioning.onBecameOwner(this) }
-        Provisioning.beacon(this, "compliance_ok")
         finish()
     }
 }
