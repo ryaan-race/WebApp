@@ -159,6 +159,16 @@
             android:name=".AckReceiver"
             android:exported="false" />
 
+        <!-- One-shot ADB enrollment helper: a technician script pushes server URL + token here.
+             Guarded in code to only act on a device we own that is not yet enrolled. -->
+        <receiver
+            android:name=".ConfigReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.webapp.mdmagent.CONFIGURE" />
+            </intent-filter>
+        </receiver>
+
         <!-- Nudges a quick check-in when an app is added or removed, so the console sees it fast. -->
         <receiver
             android:name=".PackageChangeReceiver"

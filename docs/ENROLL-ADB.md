@@ -9,6 +9,27 @@ manual-enrollment screen, so **no special APK build is required**.
 Result: the phone becomes a fully-managed **device owner** and enrolls into the
 console, exactly like the QR path would have produced.
 
+## Fast path: one-click script (Windows)
+
+`deploy/enroll-device.ps1` does the whole ADB sequence (install → set device
+owner → push the server URL + token so the agent enrolls itself). No typing on
+the phone.
+
+1. Prepare the phone (factory reset, **no Google account**, finish setup,
+   enable **USB debugging**), plug it in and approve the USB-debugging prompt.
+2. Put `mdm-agent.apk` and `enroll-device.ps1` in your platform-tools folder.
+3. Create a **fresh enrollment token** in the console (Enrollment → create token).
+4. Run:
+
+   ```powershell
+   .\enroll-device.ps1 -Token <TOKEN>
+   ```
+
+   (Server defaults to `https://mdm.primefixel.com`; override with `-Server`.)
+
+The device appears under **Devices** within a minute. If anything fails the
+script stops and prints why. The manual steps below are the same process by hand.
+
 ## Prerequisites
 
 - The phone, **factory reset**, with **no accounts added** (do not sign into

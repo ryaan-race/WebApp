@@ -109,6 +109,23 @@ class EnrollWorker(context: Context, params: WorkerParameters) : CoroutineWorker
     }
 }
 
+/**
+ * Lets a technician finish ADB enrollment without typing on the phone: after `set-device-owner`,
+ *   adb shell am broadcast -a com.webapp.mdmagent.CONFIGURE -n com.webapp.mdmagent/.ConfigReceiver \
+ *       --es server_url https://mdm.primefixel.com --es enrollment_token <TOKEN>
+ * Only acts on a device we own that is not yet enrolled, so it can't re-point an enrolled device.
+ */
+class ConfigReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (!Dpm.isDeviceOwner(context)) return
+        val prefs = Prefs(context)
+        if (prefs.isEnrolled) return
+        intent.getStringExtra("server_url")?.trim()?.takeIf { it.isNotEmpty() }?.let { prefs.serverUrl = it }
+        intent.getStringExtra("enrollment_token")?.trim()?.takeIf { it.isNotEmpty() }?.let { prefs.enrollmentToken = it }
+        EnrollWorker.kick(context)
+    }
+}
+
 /** The device user tapped "Acknowledge" on a message that required it: report the read receipt to the server. */
 class AckReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
