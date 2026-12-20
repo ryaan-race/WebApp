@@ -36,11 +36,34 @@ console, exactly like the QR path would have produced.
   - Empty list on Windows → install the OEM USB driver (e.g. Motorola) and replug.
 
 ### 4. Install the agent and set it as device owner
+First install the APK (it must be in the current folder, or give a full path) and
+confirm it is present — if the package isn't installed, `set-device-owner` fails
+with `Invalid component ... for device owner`:
 ```
-adb install mdm-agent.apk
+adb install -r mdm-agent.apk
+adb shell pm list packages | findstr webapp   (should print package:com.webapp.mdmagent)
+```
+Confirm there are no accounts (must be 0):
+```
+adb shell dumpsys account | findstr Accounts:
+```
+Then set the device owner:
+```
 adb shell dpm set-device-owner com.webapp.mdmagent/.AdminReceiver
 ```
 Expected: `Success: Device owner set to package com.webapp.mdmagent`.
+
+**If it fails with `Invalid component ... for device owner` even though the app is
+installed and there are no accounts**, the device has already finished setup
+(`dumpsys device_policy` shows `Device provisioned: true`). Clear the provisioned
+flags, set the owner, then restore the flags:
+```
+adb shell settings put global device_provisioned 0
+adb shell settings put secure user_setup_complete 0
+adb shell dpm set-device-owner com.webapp.mdmagent/.AdminReceiver
+adb shell settings put global device_provisioned 1
+adb shell settings put secure user_setup_complete 1
+```
 - `Not allowed to set the device owner because there are already some accounts` →
   remove every account (Settings → Passwords & accounts) or factory reset again,
   then retry. No account may be present.
