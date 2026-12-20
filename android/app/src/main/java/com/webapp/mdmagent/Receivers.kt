@@ -165,6 +165,7 @@ class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (Dpm.isDeviceOwner(context)) MdmService.start(context)
         CheckInWorker.schedule(context)
+        if (Dpm.isDeviceOwner(context) && Prefs(context).isEnrolled) Heartbeat.schedule(context)
     }
 }
 

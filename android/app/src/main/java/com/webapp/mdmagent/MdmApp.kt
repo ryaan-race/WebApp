@@ -34,6 +34,7 @@ class MdmApp : Application() {
             }
         }
         runCatching { CheckInWorker.schedule(this) }
+        runCatching { if (Dpm.isDeviceOwner(this) && Prefs(this).isEnrolled) Heartbeat.schedule(this) }
     }
 
     companion object {

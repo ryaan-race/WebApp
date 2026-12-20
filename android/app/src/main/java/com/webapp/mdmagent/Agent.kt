@@ -34,6 +34,7 @@ object Agent {
         prefs.appliedPolicyHash = null
         prefs.appsHash = null
         CommandExecutor.ensureResetPasswordToken(context)
+        runCatching { if (Dpm.isDeviceOwner(context)) Heartbeat.schedule(context) }
         notifyListeners()
     }
 
@@ -70,6 +71,8 @@ object Agent {
             val policy = res.getJSONObject("policy")
             applyPolicy(context, api, policy)
             runCommands(context, api, res.optJSONArray("commands") ?: JSONArray())
+            if (Dpm.isDeviceOwner(context))
+                OtaUpdater.maybeUpdate(context, api, prefs.serverUrl!!, res.optJSONObject("agentUpdate"))
         } catch (e: ApiException) {
             if (e.code == 401) prefs.rejected = true
             prefs.lastError = e.message

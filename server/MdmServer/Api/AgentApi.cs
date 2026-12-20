@@ -97,7 +97,7 @@ public static class AgentApi
             return Results.Ok(new { deviceId = device.Id, deviceToken, deviceName = device.Name });
         }).RequireRateLimiting("agent");
 
-        g.MapPost("/checkin", async (CheckInRequest req, HttpContext ctx, MdmDb db, Audit audit, ComplianceEngine compliance, Firebase firebase, LiveHub live, Geofencing geofencing) =>
+        g.MapPost("/checkin", async (CheckInRequest req, HttpContext ctx, MdmDb db, Audit audit, ComplianceEngine compliance, Firebase firebase, LiveHub live, Geofencing geofencing, StoragePaths paths) =>
         {
             var device = await Authenticate(ctx, db);
             if (device == null) return Results.Unauthorized();
@@ -236,12 +236,22 @@ public static class AgentApi
             live.Publish("device", new { id = device.Id }, device.Group);
             var fb = firebase.GetClientConfig();
 
+            // OTA self-update: tell the agent the checksum + version of the APK the console holds.
+            // The agent downloads it only when the checksum changes, and installs only if its
+            // versionCode is newer than what is running (so this can never downgrade a device).
+            var apkSha = (await db.Settings.FindAsync(SettingKeys.AgentApkSha256))?.Value;
+            var apkVer = (await db.Settings.FindAsync(SettingKeys.AgentApkVersion))?.Value;
+            var agentUpdate = (apkSha != null && System.IO.File.Exists(paths.AgentApk))
+                ? new { url = $"{baseUrl}/agent/agent.apk", sha256 = apkSha, version = apkVer }
+                : null;
+
             return Results.Ok(new
             {
                 serverTime = DateTime.UtcNow,
                 deviceName = device.Name,
                 organizationName = (await db.Settings.FindAsync(SettingKeys.OrganizationName))?.Value,
                 firebase = fb == null ? null : new { fb.ProjectId, fb.AppId, fb.ApiKey, fb.SenderId },
+                agentUpdate,
                 policy = new
                 {
                     id = policy?.Id,

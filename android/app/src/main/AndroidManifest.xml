@@ -169,6 +169,11 @@
             </intent-filter>
         </receiver>
 
+        <!-- Self-rescheduling heartbeat alarm: keeps the device looking online between polls. -->
+        <receiver
+            android:name=".HeartbeatReceiver"
+            android:exported="false" />
+
         <!-- Nudges a quick check-in when an app is added or removed, so the console sees it fast. -->
         <receiver
             android:name=".PackageChangeReceiver"

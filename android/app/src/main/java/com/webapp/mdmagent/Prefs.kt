@@ -108,6 +108,14 @@ class Prefs(context: Context) {
     fun requiredAttemptAt(pkg: String) = sp.getLong("req_$pkg", 0)
     fun setRequiredAttemptAt(pkg: String, t: Long) = sp.edit().putLong("req_$pkg", t).apply()
 
+    // OTA self-update: the checksum of the APK we last evaluated, and when we last checked.
+    var otaSeenSha: String?
+        get() = sp.getString("ota_seen_sha", null)
+        set(v) = sp.edit().putString("ota_seen_sha", v).apply()
+    var otaCheckedAt: Long
+        get() = sp.getLong("ota_checked_at", 0)
+        set(v) = sp.edit().putLong("ota_checked_at", v).apply()
+
     // Push
     var firebaseConfig: String?
         get() = sp.getString("firebase_config", null)
