@@ -19,6 +19,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import java.text.DateFormat
 import java.util.Date
 
@@ -79,7 +80,7 @@ class MainActivity : Activity() {
         }
 
         // Admin-set PIN: the holder must enter it to see the management controls.
-        val passcode = prefs.policyJson?.let { runCatching { org.json.JSONObject(it).optString("agentPasscode") }.getOrNull() }?.takeIf { it.isNotBlank() }
+        val passcode = agentPasscode(prefs)
         if (passcode != null && !unlocked) {
             renderLock(passcode)
             return
@@ -120,6 +121,12 @@ class MainActivity : Activity() {
                 }
             }
         })
+    }
+
+    private fun agentPasscode(prefs: Prefs): String? {
+        val json = prefs.policyJson ?: return null
+        val value = runCatching { JSONObject(json).optString("agentPasscode") }.getOrNull()
+        return if (value.isNullOrBlank()) null else value
     }
 
     private fun renderLock(passcode: String) {
