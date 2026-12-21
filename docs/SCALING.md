@@ -47,6 +47,22 @@ You are **not** locked to the free box. When you need more:
 Rough cost if you scale: e2-micro **free** → e2-small ≈ **$13/mo** → e2-medium ≈
 **$27/mo**. Postgres can live on the same VM (free) or move to Cloud SQL later.
 
+## Vertical upgrade — exact steps (keep for later)
+
+The easiest scale-up. All in the Google Cloud console; the app/data are untouched.
+
+1. **Reserve the IP first** (so stop/start can't change it): VPC network → IP
+   addresses → find external IP `136.80.75.194` (Ephemeral) → **Reserve / promote
+   to static**.
+2. Compute Engine → VM instances → `mdm-server` → **Stop** (wait until stopped).
+3. Instance → **Edit** → **Machine type** → `e2-micro` → **e2-small** (2 GB) or
+   **e2-medium** (4 GB) → **Save**.
+4. **Start** the instance. ~2–3 min downtime. Same IP, same disk, same app and
+   data — no re-deploy, no re-enrollment.
+
+> Leaving the free tier (e2-small/medium) starts billing (~$13–27/mo). Only do
+> this when RAM runs tight (roughly 100+ devices).
+
 ## Multi-tenant (SaaS) — what it takes
 
 Multi-tenant = one deployment serving **separate companies**, each seeing only
