@@ -1881,7 +1881,7 @@ on('/dr', async view => {
         <div class="panel"><h2>Data retention</h2><form id="rtf">
           <p class="muted" style="margin-top:0">Automatically trims old history so the database doesn't grow forever. Only prunes <b>location, battery, app-activity, app-usage and geofence history, and old command records</b> — never devices, policies, users, alerts or the audit log.</p>
           <label class="check"><input type="checkbox" name="enabled" ${rt.enabled ? 'checked' : ''}><span>Prune old history automatically</span></label>
-          <label class="field"><span>Keep history for</span><select name="days">${[[30, '30 days'], [60, '60 days'], [90, '90 days'], [180, '180 days'], [365, '1 year']].map(([v, l]) => `<option value="${v}" ${v === rt.days ? 'selected' : ''}>${l}</option>`).join('')}</select><small>Records older than this are removed. Runs about once a day.${rt.lastRunAt ? ` Last run ${ago(rt.lastRunAt)}.` : ''}</small></label>
+          <label class="field"><span>Keep history for (days)</span><input type="number" name="days" min="7" max="3650" step="1" value="${rt.days || 90}"><small>Records older than this many days are removed (7–3650). Runs about once a day.${rt.lastRunAt ? ` Last run ${ago(rt.lastRunAt)}.` : ''}</small></label>
           <div class="btn-row"><button class="primary">Save</button><button type="button" id="rt-run">Prune now</button></div>
         </form></div>
       </div></div>
