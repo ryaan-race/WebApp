@@ -170,12 +170,15 @@ public static class AdminApi
                 .FirstOrDefault();
             // The target each device should reach: the uploaded version if labelled, else the newest seen.
             var target = !string.IsNullOrWhiteSpace(uploadedVersion) ? uploadedVersion : newest;
+            // Compare by version NUMBER, not the raw label, so a typed label like "Version 1.0.18"
+            // still matches a device reporting "1.0.18". A device at or above the target counts as current.
+            var targetKey = AgentVersionKey(target);
             var breakdown = groups
                 .OrderByDescending(x => AgentVersionKey(x.version)).ThenByDescending(x => x.version, StringComparer.Ordinal)
-                .Select(x => new { x.version, x.count, isTarget = x.version == target })
+                .Select(x => new { x.version, x.count, isTarget = targetKey > 0 && AgentVersionKey(x.version) >= targetKey })
                 .ToList();
             var total = versions.Count;
-            var onTarget = target == null ? 0 : versions.Count(v => v == target);
+            var onTarget = targetKey == 0 ? 0 : versions.Count(v => AgentVersionKey(v) >= targetKey);
             return Results.Ok(new
             {
                 uploaded = new { present = File.Exists(paths.AgentApk), version = uploadedVersion, uploadedAt = await s.Get(SettingKeys.AgentApkUploadedAt) },
