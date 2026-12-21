@@ -2156,7 +2156,8 @@ on('/settings', async view => {
         ${s.agent.uploaded ? `<dl class="kv"><dt>Status</dt><dd><span class="badge ok">Uploaded</span></dd><dt>Version</dt><dd>${esc(s.agent.version || '—')}</dd>
           <dt>Uploaded</dt><dd>${dt(s.agent.uploadedAt)}</dd><dt>Checksum</dt><dd class="mono" style="font-size:11px">${esc(s.agent.sha256)}</dd>
           <dt>Download</dt><dd><a href="/agent/agent.apk">agent.apk</a></dd></dl>` : '<div class="notice">No agent uploaded yet. Enrollment needs it.</div>'}
-        <p class="muted">Package <code>${esc(s.agent.packageName)}</code>. Get the signed APK from the GitHub Actions build of the <code>android</code> folder.</p>
+        ${s.agent.uploaded ? adminOnly('<div id="ota-rollout" class="ota-box"><span class="muted">Loading agent rollout…</span></div>') : ''}
+        <p class="muted">Uploading a new APK rolls it out <strong>over the air</strong>: every managed device self-updates to it on its next check-in (never downgrades). Package <code>${esc(s.agent.packageName)}</code>. Get the signed APK from the GitHub Actions build of the <code>android</code> folder.</p>
         ${adminOnly(`<form id="af" class="btn-row"><input type="file" name="file" accept=".apk" required style="flex:2"><input name="version" placeholder="Version, e.g. 1.0.0" style="flex:1"><button class="primary">Upload</button></form>`)}
       </div>
       ${adminOnly(`<div class="panel"><h2>Company</h2>
@@ -2288,6 +2289,19 @@ on('/settings', async view => {
     const btn = $('button', e.target); btn.disabled = true; btn.textContent = 'Uploading…';
     try { await api('/api/settings/agent-apk', { method: 'POST', body: new FormData(e.target) }); toast('Agent uploaded'); route(); } catch (err) { fail(err); btn.disabled = false; btn.textContent = 'Upload'; }
   });
+  if ($('#ota-rollout')) {
+    api('/api/agent/rollout').then(r => {
+      const box = $('#ota-rollout'); if (!box) return;
+      if (!r.total) { box.innerHTML = '<span class="muted">No managed devices are reporting an agent version yet.</span>'; return; }
+      const pct = Math.round((r.onTarget / r.total) * 100);
+      const rows = r.breakdown.map(b => `<tr><td>${esc(b.version)} ${b.isTarget ? '<span class="badge ok">latest</span>' : '<span class="badge info">updating</span>'}</td><td style="text-align:right">${b.count}</td></tr>`).join('');
+      box.innerHTML = `<div class="ota-head"><strong>Agent rollout</strong>
+          <span class="muted">${r.onTarget} of ${r.total} on ${r.target ? esc(r.target) : 'latest'} (${pct}%)</span></div>
+        <div class="ota-bar"><i style="width:${pct}%"></i></div>
+        <table class="ota-table"><thead><tr><th>Agent version</th><th style="text-align:right">Devices</th></tr></thead><tbody>${rows}</tbody></table>
+        <p class="muted" style="margin:6px 0 0">Devices on an older version update themselves within a check-in.</p>`;
+    }).catch(() => { const box = $('#ota-rollout'); if (box) box.innerHTML = '<span class="muted">Could not load rollout.</span>'; });
+  }
   $('#logof') && $('#logof').addEventListener('submit', async e => {
     e.preventDefault();
     const btn = $('button.primary', e.target); btn.disabled = true; btn.textContent = 'Uploading…';

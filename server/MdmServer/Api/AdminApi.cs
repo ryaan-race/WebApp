@@ -154,6 +154,39 @@ public static class AdminApi
             }
         });
 
+        // Agent OTA rollout: how the console's uploaded agent is spreading across devices.
+        g.MapGet("/agent/rollout", async (SettingsStore s, MdmDb db, StoragePaths paths) =>
+        {
+            var uploadedVersion = await s.Get(SettingKeys.AgentApkVersion);
+            var versions = await db.Devices
+                .Where(d => d.Status == DeviceStatus.Active && !d.IsDemo && d.AgentVersion != null)
+                .Select(d => d.AgentVersion!)
+                .ToListAsync();
+            var groups = versions.GroupBy(v => v)
+                .Select(gr => new { version = gr.Key, count = gr.Count() })
+                .ToList();
+            var newest = groups.Select(x => x.version)
+                .OrderByDescending(AgentVersionKey).ThenByDescending(v => v, StringComparer.Ordinal)
+                .FirstOrDefault();
+            // The target each device should reach: the uploaded version if labelled, else the newest seen.
+            var target = !string.IsNullOrWhiteSpace(uploadedVersion) ? uploadedVersion : newest;
+            var breakdown = groups
+                .OrderByDescending(x => AgentVersionKey(x.version)).ThenByDescending(x => x.version, StringComparer.Ordinal)
+                .Select(x => new { x.version, x.count, isTarget = x.version == target })
+                .ToList();
+            var total = versions.Count;
+            var onTarget = target == null ? 0 : versions.Count(v => v == target);
+            return Results.Ok(new
+            {
+                uploaded = new { present = File.Exists(paths.AgentApk), version = uploadedVersion, uploadedAt = await s.Get(SettingKeys.AgentApkUploadedAt) },
+                target,
+                total,
+                onTarget,
+                behind = total - onTarget,
+                breakdown
+            });
+        }).RequireAuthorization(Roles.Admin);
+
         g.MapPut("/settings", async (SettingsRequest req, SettingsStore s, MdmDb db, Audit audit) =>
         {
             var url = req.PublicBaseUrl?.Trim().TrimEnd('/');
@@ -362,4 +395,14 @@ public static class AdminApi
     }
 
     static string? Blank(string? v) => string.IsNullOrWhiteSpace(v) ? null : v.Trim();
+
+    /// Sortable key from a version string like "1.0.18" (each numeric segment weighted), so "1.0.18" > "1.0.9".
+    static long AgentVersionKey(string? v)
+    {
+        if (string.IsNullOrEmpty(v)) return 0;
+        long key = 0;
+        foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(v, "\\d+"))
+            key = key * 100000 + (long.TryParse(m.Value, out var n) ? Math.Min(n, 99999) : 0);
+        return key;
+    }
 }
