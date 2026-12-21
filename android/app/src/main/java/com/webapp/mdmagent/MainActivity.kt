@@ -29,6 +29,7 @@ import java.util.Date
 class MainActivity : Activity() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private lateinit var root: LinearLayout
+    private var unlocked = false
     private val listener: () -> Unit = { runOnUiThread { render() } }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -45,6 +46,7 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         Agent.listeners -= listener
+        unlocked = false   // re-prompt for the PIN each time the screen is reopened
         super.onPause()
     }
 
@@ -73,6 +75,13 @@ class MainActivity : Activity() {
 
         if (!prefs.isEnrolled) {
             renderEnrollForm(prefs)
+            return
+        }
+
+        // Admin-set PIN: the holder must enter it to see the management controls.
+        val passcode = prefs.policyJson?.let { runCatching { org.json.JSONObject(it).optString("agentPasscode") }.getOrNull() }?.takeIf { it.isNotBlank() }
+        if (passcode != null && !unlocked) {
+            renderLock(passcode)
             return
         }
 
@@ -111,6 +120,21 @@ class MainActivity : Activity() {
                 }
             }
         })
+    }
+
+    private fun renderLock(passcode: String) {
+        card("Protected", "Enter the PIN set by your organization to open the management screen.")
+        val pin = EditText(this).apply {
+            hint = "PIN"
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+        }
+        val error = text("", 14f).apply { setTextColor(Color.rgb(192, 54, 44)) }
+        val button = Button(this).apply { text = "Unlock" }
+        button.setOnClickListener {
+            if (pin.text.toString() == passcode) { unlocked = true; render() }
+            else { error.text = "Wrong PIN."; pin.setText("") }
+        }
+        listOf(pin, error, button).forEach { root.addView(it) }
     }
 
     private fun renderEnrollForm(prefs: Prefs) {

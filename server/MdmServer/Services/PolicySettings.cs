@@ -12,6 +12,8 @@ public class PolicySettings
     public int MinPasswordLength { get; set; }
     public int MaxFailedPasswordsForWipe { get; set; }
     public int ScreenLockTimeoutSeconds { get; set; }
+    /// <summary>Optional PIN the holder must enter to open the agent app's management screen. Blank = no lock.</summary>
+    public string? AgentPasscode { get; set; }
 
     // Restrictions
     public bool CameraDisabled { get; set; }

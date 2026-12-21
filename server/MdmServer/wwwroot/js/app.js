@@ -1096,6 +1096,7 @@ on('/policies/(new|\\d+)', async (view, params, id) => {
           ${num('minPasswordLength', 'Minimum length', 'Applies on Android 11 and older; newer versions use the complexity level.', 0, 16)}
           ${num('maxFailedPasswordsForWipe', 'Wrong attempts before factory reset', '0 means never wipe.', 0, 100)}
           ${num('screenLockTimeoutSeconds', 'Auto-lock after (seconds)', '0 lets the user choose.', 0, 86400)}
+          <label class="field"><span>Agent app open PIN</span><input name="agentPasscode" value="${esc(s.agentPasscode || '')}" placeholder="Leave blank for no lock" ${ro}><small>If set, the holder must enter this PIN to open the Device Management app's screen. The app stays visible and managed; this just protects its controls.</small></label>
         </div>
         <div class="panel"><h2>Apps</h2>
           <label class="field"><span>Required apps</span>
@@ -1171,6 +1172,7 @@ on('/policies/(new|\\d+)', async (view, params, id) => {
     ['minPasswordLength', 'maxFailedPasswordsForWipe', 'screenLockTimeoutSeconds', 'systemUpdateWindowStartMinutes', 'systemUpdateWindowEndMinutes',
       'checkInIntervalSeconds', 'locationIntervalMinutes'].forEach(k => settings[k] = +val(k) || 0);
     settings.passwordComplexity = val('passwordComplexity');
+    settings.agentPasscode = val('agentPasscode').trim() || null;
     settings.systemUpdatePolicy = val('systemUpdatePolicy');
     settings.locationTracking = chk('locationTracking');
     settings.lockScreenMessage = val('lockScreenMessage') || null;
