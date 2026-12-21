@@ -13,22 +13,40 @@ console, exactly like the QR path would have produced.
 
 `deploy/enroll-device.ps1` does the whole ADB sequence (install → set device
 owner → push the server URL + token so the agent enrolls itself). No typing on
-the phone.
+the phone. This is the recommended way to onboard every device, and it also
+re-enrolls a phone that lost Device Owner.
 
-1. Prepare the phone (factory reset, **no Google account**, finish setup,
-   enable **USB debugging**), plug it in and approve the USB-debugging prompt.
-2. Put `mdm-agent.apk` and `enroll-device.ps1` in your platform-tools folder.
-3. Create a **fresh enrollment token** in the console (Enrollment → create token).
-4. Run:
+**Onboard a new device in 5 steps:**
+
+1. On the phone: factory reset → **skip the Google sign-in** → finish setup.
+   Enable **USB debugging** (Settings → About phone → tap *Build number* 7×, then
+   Settings → System → Developer options → USB debugging). Plug it into the PC
+   and approve the **Allow USB debugging** prompt.
+   - Re-enrolling an in-use phone instead of a fresh one? Just remove **all
+     accounts** first (Settings → Passwords & accounts) — Device Owner needs zero.
+2. In the console: **Enrollment → create token**, copy the code.
+3. Open **PowerShell in your `platform-tools` folder** (where `adb.exe` lives) and
+   download the APK + script into it:
 
    ```powershell
-   .\enroll-device.ps1 -Token <TOKEN>
+   # mdm-agent.apk: download from the "Android agent APK" CI run and save here, then:
+   Invoke-WebRequest -Uri "https://raw.githubusercontent.com/ryaan-race/WebApp/claude/project-thread-5dggm7/deploy/enroll-device.ps1" -OutFile "enroll-device.ps1"
+   ```
+4. Run it (the `-ExecutionPolicy Bypass` runs just this one script without
+   changing any Windows setting):
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\enroll-device.ps1 -Token "<TOKEN>"
    ```
 
-   (Server defaults to `https://mdm.primefixel.com`; override with `-Server`.)
+   Server defaults to `https://mdm.primefixel.com`; override with `-Server`. The
+   script prints 6 steps and stops with a reason if any fails (e.g. no device,
+   accounts present, expired token).
+5. The device shows **managed** on the phone and appears under **Devices** in the
+   console within a minute.
 
-The device appears under **Devices** within a minute. If anything fails the
-script stops and prints why. The manual steps below are the same process by hand.
+> Tokens are single-use and expire — if the script says the token is invalid,
+> create a fresh one and re-run. The manual steps below do the same by hand.
 
 ## Prerequisites
 
