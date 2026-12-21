@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Device Management</string>
+    <string name="app_name">Prime MDM</string>
     <string name="admin_description">Lets your organization apply security policies, install apps and lock or erase this device.</string>
     <string name="channel_status">Management status</string>
     <string name="channel_messages">Messages from your organization</string>
