@@ -85,6 +85,13 @@ class MainActivity : Activity() {
         card("Status", "$status\nLast contact: $last\nDevice name: ${prefs.deviceName ?: "—"}\nServer: ${prefs.serverUrl}")
         prefs.policyError?.let { card("Policy notes", it) }
         prefs.kioskActive?.let { card("Kiosk mode", "Locked to $it") }
+        if (!BatteryOpt.isExempt(this)) {
+            card("Keep the agent running", "To stay connected while the screen is off, allow this app to run in the background. Without it, the phone may show as offline when idle.")
+            root.addView(Button(this).apply {
+                text = "Allow background"
+                setOnClickListener { BatteryOpt.request(this@MainActivity) }
+            })
+        }
         card("Instant commands", if (prefs.fcmToken != null) "On (push notifications)" else "Off: checks in every ${prefs.checkInIntervalSeconds} s")
         card(
             "What your organization can see and do",
