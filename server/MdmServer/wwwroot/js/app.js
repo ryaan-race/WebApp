@@ -919,7 +919,7 @@ const TABS = {
         <dt>Encryption</dt><dd>${d.isEncrypted == null ? '—' : d.isEncrypted ? '<span class="badge ok">Encrypted</span>' : '<span class="badge bad">Not encrypted</span>'}</dd>
         <dt>Policy</dt><dd>${d.policyId ? `<a href="#/policies/${d.policyId}">${esc(d.policyName)}</a> · v${d.appliedPolicyVersion} of v${d.policyVersion} applied` : '—'}</dd>
         <dt>Check-in</dt><dd>Every ${d.checkInIntervalSeconds}s · last ${dt(d.lastSeenAt)}</dd>
-        <dt>Push</dt><dd>${d.pushEnabled ? `<span class="badge ok">Registered</span> ${ago(d.fcmTokenAt)}` : '<span class="badge">Not registered</span>'}</dd>
+        <dt>Push</dt><dd>${d.pushEnabled ? `<span class="badge ok">Registered</span> ${ago(d.fcmTokenAt)} ${isAdmin() ? `<button class="small ghost" id="testpush" data-id="${d.id}">Send test push</button>` : ''}` : '<span class="badge">Not registered</span>'}</dd>
         <dt>Root check</dt><dd>${d.isRooted == null ? '—' : d.isRooted ? `<span class="badge bad">Rooted</span> ${esc(d.rootReason || '')}` : '<span class="badge ok">Passed</span>'}</dd>
         <dt>SIM</dt><dd>${esc(d.simInfo || '—')}</dd>
       </dl></div></div>
@@ -934,6 +934,12 @@ const TABS = {
     if (d.latitude != null && $('#ov-map')) makeMap($('#ov-map'), [{ latitude: d.latitude, longitude: d.longitude, accuracy: d.locationAccuracy, at: d.locationAt }]);
     loadBatteryTrend(d);
     if (canOperate() && $('#selfservice')) renderSelfService(d);
+    const tp = $('#testpush');
+    if (tp) tp.addEventListener('click', async () => {
+      tp.disabled = true; tp.textContent = 'Sending…';
+      try { await api('/api/admin/settings/firebase/test/' + tp.dataset.id, { method: 'POST' }); toast('Test push sent — the device should check in within seconds.'); }
+      catch (e) { fail(e); } finally { tp.disabled = false; tp.textContent = 'Send test push'; }
+    });
     const vs = await api(`/api/devices/${d.id}/violations`);
     const openV = vs.filter(v => !v.resolvedAt);
     $('#violations').innerHTML = `<h2>Compliance</h2>
