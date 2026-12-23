@@ -937,7 +937,7 @@ const TABS = {
     const tp = $('#testpush');
     if (tp) tp.addEventListener('click', async () => {
       tp.disabled = true; tp.textContent = 'Sending…';
-      try { await api('/api/admin/settings/firebase/test/' + tp.dataset.id, { method: 'POST' }); toast('Test push sent — the device should check in within seconds.'); }
+      try { await api('/api/settings/firebase/test/' + tp.dataset.id, { method: 'POST' }); toast('Test push sent — the device should check in within seconds.'); }
       catch (e) { fail(e); } finally { tp.disabled = false; tp.textContent = 'Send test push'; }
     });
     const vs = await api(`/api/devices/${d.id}/violations`);
