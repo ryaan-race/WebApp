@@ -61,7 +61,7 @@ class MainActivity : Activity() {
         val prefs = Prefs(this)
         val owner = Dpm.isDeviceOwner(this)
 
-        root.addView(text("Prime MDM", 24f, bold = true))
+        root.addView(text("Prime Shield", 24f, bold = true))
         val org = prefs.organizationName
         root.addView(text(if (owner) "This device is managed by ${org ?: "your organization"}." else "This device is not managed.", 16f).apply { setPadding(0, dp(6), 0, dp(16)) })
 
