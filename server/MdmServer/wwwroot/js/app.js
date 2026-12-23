@@ -411,6 +411,31 @@ async function route() {
 }
 window.addEventListener('hashchange', route);
 const go = h => { location.hash = h; };
+
+// For phone card-tables: copy each header's text onto its column's cells as data-label.
+function labelCardTables() {
+  document.querySelectorAll('table.cardtable').forEach(tbl => {
+    const heads = [...tbl.querySelectorAll('thead th')].map(th => th.textContent.trim());
+    if (!heads.length) return;
+    tbl.querySelectorAll('tbody tr').forEach(tr => {
+      [...tr.children].forEach((td, i) => {
+        if (heads[i] && td.getAttribute('data-label') !== heads[i]) td.setAttribute('data-label', heads[i]);
+      });
+    });
+  });
+}
+let _labelScheduled = false;
+const _labelObserver = new MutationObserver(() => {
+  if (_labelScheduled) return;
+  _labelScheduled = true;
+  requestAnimationFrame(() => { _labelScheduled = false; labelCardTables(); });
+});
+function startLabelObserver() {
+  const app = document.getElementById('app');
+  if (app) { _labelObserver.observe(app, { childList: true, subtree: true }); labelCardTables(); }
+  else document.addEventListener('DOMContentLoaded', startLabelObserver, { once: true });
+}
+startLabelObserver();
 /** Re-draws the page when a live event arrives (optionally filtered), with a slow polling fallback. */
 function autoRefresh(fn, ms = 60000, filter = null) {
   state.liveRefresh = fn; state.liveFilter = filter;
@@ -524,7 +549,7 @@ on('/devices', async (view, params) => {
         ${tags.length ? `<select id="tag"><option value="">All tags</option>${tags.map(t => `<option>${esc(t)}</option>`).join('')}</select>` : ''}
       </div>
       <div class="bulkbar" id="bulk" hidden></div>
-      <table><thead><tr>${operatorOnly('<th style="width:30px"><input type="checkbox" id="all"></th>')}<th>Device</th><th>Status</th><th>Battery</th><th>Storage</th><th>Policy</th><th>Android</th><th>Last seen</th></tr></thead>
+      <table class="cardtable"><thead><tr>${operatorOnly('<th style="width:30px"><input type="checkbox" id="all" aria-label="Select all devices"></th>')}<th>Device</th><th>Status</th><th>Battery</th><th>Storage</th><th>Policy</th><th>Android</th><th>Last seen</th></tr></thead>
       <tbody id="rows">${skelRows(operatorOnly('x') ? 8 : 7, 6)}</tbody></table>
     </div>`;
   const selected = new Set();
@@ -534,8 +559,8 @@ on('/devices', async (view, params) => {
     devices = await api('/api/devices?' + qs);
     $('#dev-count').textContent = `${devices.length} device${devices.length === 1 ? '' : 's'}`;
     $('#rows').innerHTML = devices.map(d => `<tr class="click" data-id="${d.id}">
-      ${operatorOnly(`<td><input type="checkbox" class="sel" value="${d.id}" ${selected.has(d.id) ? 'checked' : ''}></td>`)}
-      <td><b>${esc(d.name)}</b> ${d.isDemo ? '<span class="badge" title="Sample device, not a real phone">Demo</span>' : ''}<div class="sub">${esc([d.manufacturer, d.model].filter(Boolean).join(' '))}${d.group ? ' · ' + esc(d.group) : ''}${d.ownerName ? ' · ' + esc(d.ownerName) : ''}</div>${tagChips(d.tags)}</td>
+      ${operatorOnly(`<td class="selcell"><input type="checkbox" class="sel" value="${d.id}" aria-label="Select ${esc(d.name)}" ${selected.has(d.id) ? 'checked' : ''}></td>`)}
+      <td class="primary"><b>${esc(d.name)}</b> ${d.isDemo ? '<span class="badge" title="Sample device, not a real phone">Demo</span>' : ''}<div class="sub">${esc([d.manufacturer, d.model].filter(Boolean).join(' '))}${d.group ? ' · ' + esc(d.group) : ''}${d.ownerName ? ' · ' + esc(d.ownerName) : ''}</div>${tagChips(d.tags)}</td>
       <td>${onlineBadge(d)} ${d.status === 'Active' && !d.compliant ? '<span class="badge warn" title="Not compliant">!</span>' : ''} ${d.kioskPackage ? '<span class="badge info">Kiosk</span>' : ''} ${riskBadges(d)}</td>
       <td>${battery(d)}</td><td>${storage(d)}</td><td>${esc(d.policyName || '—')}</td>
       <td>${esc(d.androidVersion || '—')}</td><td>${ago(d.lastSeenAt)}</td></tr>`).join('')
@@ -953,7 +978,7 @@ const TABS = {
 
   async commands(el, d, after) {
     const cmds = await api(`/api/devices/${d.id}/commands`);
-    el.innerHTML = `<div class="panel flush"><table><thead><tr><th>Command</th><th>Status</th><th>Result</th><th>By</th><th>Created</th><th>Completed</th><th></th></tr></thead><tbody>
+    el.innerHTML = `<div class="panel flush"><table class="cardtable"><thead><tr><th>Command</th><th>Status</th><th>Result</th><th>By</th><th>Created</th><th>Completed</th><th></th></tr></thead><tbody>
       ${cmds.map(c => `<tr><td><b>${esc(COMMAND_LABELS[c.type] || c.type)}</b>${c.payload && c.payload.packageName ? `<div class="sub mono">${esc(c.payload.packageName)}</div>` : ''}${c.payload && c.payload.text ? `<div class="sub">${esc(c.payload.text)}</div>` : ''}</td>
         <td>${statusBadge(c.status)}</td><td class="sub">${esc(c.result || '')}${c.payload && c.payload.requireAck ? (c.acknowledgedAt ? ` <span class="badge ok" title="${dt(c.acknowledgedAt)}">Acknowledged ${esc(ago(c.acknowledgedAt))}</span>` : ' <span class="badge info">Awaiting acknowledgment</span>') : ''}</td><td>${esc(c.createdBy || '')}</td>
         <td>${dt(c.createdAt)}</td><td>${dt(c.completedAt)}</td>
@@ -975,7 +1000,7 @@ const TABS = {
         </div>
         <div class="map tall" id="loc-map"></div>
       </div>
-      <div class="panel flush"><table><thead><tr><th>Time</th><th>Coordinates</th><th>Accuracy</th><th></th></tr></thead><tbody id="locrows"></tbody></table></div>`;
+      <div class="panel flush"><table class="cardtable"><thead><tr><th>Time</th><th>Coordinates</th><th>Accuracy</th><th></th></tr></thead><tbody id="locrows"></tbody></table></div>`;
     const load = async (fit) => {
       const pts = await api(`/api/devices/${d.id}/locations?hours=${hours}`);
       if (!$('#loc-map')) return;
@@ -1010,7 +1035,7 @@ const TABS = {
 
   async history(el, d) {
     const events = await api(`/api/devices/${d.id}/app-events`);
-    el.innerHTML = `<div class="panel flush"><table><thead><tr><th>When</th><th>Change</th><th>App</th><th>Version</th></tr></thead><tbody>
+    el.innerHTML = `<div class="panel flush"><table class="cardtable"><thead><tr><th>When</th><th>Change</th><th>App</th><th>Version</th></tr></thead><tbody>
       ${events.map(e => { const [l, c] = APP_EVENT_LABEL[e.type] || [e.type, '']; return `<tr><td>${dt(e.at)}</td><td><span class="badge ${c}">${l}</span></td>
         <td><b>${esc(e.label || e.packageName)}</b><div class="sub mono">${esc(e.packageName)}</div>${e.system ? '<span class="badge">System</span>' : ''}</td><td>${esc(e.versionName || '')}</td></tr>`; }).join('')
         || '<tr><td colspan="4" class="empty">No app changes recorded yet. Changes are logged from the device\'s second check-in onward.</td></tr>'}</tbody></table></div>`;
@@ -1103,7 +1128,7 @@ on('/policies', async view => {
   const list = await api('/api/policies');
   view.innerHTML = `<div class="page-head"><div><h1>Policies</h1><div class="sub">Rules every device on a policy must follow. Changes reach devices at their next check-in.</div></div>
     ${adminOnly('<a class="btn" href="#/policies/new">+ New policy</a>')}</div>
-    <div class="panel flush"><table><thead><tr><th>Name</th><th>Devices</th><th>Version</th><th>Highlights</th><th>Updated</th></tr></thead><tbody>
+    <div class="panel flush"><table class="cardtable"><thead><tr><th>Name</th><th>Devices</th><th>Version</th><th>Highlights</th><th>Updated</th></tr></thead><tbody>
     ${list.map(p => {
       const s = p.settings, h = [];
       if (s.passwordComplexity !== 'none') h.push(`Passcode: ${s.passwordComplexity}`);
@@ -1274,7 +1299,7 @@ on('/apps', async view => {
   const apps = await api('/api/apps');
   view.innerHTML = `<div class="page-head"><div><h1>Apps</h1><div class="sub">Your private app catalog. Install apps silently on devices, or require them in a policy.</div></div>
     ${adminOnly('<button class="primary" id="up">Upload APK</button>')}</div>
-    <div class="panel flush"><table><thead><tr><th>App</th><th>Version</th><th>Size</th><th>Uploaded</th>${adminOnly('<th></th>')}</tr></thead><tbody>
+    <div class="panel flush"><table class="cardtable"><thead><tr><th>App</th><th>Version</th><th>Size</th><th>Uploaded</th>${adminOnly('<th></th>')}</tr></thead><tbody>
     ${apps.map(a => `<tr data-id="${a.id}"><td><b>${esc(a.name)}</b><div class="sub mono">${esc(a.packageName)}</div></td>
       <td>${esc(a.versionName || '—')}${a.versionCode ? ` <span class="sub">(${a.versionCode})</span>` : ''}</td><td>${bytes(a.sizeBytes)}</td><td>${dt(a.uploadedAt)}</td>
       ${adminOnly(`<td class="btn-row" style="justify-content:flex-end"><button class="small" data-act="install">Install on…</button><a class="btn small" href="/api/apps/${a.id}/download">Download</a><button class="small danger" data-act="del">Delete</button></td>`)}</tr>`).join('')
@@ -1319,7 +1344,7 @@ on('/content', async view => {
   const files = await api('/api/content');
   view.innerHTML = `<div class="page-head"><div><h1>Content</h1><div class="sub">Push documents, PDFs and images to devices. Each file is saved to the device's Downloads and the user is notified — nothing is delivered silently.</div></div>
     ${adminOnly('<button class="primary" id="up">Upload file</button>')}</div>
-    <div class="panel flush"><table><thead><tr><th>File</th><th>Type</th><th>Size</th><th>Uploaded</th>${adminOnly('<th></th>')}</tr></thead><tbody>
+    <div class="panel flush"><table class="cardtable"><thead><tr><th>File</th><th>Type</th><th>Size</th><th>Uploaded</th>${adminOnly('<th></th>')}</tr></thead><tbody>
     ${files.map(f => `<tr data-id="${f.id}"><td><b>${esc(f.name)}</b>${f.description ? `<div class="sub">${esc(f.description)}</div>` : ''}<div class="sub mono">${esc(f.fileName)}</div></td>
       <td class="sub">${esc(f.contentType)}</td><td>${bytes(f.sizeBytes)}</td><td>${dt(f.uploadedAt)}</td>
       ${adminOnly(`<td class="btn-row" style="justify-content:flex-end"><button class="small" data-act="push">Push to…</button><a class="btn small" href="/api/content/${f.id}/download">Download</a><button class="small danger" data-act="del">Delete</button></td>`)}</tr>`).join('')
@@ -1371,7 +1396,7 @@ on('/enrollment', async view => {
       <li>Scan the QR code below. The phone connects to Wi-Fi, downloads the agent and makes it the device owner.</li>
       <li>Finish setup. The phone appears under <a href="#/devices">Devices</a> within a minute.</li></ol>
       <p class="muted" style="margin-bottom:0">Testing on a phone you can't reset? Install the agent APK and run <code>adb shell dpm set-device-owner ${esc(settings.agent.adminComponent)}</code> (no accounts may be on the phone), then open the agent and enter the server URL and an enrollment code.</p></div>
-    <div class="panel flush"><table><thead><tr><th>Name</th><th>Policy</th><th>Group</th><th>Used</th><th>Expires</th><th>Status</th><th></th></tr></thead><tbody>
+    <div class="panel flush"><table class="cardtable"><thead><tr><th>Name</th><th>Policy</th><th>Group</th><th>Used</th><th>Expires</th><th>Status</th><th></th></tr></thead><tbody>
     ${tokens.map(t => `<tr data-id="${t.id}"><td><b>${esc(t.name)}</b><div class="sub mono">${esc(t.token)}</div></td><td>${esc(pName(t.policyId))}</td><td>${esc(t.group || '—')}</td>
       <td>${t.uses}${t.maxUses ? ` / ${t.maxUses}` : ''}</td><td>${t.expiresAt ? dt(t.expiresAt) : 'Never'}</td>
       <td>${t.usable ? '<span class="badge ok">Active</span>' : t.revoked ? '<span class="badge bad">Revoked</span>' : '<span class="badge">Expired</span>'}</td>
@@ -1434,7 +1459,7 @@ on('/audit', async (view, params) => {
     <div class="panel flush"><div class="toolbar"><input type="search" id="as" placeholder="Search action, user or target" value="${esc(search)}">
       <span style="flex:1"></span><span class="muted">Page ${page} of ${pages}</span>
       <button class="small" id="prev" ${page <= 1 ? 'disabled' : ''}>‹ Newer</button><button class="small" id="next" ${page >= pages ? 'disabled' : ''}>Older ›</button></div>
-    <table><thead><tr><th>Time</th><th>Who</th><th>Action</th><th>Target</th><th>Details</th><th>IP</th></tr></thead><tbody>
+    <table class="cardtable"><thead><tr><th>Time</th><th>Who</th><th>Action</th><th>Target</th><th>Details</th><th>IP</th></tr></thead><tbody>
     ${r.items.map(a => `<tr><td>${dt(a.at)}</td><td>${esc(a.actor)}</td><td><code>${esc(a.action)}</code></td><td>${esc(a.target || '')}</td><td class="sub">${esc(a.details || '')}</td><td class="sub mono">${esc(a.ip || '')}</td></tr>`).join('')
       || '<tr><td colspan="6" class="empty">Nothing found.</td></tr>'}</tbody></table></div>`;
   const nav = (p, s = search) => go(`/audit?page=${p}&search=${encodeURIComponent(s)}`);
@@ -1451,7 +1476,7 @@ on('/alerts', async (view, params) => {
     view.innerHTML = `<div class="page-head"><div><h1>Alerts</h1><div class="sub">Compliance problems, automatic actions and enrollments. ${adminOnly('Forward them to Teams or Slack in <a href="#/settings">Settings</a>.')}</div></div>
       <div class="btn-row"><a class="btn" href="#/alerts${all ? '' : '?all=1'}">${all ? 'Show open only' : 'Show acknowledged too'}</a>
       ${operatorOnly(list.some(a => !a.acknowledged) ? '<button class="primary" id="ackall">Acknowledge all</button>' : '')}</div></div>
-      <div class="panel flush"><table><thead><tr><th>When</th><th>Severity</th><th>Alert</th><th>Device</th><th></th></tr></thead><tbody>
+      <div class="panel flush"><table class="cardtable"><thead><tr><th>When</th><th>Severity</th><th>Alert</th><th>Device</th><th></th></tr></thead><tbody>
       ${list.map(a => `<tr><td>${dt(a.at)}</td><td>${sevBadge(a.severity)}</td><td><b>${esc(a.title)}</b>${a.details ? `<div class="sub">${esc(a.details)}</div>` : ''}</td>
         <td>${a.deviceId ? `<a href="#/devices/${a.deviceId}">${esc(a.deviceName || 'Device')}</a>` : '—'}</td>
         <td>${a.acknowledged ? `<span class="sub">Ack by ${esc(a.acknowledgedBy || '')}</span>` : operatorOnly(`<button class="small" data-ack="${a.id}">Acknowledge</button>`)}</td></tr>`).join('')
@@ -1501,14 +1526,14 @@ on('/compliance', async view => {
     const [rules, open, groups] = await Promise.all([api('/api/compliance/rules'), api('/api/compliance/violations'), api('/api/devices/groups')]);
     view.innerHTML = `<div class="page-head"><div><h1>Compliance</h1><div class="sub">Rules every device is checked against on each check-in and every 5 minutes. A rule can act on its own after a grace period.</div></div>
       ${adminOnly('<button class="primary" id="newrule">+ New rule</button>')}</div>
-      <div class="panel flush"><table><thead><tr><th>Rule</th><th>Condition</th><th>Then</th><th>Applies to</th><th>Failing now</th>${adminOnly('<th></th>')}</tr></thead><tbody>
+      <div class="panel flush"><table class="cardtable"><thead><tr><th>Rule</th><th>Condition</th><th>Then</th><th>Applies to</th><th>Failing now</th>${adminOnly('<th></th>')}</tr></thead><tbody>
       ${rules.map(r => `<tr><td><b>${esc(r.name)}</b> ${r.enabled ? '' : '<span class="badge">Off</span>'}</td><td>${esc(condText(r))}</td>
         <td>${esc(ACTIONS[r.action])}${r.action !== 'ALERT' ? `<div class="sub">after ${r.graceMinutes} min</div>` : ''}</td><td>${esc(r.group || 'All devices')}</td>
         <td>${r.openViolations ? `<span class="badge warn">${r.openViolations}</span>` : '<span class="badge ok">0</span>'}</td>
         ${adminOnly(`<td class="btn-row" style="justify-content:flex-end"><button class="small" data-edit="${r.id}">Edit</button><button class="small danger" data-del="${r.id}">Delete</button></td>`)}</tr>`).join('')
         || '<tr><td colspan="6" class="empty">No rules.</td></tr>'}</tbody></table></div>
       <h3>Devices failing right now</h3>
-      <div class="panel flush"><table><thead><tr><th>Device</th><th>Rule</th><th>Problem</th><th>Since</th><th>Automatic action</th></tr></thead><tbody>
+      <div class="panel flush"><table class="cardtable"><thead><tr><th>Device</th><th>Rule</th><th>Problem</th><th>Since</th><th>Automatic action</th></tr></thead><tbody>
       ${open.map(v => `<tr class="click" data-dev="${v.deviceId}"><td><b>${esc(v.deviceName)}</b></td><td>${esc(v.ruleName)}</td><td class="sub">${esc(v.details)}</td><td>${ago(v.detectedAt)}</td>
         <td>${v.action === 'ALERT' ? '—' : v.actionTakenAt ? `${esc(ACTIONS[v.action])} sent ${ago(v.actionTakenAt)}` : `${esc(ACTIONS[v.action])} ${graceLeft(v)}`}</td></tr>`).join('')
         || '<tr><td colspan="5" class="empty">Every device is compliant.</td></tr>'}</tbody></table></div>`;
@@ -1598,7 +1623,7 @@ on('/geofences', async view => {
     view.innerHTML = `<div class="page-head"><div><h1>Geofences</h1><div class="sub">Circular zones that raise an alert when a device enters or leaves. Checked on every location update.</div></div>
       ${adminOnly('<button class="primary" id="newgeo">+ New geofence</button>')}</div>
       <div class="panel flush"><div id="gmap" class="map tall"></div></div>
-      <div class="panel flush"><table><thead><tr><th>Zone</th><th>Radius</th><th>Applies to</th><th>Alerts</th><th>Status</th>${adminOnly('<th></th>')}</tr></thead><tbody>
+      <div class="panel flush"><table class="cardtable"><thead><tr><th>Zone</th><th>Radius</th><th>Applies to</th><th>Alerts</th><th>Status</th>${adminOnly('<th></th>')}</tr></thead><tbody>
       ${fences.map(f => `<tr><td><b>${esc(f.name)}</b> <span class="dotsev" style="background:${GEO_COLOR[f.severity] || GEO_COLOR.warning}"></span></td>
         <td>${f.radiusMeters >= 1000 ? (f.radiusMeters / 1000).toFixed(f.radiusMeters % 1000 ? 1 : 0) + ' km' : f.radiusMeters + ' m'}</td>
         <td>${esc(f.group || 'All devices')}</td>
@@ -1607,7 +1632,7 @@ on('/geofences', async view => {
         ${adminOnly(`<td class="btn-row" style="justify-content:flex-end"><button class="small" data-edit="${f.id}">Edit</button><button class="small danger" data-del="${f.id}">Delete</button></td>`)}</tr>`).join('')
         || `<tr><td colspan="6" class="empty">No geofences yet.${isAdmin() ? ' Create one to start tracking enter/leave.' : ''}</td></tr>`}</tbody></table></div>
       <h3>Recent activity</h3>
-      <div class="panel flush"><table><thead><tr><th>Device</th><th>Zone</th><th>Event</th><th>When</th></tr></thead><tbody>
+      <div class="panel flush"><table class="cardtable"><thead><tr><th>Device</th><th>Zone</th><th>Event</th><th>When</th></tr></thead><tbody>
       ${events.map(e => `<tr class="click" data-dev="${e.deviceId}"><td><b>${esc(e.deviceName)}</b></td><td>${esc(e.geofenceName)}</td>
         <td>${e.type === 'ENTER' ? '<span class="badge ok">Entered</span>' : '<span class="badge warn">Left</span>'}</td><td>${ago(e.at)}</td></tr>`).join('')
         || '<tr><td colspan="4" class="empty">No enter/leave events yet.</td></tr>'}</tbody></table></div>`;
@@ -1956,7 +1981,7 @@ on('/dr', async view => {
           <div class="btn-row"><button class="primary">Save</button><button type="button" id="rt-run">Prune now</button></div>
         </form></div>
       </div></div>
-      <div class="panel flush"><table><thead><tr><th>Backup</th><th>Size</th><th>Created</th><th></th></tr></thead><tbody>
+      <div class="panel flush"><table class="cardtable"><thead><tr><th>Backup</th><th>Size</th><th>Created</th><th></th></tr></thead><tbody>
         ${s.backups.map(b => `<tr><td class="mono">${esc(b.name)}</td><td>${bytes(b.bytes)}</td><td>${dt(b.createdAt)}</td>
           <td class="btn-row" style="justify-content:flex-end"><a class="small btn" href="/api/dr/backup/${encodeURIComponent(b.name)}" download>Download</a><button class="small danger" data-del="${esc(b.name)}">Delete</button></td></tr>`).join('')
           || '<tr><td colspan="4" class="empty">No backups yet. Create one above.</td></tr>'}</tbody></table></div>`;
@@ -2009,7 +2034,7 @@ on('/schedules', async view => {
     const [tasks, groups] = await Promise.all([api('/api/schedules'), api('/api/devices/groups')]);
     view.innerHTML = `<div class="page-head"><div><h1>Scheduled tasks</h1><div class="sub">Run a command automatically on a schedule — e.g. a nightly sync, a reboot every morning, or a reminder message.</div></div>
       ${adminOnly('<button class="primary" id="newtask">+ New task</button>')}</div>
-      <div class="panel flush"><table><thead><tr><th>Task</th><th>Action</th><th>Runs on</th><th>Schedule</th><th>Next run</th><th>Last run</th><th>Status</th>${adminOnly('<th></th>')}</tr></thead><tbody>
+      <div class="panel flush"><table class="cardtable"><thead><tr><th>Task</th><th>Action</th><th>Runs on</th><th>Schedule</th><th>Next run</th><th>Last run</th><th>Status</th>${adminOnly('<th></th>')}</tr></thead><tbody>
       ${tasks.map(t => `<tr><td><b>${esc(t.name)}</b></td><td>${esc(SCHED_CMD[t.commandType] || t.commandType)}</td>
         <td>${esc(t.group || 'All devices')}</td><td>${esc(cadenceText(t))}</td>
         <td>${t.enabled ? (t.nextRunAt ? dt(t.nextRunAt) : '—') : '<span class="sub">paused</span>'}</td>
@@ -2161,7 +2186,7 @@ on('/app-events', async (view, params) => {
     view.innerHTML = `<div class="page-head"><div><h1>App activity</h1><div class="sub">Every app installed, updated or removed across your devices.</div></div></div>
       <div class="panel flush"><div class="toolbar"><input type="search" id="aeq" placeholder="Search app or package" value="${esc(search)}">
         <select id="aetype"><option value="">All changes</option><option value="INSTALLED">Installed</option><option value="UNINSTALLED">Uninstalled</option><option value="UPDATED">Updated</option></select></div>
-        <table><thead><tr><th>When</th><th>Change</th><th>App</th><th>Device</th><th>Version</th></tr></thead><tbody id="aerows">${body}</tbody></table></div>`;
+        <table class="cardtable"><thead><tr><th>When</th><th>Change</th><th>App</th><th>Device</th><th>Version</th></tr></thead><tbody id="aerows">${body}</tbody></table></div>`;
     $$('#aerows tr.click', view).forEach(tr => tr.addEventListener('click', () => go('/devices/' + tr.dataset.dev)));
     let t; $('#aeq').addEventListener('input', () => { clearTimeout(t); t = setTimeout(draw, 250); });
     $('#aetype').addEventListener('change', draw);
@@ -2281,7 +2306,7 @@ on('/settings', async view => {
       ${adminOnly(`<div class="panel"><h2>Single sign-on</h2>
         <p>${s.sso.enabled ? `<span class="badge ok">On</span> Microsoft Entra ID tenant <code>${esc(s.sso.tenantId)}</code>. ${s.sso.autoProvisionRole ? `New users get the ${esc(s.sso.autoProvisionRole)} role.` : 'Only users added below (matched by email) can sign in.'}`
           : '<span class="badge">Off</span> Set <code>Mdm:EntraId</code> in appsettings.json to let staff sign in with their Microsoft work account. See docs/DEPLOY-IIS.md.'}</p></div>
-      <div class="panel"><h2>Console users</h2><table><thead><tr><th>User</th><th>Role</th><th>Devices</th><th>2FA</th><th>Last sign-in</th><th></th></tr></thead><tbody>
+      <div class="panel"><h2>Console users</h2><table class="cardtable"><thead><tr><th>User</th><th>Role</th><th>Devices</th><th>2FA</th><th>Last sign-in</th><th></th></tr></thead><tbody>
         ${users.map(u => `<tr><td><b>${esc(u.displayName)}</b><div class="sub">${esc(u.username)}${u.email && u.email !== u.username ? ` · ${esc(u.email)}` : ''}</div></td>
           <td><span class="badge ${u.role === 'Admin' ? 'info' : ''}">${esc(u.role)}</span></td><td class="sub">${esc(u.allowedGroups || 'All')}</td>
           <td>${u.twoFactor ? '<span class="badge ok">On</span>' : '<span class="sub">Off</span>'}</td>

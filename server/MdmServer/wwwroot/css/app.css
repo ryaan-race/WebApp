@@ -10,6 +10,13 @@
 body { margin: 0; background: var(--bg); }
 a { color: var(--accent); text-decoration: none; }
 a:hover { text-decoration: underline; }
+
+/* Accessibility: clear keyboard focus ring; respect reduced motion */
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.nav a:focus-visible, .side :focus-visible { outline-color: #8ab4ff; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; }
+}
 h1 { font-size: 22px; margin: 0; font-weight: 650; }
 h2 { font-size: 16px; margin: 0 0 12px; font-weight: 650; }
 h3 { font-size: 13px; margin: 18px 0 8px; font-weight: 650; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
@@ -372,6 +379,22 @@ ol.steps { padding-left: 20px; margin: 0; } ol.steps li { margin-bottom: 6px; }
   .page-head { margin-bottom: 16px; }
   /* Wide tables/content scroll inside their card instead of overflowing the page */
   .panel, .panel.flush { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+
+  /* Card-style tables on phones: each row becomes a labelled card */
+  table.cardtable, table.cardtable tbody { display: block; width: 100%; }
+  table.cardtable thead { display: none; }
+  table.cardtable tr { display: block; background: var(--panel); border: 1px solid var(--border);
+    border-radius: 12px; padding: 12px 14px; margin: 0 12px 10px; box-shadow: var(--shadow); }
+  .panel.flush table.cardtable tr { margin: 12px; }
+  table.cardtable td { display: flex; justify-content: space-between; align-items: center; gap: 14px;
+    padding: 6px 0; border: none !important; text-align: right; min-height: 0; }
+  table.cardtable td::before { content: attr(data-label); color: var(--muted); font-size: 11.5px;
+    font-weight: 600; text-transform: uppercase; letter-spacing: .03em; text-align: left; flex: 0 0 auto; }
+  table.cardtable td.primary { display: block; text-align: left; padding-bottom: 8px; }
+  table.cardtable td.primary::before { display: none; }
+  table.cardtable td.selcell, table.cardtable td:empty { display: none; }
+  table.cardtable td.btn-row { justify-content: flex-end; flex-wrap: wrap; }
+  table.cardtable td.btn-row::before { align-self: center; }
   /* Tab rows scroll horizontally instead of pushing the page wider */
   .tabs { overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
   .tabs::-webkit-scrollbar { display: none; }
