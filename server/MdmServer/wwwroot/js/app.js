@@ -1949,9 +1949,11 @@ on('/dr', async view => {
       </div>
       <div class="grid cols-2"><div>
         <div class="panel"><h2>Back up now</h2>
-          <p class="muted" style="margin-top:0">Creates a package with a database snapshot, uploaded files (agent APK, Firebase keys) and the server config. Safe to run while the server is live.</p>
+          <p class="muted" style="margin-top:0">A package holds a database snapshot, all uploaded files (agent APK, Firebase keys), the server config, <b>and the deploy scripts + guide</b> — everything needed to rebuild the console on another server. Safe to run while live.</p>
           <div class="btn-row"><button class="primary" id="bknow">Create backup now</button>
-            ${latest ? `<a class="btn" href="/api/dr/backup/${encodeURIComponent(latest.name)}" download>⬇ Download latest</a>` : ''}</div>
+            <button class="btn" id="bkfull" title="Also bundles the app binary so it deploys with no internet to GitHub">Complete deployable package</button>
+            ${latest ? `<a class="btn ghost" href="/api/dr/backup/${encodeURIComponent(latest.name)}" download>⬇ Download latest</a>` : ''}</div>
+          <p class="muted" style="margin:10px 0 0">The <b>Complete deployable package</b> also bundles the app itself, so it can be deployed on a fresh server with no access to GitHub (larger file).</p>
           <p class="notice" style="margin-bottom:0">A package holds your database and secrets. Keep it private, and download a copy off this server.</p>
         </div>
         <div class="panel"><h2>Automatic backups</h2><form id="drf">
@@ -1965,14 +1967,15 @@ on('/dr', async view => {
         </form></div>
       </div>
       <div>
-        <div class="panel"><h2>Restore on another server</h2>
+        <div class="panel"><h2>Deploy on another server</h2>
+          <p class="muted" style="margin-top:0">One command, straight from the package — no repo needed:</p>
           <ol class="dr-steps">
-            <li>Build the new server with <code>deploy/oracle-setup.sh &lt;domain&gt; &lt;email&gt;</code>.</li>
-            <li>Copy a package across, then run <code>deploy/restore.sh &lt;package&gt;.zip</code>.</li>
-            <li>Point your domain's DNS at the new server and re-issue HTTPS with certbot.</li>
-            <li>Sign in and confirm devices and policies — enrolled phones keep working, no re-enrollment.</li>
+            <li>Create a fresh Ubuntu server; open ports 80 + 443; point your domain's DNS at its IP.</li>
+            <li>Copy the package across and unzip: <code>unzip mdm-backup-*.zip -d pkg &amp;&amp; cd pkg</code>.</li>
+            <li>Run the one-shot deploy: <code>sudo bash deploy/deploy-from-backup.sh &lt;domain&gt; &lt;email&gt;</code>.</li>
+            <li>Sign in and confirm — enrolled phones keep working, no re-enrollment.</li>
           </ol>
-          <p class="muted">Every package also contains a <code>RESTORE.md</code> with these steps. Full guide: <a href="https://github.com/ryaan-race/WebApp/blob/${esc(DR_BRANCH)}/docs/DISASTER-RECOVERY.md" target="_blank" rel="noopener">docs/DISASTER-RECOVERY.md</a>.</p>
+          <p class="muted">Every package now bundles the scripts and a <code>DEPLOY.md</code> + <code>RESTORE.md</code> guide. Full reference: <a href="https://github.com/ryaan-race/WebApp/blob/${esc(DR_BRANCH)}/docs/DISASTER-RECOVERY.md" target="_blank" rel="noopener">docs/DISASTER-RECOVERY.md</a>.</p>
         </div>
         <div class="panel"><h2>Data retention</h2><form id="rtf">
           <p class="muted" style="margin-top:0">Automatically trims old history so the database doesn't grow forever. Only prunes <b>location, battery, app-activity, app-usage and geofence history, and old command records</b> — never devices, policies, users, alerts or the audit log.</p>
@@ -1990,6 +1993,11 @@ on('/dr', async view => {
       e.target.disabled = true; e.target.textContent = 'Creating…';
       try { const r = await api('/api/dr/backup', { method: 'POST' }); toast('Backup created: ' + r.name); draw(); }
       catch (err) { fail(err); e.target.disabled = false; e.target.textContent = 'Create backup now'; }
+    });
+    $('#bkfull').addEventListener('click', async e => {
+      e.target.disabled = true; e.target.textContent = 'Building (bundling app)…';
+      try { const r = await api('/api/dr/backup?full=true', { method: 'POST' }); toast('Complete package created: ' + r.name); draw(); }
+      catch (err) { fail(err); e.target.disabled = false; e.target.textContent = 'Complete deployable package'; }
     });
     $('#drf').addEventListener('submit', async e => {
       e.preventDefault(); const f = e.target;

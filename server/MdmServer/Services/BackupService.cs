@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using MdmServer.Data;
@@ -35,11 +36,16 @@ public class BackupService(StoragePaths paths, MdmDb db, IWebHostEnvironment env
         return File.Exists(p) ? p : null;
     }
 
-    public async Task<BackupInfo> Create()
+    /// <summary>
+    /// Build a backup package. When <paramref name="full"/> is true the running app binary is
+    /// bundled too, so the package can be deployed on a fresh server with no internet access to
+    /// GitHub (a "complete deployable package"). Otherwise the deploy scripts download the app.
+    /// </summary>
+    public async Task<BackupInfo> Create(bool full = false)
     {
         Directory.CreateDirectory(BackupDir);
         var stamp = DateTime.UtcNow.ToString("yyyyMMdd-HHmmss");
-        var zipPath = Path.Combine(BackupDir, $"mdm-backup-{stamp}.zip");
+        var zipPath = Path.Combine(BackupDir, $"mdm-backup-{(full ? "full-" : "")}{stamp}.zip");
         var org = await settings.Get(SettingKeys.OrganizationName);
 
         string? snapshot = null;
@@ -70,7 +76,37 @@ public class BackupService(StoragePaths paths, MdmDb db, IWebHostEnvironment env
                 var appsettings = Path.Combine(env.ContentRootPath, "appsettings.json");
                 if (File.Exists(appsettings)) zip.CreateEntryFromFile(appsettings, "config/appsettings.json");
 
-                // 4) Manifest + restore guide.
+                // 4) Deploy scripts + DR guide, so the package carries everything needed to
+                //    stand the console up on a fresh server without the source repo.
+                foreach (var (res, name) in new[]
+                {
+                    ("deploy.deploy-from-backup.sh", "deploy/deploy-from-backup.sh"),
+                    ("deploy.restore.sh", "deploy/restore.sh"),
+                    ("deploy.upgrade.sh", "deploy/upgrade.sh"),
+                    ("deploy.oracle-setup.sh", "deploy/oracle-setup.sh"),
+                    ("deploy.offsite-backup.sh", "deploy/offsite-backup.sh"),
+                    ("docs.DISASTER-RECOVERY.md", "docs/DISASTER-RECOVERY.md"),
+                })
+                {
+                    var text = ReadResource(res);
+                    if (text != null) await WriteText(zip, name, text);
+                }
+
+                // 5) The app binary (only in a "full" package) — exact running version.
+                long appBytes = 0;
+                if (full)
+                {
+                    foreach (var file in Directory.EnumerateFiles(env.ContentRootPath, "*", SearchOption.AllDirectories))
+                    {
+                        var rel = Path.GetRelativePath(env.ContentRootPath, file).Replace('\\', '/');
+                        // Skip config (captured separately) and any restore scratch files.
+                        if (rel == "appsettings.json" || (rel.StartsWith("appsettings.") && rel.EndsWith(".json"))) continue;
+                        zip.CreateEntryFromFile(file, "app/" + rel);
+                        appBytes += new FileInfo(file).Length;
+                    }
+                }
+
+                // 6) Manifest + guides.
                 var counts = new
                 {
                     devices = await db.Devices.CountAsync(),
@@ -83,12 +119,16 @@ public class BackupService(StoragePaths paths, MdmDb db, IWebHostEnvironment env
                     product = "WebApp MDM",
                     organization = org,
                     createdAt = DateTime.UtcNow,
+                    appVersion = Assembly.GetEntryAssembly()?.GetName().Version?.ToString(),
+                    includesApp = full,
+                    appBytes,
                     dbProvider = Provider,
                     publicBaseUrl = await settings.Get(SettingKeys.PublicBaseUrl),
                     counts,
-                    format = 1
+                    format = 2
                 };
                 await WriteText(zip, "manifest.json", JsonSerializer.Serialize(manifest, new JsonSerializerOptions { WriteIndented = true }));
+                await WriteText(zip, "DEPLOY.md", DeployGuide(org, Provider, full));
                 await WriteText(zip, "RESTORE.md", RestoreGuide(org, Provider));
             }
         }
@@ -98,6 +138,15 @@ public class BackupService(StoragePaths paths, MdmDb db, IWebHostEnvironment env
         }
         var fi = new FileInfo(zipPath);
         return new BackupInfo(fi.Name, fi.Length, fi.CreationTimeUtc);
+    }
+
+    static string? ReadResource(string logicalName)
+    {
+        var asm = Assembly.GetExecutingAssembly();
+        using var s = asm.GetManifestResourceStream(logicalName);
+        if (s == null) return null;
+        using var r = new StreamReader(s);
+        return r.ReadToEnd();
     }
 
     /// <summary>Delete backups beyond the newest <paramref name="keep"/>. Returns the number removed.</summary>
@@ -118,6 +167,55 @@ public class BackupService(StoragePaths paths, MdmDb db, IWebHostEnvironment env
         await using var s = entry.Open();
         await s.WriteAsync(Encoding.UTF8.GetBytes(content));
     }
+
+    static string DeployGuide(string? org, string provider, bool full) => $$"""
+# WebApp MDM — Deploy this package on a fresh server
+
+Organization: {{org ?? "(not set)"}}
+Database: {{provider}}
+App binary included: {{(full ? "YES — this package is fully self-contained" : "no — the deploy script downloads it")}}
+
+This package contains everything to bring the whole MDM console up on a new
+Ubuntu 22.04 server: your data, your settings, the uploaded agent APK, and the
+deploy scripts themselves (in `deploy/`). Enrolled phones keep working with no
+re-enrollment, as long as the domain ends up pointing at the new server.
+
+## Contents
+- `data/`   — data directory: database snapshot{{(provider == "sqlite" ? " (`mdm.db`)" : " is external for PostgreSQL — see below")}}, agent APK, keys, uploads.
+- `config/` — `appsettings.json` (may hold SSO/SMTP secrets — keep private).
+- `deploy/` — all deploy scripts, including the one-shot `deploy-from-backup.sh`.
+- `docs/`   — the full disaster-recovery guide.
+{{(full ? "- `app/`    — the application binary (exact version that made this backup).\n" : "")}}- `manifest.json`, `DEPLOY.md` (this file), `RESTORE.md`.
+
+## Turnkey deploy (recommended)
+1. Create a fresh Ubuntu 22.04 server. Open ports 80 and 443 to the internet.
+2. Point your domain's DNS A record at the new server's public IP.
+3. Copy this package to the server and unzip it:
+   ```
+   unzip mdm-backup-*.zip -d mdm-package && cd mdm-package
+   ```
+4. Run the one-shot deploy (installs runtime, app, service, nginx, firewall,
+   restores your data + config, then gets HTTPS):
+   ```
+   sudo bash deploy/deploy-from-backup.sh <your-domain> <your-email>
+   ```
+5. Open https://&lt;your-domain&gt;, sign in, and confirm devices, policies and
+   settings are present. If you moved to a NEW domain, set
+   Settings -> Public base URL to it.
+
+{{(full ? "This package carries the app binary, so step 4 needs no access to GitHub." : "This package does not carry the app binary, so step 4 downloads it from GitHub. For a fully offline package, create a \"Complete deployable package\" from the Disaster recovery page.")}}
+
+## PostgreSQL databases
+The database is external and NOT in this archive. Dump/restore it yourself:
+```
+pg_dump "<connection string>" > mdm.sql      # old server
+psql    "<connection string>" < mdm.sql      # new server
+```
+Then run the deploy script above to restore `data/` + `config/` and bring the app up.
+
+## Security
+This package contains your database and secrets. Store it privately and encrypted.
+""";
 
     static string RestoreGuide(string? org, string provider) => $$"""
 # WebApp MDM — Disaster recovery package

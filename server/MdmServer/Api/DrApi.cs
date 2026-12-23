@@ -38,10 +38,10 @@ public static class DrApi
             };
         });
 
-        g.MapPost("/backup", async (BackupService backup, Audit audit, MdmDb db) =>
+        g.MapPost("/backup", async (BackupService backup, Audit audit, MdmDb db, bool? full) =>
         {
-            var info = await backup.Create();
-            audit.Log("backup.created", info.Name, $"{info.Bytes / 1024} KB");
+            var info = await backup.Create(full == true);
+            audit.Log("backup.created", info.Name, $"{info.Bytes / 1024} KB{(full == true ? " (full, incl. app)" : "")}");
             await db.SaveChangesAsync();
             return Results.Ok(new { info.Name, info.Bytes, info.CreatedAt });
         });

@@ -17,4 +17,14 @@
     <PackageReference Include="QRCoder" Version="1.6.0" />
   </ItemGroup>
 
+  <!-- Deploy scripts + DR guide bundled into the app so a backup package can be fully self-contained. -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\deploy\deploy-from-backup.sh" LogicalName="deploy.deploy-from-backup.sh" />
+    <EmbeddedResource Include="..\..\deploy\restore.sh" LogicalName="deploy.restore.sh" />
+    <EmbeddedResource Include="..\..\deploy\upgrade.sh" LogicalName="deploy.upgrade.sh" />
+    <EmbeddedResource Include="..\..\deploy\oracle-setup.sh" LogicalName="deploy.oracle-setup.sh" />
+    <EmbeddedResource Include="..\..\deploy\offsite-backup.sh" LogicalName="deploy.offsite-backup.sh" />
+    <EmbeddedResource Include="..\..\docs\DISASTER-RECOVERY.md" LogicalName="docs.DISASTER-RECOVERY.md" />
+  </ItemGroup>
+
 </Project>
