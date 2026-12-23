@@ -177,7 +177,9 @@ app.Use(async (ctx, next) =>
 });
 
 app.UseDefaultFiles();
-app.UseStaticFiles();
+var ctp = new Microsoft.AspNetCore.StaticFiles.FileExtensionContentTypeProvider();
+ctp.Mappings[".webmanifest"] = "application/manifest+json";
+app.UseStaticFiles(new StaticFileOptions { ContentTypeProvider = ctp });
 
 // Friendly URL for the public self-service portal.
 app.MapGet("/portal", async ctx =>

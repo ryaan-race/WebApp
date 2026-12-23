@@ -23,11 +23,31 @@ const brandMark = cls => state.brand.hasLogo
   ? `<img class="brand-img ${cls || ''}" src="/brand/logo?v=${encodeURIComponent(state.brand.logoVersion || '')}" alt="">`
   : `<div class="brand-mark ${cls || ''}">${ICONS.devices.replace('stroke="currentColor"', 'stroke="#fff"')}</div>`;
 
+// Thin top progress bar shown while any request is in flight.
+let _netInflight = 0, _netTimer = null;
+function netBar(on) {
+  let el = document.getElementById('netbar');
+  if (!el) { el = document.createElement('div'); el.id = 'netbar'; document.body.appendChild(el); }
+  if (on) {
+    _netInflight++;
+    el.classList.add('on');
+  } else {
+    _netInflight = Math.max(0, _netInflight - 1);
+    if (_netInflight === 0) {
+      el.classList.add('done');
+      clearTimeout(_netTimer);
+      _netTimer = setTimeout(() => el.classList.remove('on', 'done'), 280);
+    }
+  }
+}
 async function api(path, opts = {}) {
   const init = { method: opts.method || 'GET', headers: {}, credentials: 'same-origin' };
   if (opts.body instanceof FormData) init.body = opts.body;
   else if (opts.body !== undefined) { init.body = JSON.stringify(opts.body); init.headers['Content-Type'] = 'application/json'; }
-  const res = await fetch(path, init);
+  netBar(true);
+  let res;
+  try { res = await fetch(path, init); }
+  finally { netBar(false); }
   if (res.status === 401 && !path.startsWith('/api/auth/')) { state.me = null; renderLogin(); throw new Error('Signed out'); }
   const type = res.headers.get('content-type') || '';
   const data = type.includes('json') ? await res.json() : await res.text();
@@ -43,6 +63,10 @@ function toast(msg, bad = false) {
   setTimeout(() => t.remove(), 4000);
 }
 const fail = e => { if (e.message !== 'Signed out') toast(e.message, true); };
+// Skeleton table rows shown while a list loads.
+const skelRows = (cols, n = 5) => Array.from({ length: n }, () =>
+  `<tr class="skel-row">${Array.from({ length: cols }, (_, i) =>
+    `<td><div class="skel skel-line" style="width:${i === 0 ? 70 : 40 + (i * 7) % 45}%"></div></td>`).join('')}</tr>`).join('');
 
 function ago(iso) {
   if (!iso) return 'Never';
@@ -501,7 +525,7 @@ on('/devices', async (view, params) => {
       </div>
       <div class="bulkbar" id="bulk" hidden></div>
       <table><thead><tr>${operatorOnly('<th style="width:30px"><input type="checkbox" id="all"></th>')}<th>Device</th><th>Status</th><th>Battery</th><th>Storage</th><th>Policy</th><th>Android</th><th>Last seen</th></tr></thead>
-      <tbody id="rows"><tr><td colspan="8" class="empty">Loading…</td></tr></tbody></table>
+      <tbody id="rows">${skelRows(operatorOnly('x') ? 8 : 7, 6)}</tbody></table>
     </div>`;
   const selected = new Set();
   let devices = [];
