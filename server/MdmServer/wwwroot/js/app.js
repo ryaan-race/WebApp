@@ -405,22 +405,67 @@ on('/overview', async view => {
       return rows.length ? rows.map(r => `<div class="bar-row"><span>${esc(r[key])}</span><div class="track"><i style="width:${r.count * 100 / max}%"></i></div><span>${r.count}</span></div>`).join('')
         : '<p class="muted">No devices yet.</p>';
     };
+    const tIc = {
+      battery: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="16" height="10" rx="2"/><line x1="22" y1="11" x2="22" y2="13"/></svg>',
+      storage: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.7 4 3 9 3s9-1.3 9-3V5"/><path d="M3 12c0 1.7 4 3 9 3s9-1.3 9-3"/></svg>',
+      bolt: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M13 2 4 14h6l-1 8 9-12h-6l1-8z"/></svg>',
+      kiosk: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><line x1="8" y1="20" x2="16" y2="20"/><line x1="12" y1="16" x2="12" y2="20"/></svg>',
+      offline: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><line x1="8" y1="12" x2="16" y2="12"/></svg>',
+      cmd: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 7 10 12 4 17"/><line x1="12" y1="17" x2="20" y2="17"/></svg>',
+      root: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 3 6v6c0 5 3.5 8 9 10 5.5-2 9-5 9-10V6l-9-4z"/><line x1="12" y1="9" x2="12" y2="13"/><circle cx="12" cy="16" r=".6" fill="currentColor"/></svg>',
+      dot: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="6"/></svg>',
+    };
+    const tile = (o) => {
+      const inner = `<div class="tp"><div class="label">${o.label}</div><div class="ic">${o.icon}</div></div>
+        <div class="value">${o.value}${o.of != null ? `<span class="of"> / ${o.of}</span>` : ''}</div>
+        ${o.trend ? `<div class="trend ${o.trendDir || ''}">${o.trend}</div>` : ''}`;
+      return `<div class="tile ${o.cls || ''}">${o.href ? `<a href="${o.href}">${inner}</a>` : inner}</div>`;
+    };
+    const total = s.total, pct = total ? Math.round(s.online * 100 / total) : 0;
+    const onPct = total ? s.online * 100 / total : 0, offPct = total ? s.offline * 100 / total : 0;
     view.innerHTML = `
       <div class="page-head"><div><h1>Overview</h1><div class="sub">${esc(state.org)} · fleet status right now</div></div>
         <div class="btn-row"><button class="btn" id="take-tour">Take a tour</button>${adminOnly('<a class="btn primary" href="#/enrollment">+ Enroll a device</a>')}</div></div>
+      <div class="hero">
+        <div class="hero-l">
+          <div class="cap">FLEET HEALTH</div>
+          <div class="gauge">
+            <div class="ring" style="background:conic-gradient(#39e0a0 0 ${pct}%, rgba(255,255,255,.14) ${pct}% 100%)"><div class="in"><b>${total ? pct + '%' : '—'}</b><small>healthy</small></div></div>
+            <div class="hero-stats">
+              <div class="hs"><i style="background:#39e0a0"></i>Online<b>${s.online} / ${total}</b></div>
+              <div class="hs"><i style="background:#ffb547"></i>Not compliant<b>${s.nonCompliant}</b></div>
+              <div class="hs"><i style="background:#f0483b"></i>Open alerts<b>${s.openAlerts}</b></div>
+              <div class="hs"><i style="background:#8b7cff"></i>Pending commands<b>${s.pendingCommands}</b></div>
+            </div>
+          </div>
+        </div>
+        <div class="hero-r">
+          <div class="cap">FLEET COMPOSITION</div>
+          <div class="comp-bar">${total ? `<span style="width:${onPct}%;background:#39e0a0"></span><span style="width:${offPct}%;background:#5a6a85"></span>` : '<span style="width:100%;background:rgba(255,255,255,.12)"></span>'}</div>
+          <div class="comp-legend">
+            <span class="cl"><i style="background:#39e0a0"></i>Online <b>${s.online}</b></span>
+            <span class="cl"><i style="background:#5a6a85"></i>Offline <b>${s.offline}</b></span>
+          </div>
+          <div class="hero-foot">
+            <div class="hf"><b>${s.enrolledLast24h}</b><span>Enrolled · 24h</span></div>
+            <div class="hf"><b>${s.pushEnabled}/${total}</b><span>Instant push</span></div>
+            <div class="hf"><b>${s.kiosk}</b><span>Kiosk mode</span></div>
+          </div>
+        </div>
+      </div>
       <div class="tiles">
-        <div class="tile"><a href="#/devices"><div class="label">Managed devices</div><div class="value">${s.total}</div></a></div>
-        <div class="tile ok"><a href="#/devices?status=online"><div class="label">Online</div><div class="value">${s.online}</div></a></div>
-        <div class="tile"><a href="#/devices?status=offline"><div class="label">Offline</div><div class="value">${s.offline}</div></a></div>
-        <div class="tile ${s.nonCompliant ? 'warn' : ''}"><a href="#/devices?status=noncompliant"><div class="label">Not compliant</div><div class="value">${s.nonCompliant}</div></a></div>
-        <div class="tile ${s.lowBattery ? 'bad' : ''}"><div class="label">Low battery (&lt;20%)</div><div class="value">${s.lowBattery}</div></div>
-        <div class="tile ${s.lowStorage ? 'warn' : ''}"><div class="label">Low storage (&lt;10%)</div><div class="value">${s.lowStorage}</div></div>
-        <div class="tile ${s.openAlerts ? 'warn' : ''}"><a href="#/alerts"><div class="label">Open alerts</div><div class="value">${s.openAlerts}</div></a></div>
-        <div class="tile ${s.lostMode ? 'bad' : ''}"><a href="#/devices?status=lost"><div class="label">Lost mode</div><div class="value">${s.lostMode}</div></a></div>
-        <div class="tile ${s.rooted ? 'bad' : ''}"><div class="label">Rooted</div><div class="value">${s.rooted}</div></div>
-        <div class="tile"><div class="label">Kiosk mode</div><div class="value">${s.kiosk}</div></div>
-        <div class="tile"><div class="label">Instant push</div><div class="value">${s.pushEnabled}<span class="of"> / ${s.total}</span></div></div>
-        <div class="tile"><div class="label">Pending commands</div><div class="value">${s.pendingCommands}</div></div>
+        ${tile({ label: 'Managed devices', value: total, icon: ICONS.devices, href: '#/devices', trend: s.enrolledLast24h ? `▲ ${s.enrolledLast24h} in last 24h` : 'no change', trendDir: s.enrolledLast24h ? 'up' : '' })}
+        ${tile({ label: 'Online', value: s.online, of: total, cls: 'ok', icon: tIc.dot, href: '#/devices?status=online', trend: `${pct}% reachable`, trendDir: 'up' })}
+        ${tile({ label: 'Offline', value: s.offline, icon: tIc.offline, href: '#/devices?status=offline' })}
+        ${tile({ label: 'Not compliant', value: s.nonCompliant, cls: s.nonCompliant ? 'warn' : '', icon: ICONS.compliance, href: '#/devices?status=noncompliant', trend: s.nonCompliant ? 'needs policy' : 'all compliant', trendDir: s.nonCompliant ? 'down' : '' })}
+        ${tile({ label: 'Low battery (&lt;20%)', value: s.lowBattery, cls: s.lowBattery ? 'bad' : '', icon: tIc.battery, trend: s.lowBattery ? 'charge soon' : 'all healthy', trendDir: s.lowBattery ? 'down' : '' })}
+        ${tile({ label: 'Low storage (&lt;10%)', value: s.lowStorage, cls: s.lowStorage ? 'warn' : '', icon: tIc.storage, trend: s.lowStorage ? '&lt;10% free' : 'ample space', trendDir: s.lowStorage ? 'down' : '' })}
+        ${tile({ label: 'Open alerts', value: s.openAlerts, cls: s.openAlerts ? 'warn' : '', icon: ICONS.alerts, href: '#/alerts' })}
+        ${tile({ label: 'Lost mode', value: s.lostMode, cls: s.lostMode ? 'bad' : '', icon: ICONS.map, href: '#/devices?status=lost' })}
+        ${tile({ label: 'Rooted', value: s.rooted, cls: s.rooted ? 'bad' : '', icon: tIc.root })}
+        ${tile({ label: 'Kiosk mode', value: s.kiosk, icon: tIc.kiosk })}
+        ${tile({ label: 'Instant push', value: s.pushEnabled, of: total, icon: tIc.bolt })}
+        ${tile({ label: 'Pending commands', value: s.pendingCommands, icon: tIc.cmd })}
       </div>
       <div class="grid cols-3">
         <div class="panel"><h2>Android versions</h2><div class="bars">${bars(s.byAndroidVersion, 'version')}</div></div>
