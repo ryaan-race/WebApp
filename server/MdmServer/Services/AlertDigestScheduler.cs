@@ -51,6 +51,27 @@ public class AlertDigestSender(MdmDb db, SettingsStore settings, StoragePaths pa
 
     /// <summary>Returns (ok, error, skippedEmpty). skippedEmpty is true when configured to skip and there
     /// were no qualifying open alerts — a success state that still advances the schedule.</summary>
+    /// <summary>Renders the digest HTML for the current open alerts, for a live preview (no send).</summary>
+    public async Task<string> PreviewHtml()
+    {
+        var minRank = Rank(await settings.Get(SettingKeys.AlertDigestMinSeverity) ?? "info");
+        var open = await db.Alerts.Where(a => !a.Acknowledged).OrderByDescending(a => a.Id).Take(500).ToListAsync();
+        open = open.Where(a => Rank(a.Severity) >= minRank).ToList();
+        var names = await db.Devices.ToDictionaryAsync(d => d.Id, d => d.Name);
+        var rows = open.Take(40).Select(a => new AlertDigest.Row(a.Severity, a.Title, a.Details,
+            a.DeviceId != null ? names.GetValueOrDefault(a.DeviceId.Value) : null, a.At)).ToList();
+        var org = await settings.Get(SettingKeys.OrganizationName) ?? "MDM";
+        var baseUrl = (await settings.Get(SettingKeys.PublicBaseUrl))?.TrimEnd('/');
+        var snap = new AlertDigest.Snapshot(
+            open.Count(a => a.Severity.Equals("critical", StringComparison.OrdinalIgnoreCase)),
+            open.Count(a => a.Severity.Equals("warning", StringComparison.OrdinalIgnoreCase)),
+            open.Count(a => a.Severity.Equals("info", StringComparison.OrdinalIgnoreCase)),
+            open.Count, open.Count, rows, DateTime.UtcNow, null, org, baseUrl);
+        var (logoUrl, company) = await Branding(baseUrl);
+        var accent = await settings.Get(SettingKeys.BrandAccent) ?? "#2563eb";
+        return AlertDigest.Html(snap, accent, logoUrl, company);
+    }
+
     public async Task<(bool ok, string? error, bool skipped)> SendNow(bool manual = false)
     {
         var host = await settings.Get(SettingKeys.SmtpHost);

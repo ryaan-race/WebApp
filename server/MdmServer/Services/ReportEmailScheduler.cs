@@ -82,6 +82,15 @@ public class ReportEmailSender(MdmDb db, SettingsStore settings, StoragePaths pa
         catch (Exception e) { return (false, e.Message); }
     }
 
+    /// <summary>Renders the report HTML for the current fleet, for a live preview (no send).</summary>
+    public async Task<string> PreviewHtml()
+    {
+        var snap = await Collect();
+        var (logoUrl, company) = await Branding(snap.BaseUrl);
+        var accent = await settings.Get(SettingKeys.BrandAccent) ?? "#2563eb";
+        return ReportEmail.Html(snap, accent, logoUrl, company);
+    }
+
     public async Task<ReportEmail.Snapshot> Collect()
     {
         var violating = await DevicesApi.Violating(db);

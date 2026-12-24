@@ -144,6 +144,9 @@ public static class ComplianceApi
             return Results.Ok();
         }).RequireAuthorization(Roles.Admin);
 
+        g.MapGet("/alerts/digest/preview", async (AlertDigestSender sender) =>
+            Results.Content(await sender.PreviewHtml(), "text/html")).RequireAuthorization(Roles.Admin);
+
         g.MapPost("/alerts/digest/test", async (AlertDigestSender sender, Audit audit, MdmDb db) =>
         {
             var (ok, error, _) = await sender.SendNow(manual: true);

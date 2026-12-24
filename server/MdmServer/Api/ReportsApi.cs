@@ -42,6 +42,9 @@ public static class ReportsApi
             return Results.Ok();
         }).RequireAuthorization(Roles.Admin);
 
+        g.MapGet("/email/preview", async (ReportEmailSender sender) =>
+            Results.Content(await sender.PreviewHtml(), "text/html")).RequireAuthorization(Roles.Admin);
+
         g.MapPost("/email/test", async (ReportEmailSender sender, Audit audit, MdmDb db) =>
         {
             var (ok, error) = await sender.SendNow();

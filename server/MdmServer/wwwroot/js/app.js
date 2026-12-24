@@ -2301,7 +2301,6 @@ on('/settings', async view => {
             <label class="field"><span>How often</span><select name="intervalHours">${[[6, 'Every 6 hours (4/day)'], [12, 'Every 12 hours (2/day)'], [24, 'Once a day'], [8, 'Every 8 hours (3/day)']].map(([v, l]) => `<option value="${v}" ${v === he.intervalHours ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
           </div>
           <h3>Email template</h3>
-          <label class="field"><span>Design</span><select name="style">${[['corporate', 'Corporate — clean rows'], ['cards', 'Dashboard — KPI banner + tiles'], ['midnight', 'Midnight — dark theme']].map(([v, l]) => `<option value="${v}" ${v === he.style ? 'selected' : ''}>${l}</option>`).join('')}</select><small>Pick a look, then use Preview to see it. Your company logo shows at the top when uploaded.</small></label>
           <label class="field"><span>Subject</span><input name="subject" value="${esc(he.subject || '')}" placeholder="${esc(he.defaults.subject)}"><small>Placeholders: <code>{status}</code> <code>{org}</code> <code>{time}</code>.</small></label>
           <div class="grid cols-2">
             <label class="field"><span>Heading</span><input name="title" value="${esc(he.title || '')}" placeholder="${esc(he.defaults.title)}"></label>
@@ -2364,7 +2363,7 @@ on('/settings', async view => {
   });
   const heBody = () => { const f = $('#hef'); return {
     enabled: f.enabled.checked, to: f.to.value, intervalHours: parseInt(f.intervalHours.value, 10),
-    subject: f.subject.value, title: f.title.value, intro: f.intro.value, footer: f.footer.value, accent: f.accent.value, style: f.style.value };
+    subject: f.subject.value, title: f.title.value, intro: f.intro.value, footer: f.footer.value, accent: f.accent.value };
   };
   const heSave = async () => { await api('/api/health-report/settings', { method: 'PUT', body: heBody() }); };
   $('#hef') && $('#hef').addEventListener('submit', async e => {
