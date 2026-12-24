@@ -1968,8 +1968,13 @@ on('/dr', async view => {
             <label class="field"><span>Every</span><select name="intervalHours">${[[6, 'Every 6 hours'], [12, 'Every 12 hours'], [24, 'Every day'], [72, 'Every 3 days'], [168, 'Every week']].map(([v, l]) => `<option value="${v}" ${v === s.intervalHours ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
             <label class="field"><span>Keep the newest</span><select name="retention">${[3, 5, 7, 14, 30].map(v => `<option value="${v}" ${v === s.retention ? 'selected' : ''}>${v} backups</option>`).join('')}</select></label>
           </div>
+          <label class="check" style="margin-top:12px"><input type="checkbox" name="fullEnabled" ${s.fullEnabled ? 'checked' : ''}><span>Also build a <b>complete deployable package</b> on a schedule</span></label>
+          <div class="grid cols-2">
+            <label class="field"><span>Every</span><select name="fullIntervalDays">${[[1, 'Every day'], [3, 'Every 3 days'], [7, 'Every week'], [14, 'Every 2 weeks'], [30, 'Every month']].map(([v, l]) => `<option value="${v}" ${v === s.fullIntervalDays ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+            <label class="field"><span>Keep the newest</span><select name="fullKeep">${[2, 4, 8, 12].map(v => `<option value="${v}" ${v === s.fullKeep ? 'selected' : ''}>${v} packages</option>`).join('')}</select></label>
+          </div>
           <div class="btn-row"><button class="primary">Save</button></div>
-          <p class="muted" style="margin-bottom:0">Stored in <code>/opt/mdm/data/backups/</code>. Older backups past the kept count are removed automatically.</p>
+          <p class="muted" style="margin-bottom:0">Stored in <code>/opt/mdm/data/backups/</code>. Full packages bundle the app and are kept separately from regular backups. If off-site backup is on, full packages are copied to the <code>full/</code> folder in your cloud storage automatically.${s.fullLastAt ? ` Last full package ${ago(s.fullLastAt)}.` : ''}</p>
         </form></div>
       </div>
       <div>
@@ -2007,7 +2012,7 @@ on('/dr', async view => {
     });
     $('#drf').addEventListener('submit', async e => {
       e.preventDefault(); const f = e.target;
-      try { await api('/api/dr/settings', { method: 'PUT', body: { enabled: f.enabled.checked, intervalHours: +f.intervalHours.value, retention: +f.retention.value } }); toast('Saved'); draw(); }
+      try { await api('/api/dr/settings', { method: 'PUT', body: { enabled: f.enabled.checked, intervalHours: +f.intervalHours.value, retention: +f.retention.value, fullEnabled: f.fullEnabled.checked, fullIntervalDays: +f.fullIntervalDays.value, fullKeep: +f.fullKeep.value } }); toast('Saved'); draw(); }
       catch (err) { fail(err); }
     });
     $('#rtf').addEventListener('submit', async e => {

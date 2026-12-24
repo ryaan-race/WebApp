@@ -119,6 +119,11 @@ public static class SettingKeys
     public const string RetentionEnabled = "RetentionEnabled";   // "1" = prune old history automatically
     public const string RetentionDays = "RetentionDays";         // keep history this many days (default 90)
     public const string RetentionLastAt = "RetentionLastAt";     // UTC of the last prune run
+    // --- Scheduled FULL deployable package (self-contained, incl. app binary) ---
+    public const string FullBackupEnabled = "FullBackupEnabled";         // "1" = build full packages automatically
+    public const string FullBackupIntervalDays = "FullBackupIntervalDays"; // how often (default 7)
+    public const string FullBackupKeep = "FullBackupKeep";               // how many full packages to keep (default 4)
+    public const string FullBackupLastAt = "FullBackupLastAt";           // UTC of the last automatic full package
     // --- Scheduled emailed fleet report ---
     public const string ReportEmailEnabled = "ReportEmailEnabled";       // "1" = email the fleet report on a schedule
     public const string ReportEmailTo = "ReportEmailTo";                 // recipient(s)

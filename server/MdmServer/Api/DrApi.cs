@@ -10,7 +10,8 @@ namespace MdmServer.Api;
 /// </summary>
 public static class DrApi
 {
-    public record DrSettingsRequest(bool Enabled, int? IntervalHours, int? Retention);
+    public record DrSettingsRequest(bool Enabled, int? IntervalHours, int? Retention,
+        bool? FullEnabled, int? FullIntervalDays, int? FullKeep);
     public record RetentionRequest(bool Enabled, int? Days);
 
     public static void Map(WebApplication app)
@@ -27,6 +28,10 @@ public static class DrApi
                 intervalHours = int.TryParse(await s.Get(SettingKeys.BackupIntervalHours), out var h) ? h : 24,
                 retention = int.TryParse(await s.Get(SettingKeys.BackupRetention), out var r) ? r : 7,
                 lastAutoAt = await s.Get(SettingKeys.BackupLastAt),
+                fullEnabled = await s.Get(SettingKeys.FullBackupEnabled) == "1",
+                fullIntervalDays = int.TryParse(await s.Get(SettingKeys.FullBackupIntervalDays), out var fd) ? fd : 7,
+                fullKeep = int.TryParse(await s.Get(SettingKeys.FullBackupKeep), out var fk) ? fk : 4,
+                fullLastAt = await s.Get(SettingKeys.FullBackupLastAt),
                 counts = new
                 {
                     devices = await db.Devices.CountAsync(),
@@ -67,7 +72,11 @@ public static class DrApi
             await s.Set(SettingKeys.BackupEnabled, req.Enabled ? "1" : null);
             await s.Set(SettingKeys.BackupIntervalHours, Math.Clamp(req.IntervalHours ?? 24, 1, 24 * 30).ToString());
             await s.Set(SettingKeys.BackupRetention, Math.Clamp(req.Retention ?? 7, 1, 365).ToString());
-            audit.Log("backup.settings", null, req.Enabled ? $"on, every {req.IntervalHours ?? 24}h, keep {req.Retention ?? 7}" : "off");
+            await s.Set(SettingKeys.FullBackupEnabled, req.FullEnabled == true ? "1" : null);
+            await s.Set(SettingKeys.FullBackupIntervalDays, Math.Clamp(req.FullIntervalDays ?? 7, 1, 90).ToString());
+            await s.Set(SettingKeys.FullBackupKeep, Math.Clamp(req.FullKeep ?? 4, 1, 52).ToString());
+            audit.Log("backup.settings", null, (req.Enabled ? $"auto on, every {req.IntervalHours ?? 24}h, keep {req.Retention ?? 7}" : "auto off")
+                + (req.FullEnabled == true ? $"; full every {req.FullIntervalDays ?? 7}d, keep {req.FullKeep ?? 4}" : "; full off"));
             await db.SaveChangesAsync();
             return Results.Ok();
         });

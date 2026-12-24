@@ -5,23 +5,18 @@
 #
 # It does NOT create a backup — the app's own scheduler (Disaster recovery page ->
 # Automatic backups) writes packages to /opt/mdm/data/backups/. This script ships
-# the newest one off-box and keeps the last N remote copies.
+# the newest ones off-box and keeps the last N remote copies:
+#   - the newest regular package  -> <dest>/
+#   - the newest FULL package     -> <dest>/full/   (self-contained, incl. app binary)
 #
 # Supports three destinations (auto-detected from the prefix):
 #   gs://bucket/path      Google Cloud Storage   (uses gsutil)
 #   s3://bucket/path      Amazon S3 / compatible (uses aws cli)
 #   remote:path           rclone remote          (uses rclone — Drive, B2, Azure, etc.)
 #
-# One-time setup examples:
-#   GCS : gsutil mb gs://primefixel-mdm-backups   (GCP VMs already have gsutil + a
-#         service account; grant it "Storage Object Admin" on the bucket in IAM)
-#   S3  : aws configure   (or an instance role); bucket must already exist
-#   rclone: rclone config  (set up a remote named e.g. "gdrive")
-#
 # Usage (as root / sudo):
-#   sudo bash offsite-backup.sh gs://primefixel-mdm-backups
-#   sudo bash offsite-backup.sh s3://primefixel-mdm-backups 30
-#   sudo bash offsite-backup.sh gdrive:mdm-backups 14
+#   sudo bash offsite-backup.sh drive:mdm-backups
+#   sudo bash offsite-backup.sh gs://primefixel-mdm-backups 30
 #
 # To run it automatically every day, use deploy/offsite-enable.sh (installs a cron job).
 #
@@ -29,15 +24,13 @@ set -euo pipefail
 
 DEST="${1:-}"
 KEEP="${2:-14}"
+FULLKEEP="${3:-${MDM_FULL_KEEP:-8}}"
 BACKUPS="${MDM_BACKUP_DIR:-/opt/mdm/data/backups}"
 
 if [[ -z "$DEST" ]]; then
-  echo "Usage: sudo bash offsite-backup.sh <gs://bucket | s3://bucket | rclone-remote:path> [keep]"; exit 1
+  echo "Usage: sudo bash offsite-backup.sh <gs://bucket | s3://bucket | rclone-remote:path> [keep] [fullkeep]"; exit 1
 fi
 [[ -d "$BACKUPS" ]] || { echo "No backups directory at $BACKUPS yet. Turn on Automatic backups in the console first, or create one."; exit 1; }
-
-NEWEST="$(ls -1t "$BACKUPS"/*.zip 2>/dev/null | head -1 || true)"
-[[ -n "$NEWEST" ]] || { echo "No .zip backups found in $BACKUPS. Create one from the Disaster recovery page first."; exit 1; }
 
 # Pick a backend from the destination prefix.
 case "$DEST" in
@@ -48,33 +41,58 @@ case "$DEST" in
 esac
 
 need() { command -v "$1" >/dev/null 2>&1 || { echo "'$1' not found — needed for $BACKEND backups. Install it or choose another destination."; exit 1; }; }
+case "$BACKEND" in gcs) need gsutil ;; s3) need aws ;; rclone) need rclone ;; esac
 
 DEST="${DEST%/}"
-BASE="$(basename "$NEWEST")"
-echo "==> Uploading $BASE -> $DEST/  (backend: $BACKEND)"
 
-case "$BACKEND" in
-  gcs)
-    need gsutil
-    gsutil cp "$NEWEST" "$DEST/"
-    mapfile -t REMOTE < <(gsutil ls "$DEST/mdm-backup-*.zip" 2>/dev/null | sort)
-    COUNT=${#REMOTE[@]}
-    if (( COUNT > KEEP )); then for ((i=0;i<COUNT-KEEP;i++)); do echo "    removing old ${REMOTE[$i]}"; gsutil rm "${REMOTE[$i]}" || true; done; fi
-    ;;
-  s3)
-    need aws
-    aws s3 cp "$NEWEST" "$DEST/"
-    mapfile -t REMOTE < <(aws s3 ls "$DEST/" | awk '/mdm-backup-.*\.zip/ {print $4}' | sort)
-    COUNT=${#REMOTE[@]}
-    if (( COUNT > KEEP )); then for ((i=0;i<COUNT-KEEP;i++)); do echo "    removing old ${REMOTE[$i]}"; aws s3 rm "$DEST/${REMOTE[$i]}" || true; done; fi
-    ;;
-  rclone)
-    need rclone
-    rclone copy "$NEWEST" "$DEST/"
-    mapfile -t REMOTE < <(rclone lsf "$DEST/" 2>/dev/null | grep -E '^mdm-backup-.*\.zip$' | sort)
-    COUNT=${#REMOTE[@]}
-    if (( COUNT > KEEP )); then for ((i=0;i<COUNT-KEEP;i++)); do echo "    removing old ${REMOTE[$i]}"; rclone deletefile "$DEST/${REMOTE[$i]}" || true; done; fi
-    ;;
-esac
+# ship <file> <dest-dir>   — upload one file to a destination folder
+ship() {
+  local file="$1" dir="$2"
+  case "$BACKEND" in
+    gcs)    gsutil cp "$file" "$dir/" ;;
+    s3)     aws s3 cp "$file" "$dir/" ;;
+    rclone) rclone copy "$file" "$dir/" ;;
+  esac
+}
 
-echo "Done. Off-site copy complete ($BASE, keeping newest $KEEP)."
+# prune <dest-dir> <keep> <glob>  — keep only the newest N matching files remotely
+prune() {
+  local dir="$1" keep="$2" glob="$3" names count i
+  case "$BACKEND" in
+    gcs)    mapfile -t names < <(gsutil ls "$dir/$glob" 2>/dev/null | sort) ;;
+    s3)     mapfile -t names < <(aws s3 ls "$dir/" | awk -v g="$glob" '$4 ~ /mdm-backup-.*\.zip/ {print $4}' | sort) ;;
+    rclone) mapfile -t names < <(rclone lsf "$dir/" 2>/dev/null | grep -E '^mdm-backup-.*\.zip$' | sort) ;;
+  esac
+  count=${#names[@]}
+  (( count > keep )) || return 0
+  for ((i=0; i<count-keep; i++)); do
+    echo "    removing old ${names[$i]}"
+    case "$BACKEND" in
+      gcs)    gsutil rm "${names[$i]}" || true ;;
+      s3)     aws s3 rm "$dir/${names[$i]}" || true ;;
+      rclone) rclone deletefile "$dir/${names[$i]}" || true ;;
+    esac
+  done
+}
+
+# S3/rclone prune filter full vs regular by the glob in the name; gcs/s3 list returns full paths/names.
+NEWEST_REGULAR="$(ls -1t "$BACKUPS"/mdm-backup-*.zip 2>/dev/null | grep -v 'mdm-backup-full-' | head -1 || true)"
+NEWEST_FULL="$(ls -1t "$BACKUPS"/mdm-backup-full-*.zip 2>/dev/null | head -1 || true)"
+
+if [[ -z "$NEWEST_REGULAR" && -z "$NEWEST_FULL" ]]; then
+  echo "No .zip backups found in $BACKUPS. Create one from the Disaster recovery page first."; exit 1
+fi
+
+if [[ -n "$NEWEST_REGULAR" ]]; then
+  echo "==> Regular: $(basename "$NEWEST_REGULAR") -> $DEST/  (backend: $BACKEND)"
+  ship "$NEWEST_REGULAR" "$DEST"
+  prune "$DEST" "$KEEP" 'mdm-backup-2*.zip'
+fi
+
+if [[ -n "$NEWEST_FULL" ]]; then
+  echo "==> Full package: $(basename "$NEWEST_FULL") -> $DEST/full/"
+  ship "$NEWEST_FULL" "$DEST/full"
+  prune "$DEST/full" "$FULLKEEP" 'mdm-backup-full-*.zip'
+fi
+
+echo "Done. Off-site copy complete (regular keep $KEEP, full keep $FULLKEEP)."

@@ -150,10 +150,18 @@ public class BackupService(StoragePaths paths, MdmDb db, IWebHostEnvironment env
         return r.ReadToEnd();
     }
 
-    /// <summary>Delete backups beyond the newest <paramref name="keep"/>. Returns the number removed.</summary>
-    public int Prune(int keep)
+    /// <summary>True if a package name is a full (self-contained) package.</summary>
+    public static bool IsFull(string name) => name.StartsWith("mdm-backup-full-", StringComparison.Ordinal);
+
+    /// <summary>Delete backups beyond the newest <paramref name="keep"/>. Returns the number removed.
+    /// When <paramref name="full"/> is set, only that category is considered, so full and regular
+    /// packages never prune each other.</summary>
+    public int Prune(int keep, bool? full = null)
     {
-        var old = List().Skip(Math.Max(1, keep)).ToList();
+        var items = List();
+        if (full == true) items = items.Where(b => IsFull(b.Name));
+        else if (full == false) items = items.Where(b => !IsFull(b.Name));
+        var old = items.Skip(Math.Max(1, keep)).ToList();
         foreach (var b in old)
         {
             var p = PathOf(b.Name);
