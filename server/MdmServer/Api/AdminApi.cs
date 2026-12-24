@@ -252,7 +252,7 @@ public static class AdminApi
 
         g.MapPost("/settings/test-webhook", async (Alerts alerts, MdmDb db) =>
         {
-            await alerts.NotifyExternal("warning", "Test alert from the MDM console", "If you can read this, alerts reach this channel.", null);
+            await alerts.NotifyExternal("warning", "Test alert from Prime Shield", "If you can read this, alerts reach this channel.", null);
             await db.SaveChangesAsync();
             return Results.Ok();
         }).RequireAuthorization(Roles.Admin);
@@ -264,7 +264,7 @@ public static class AdminApi
             var sample = SiemForwarder.BuildNdjson(new[]
             {
                 new AuditEntry { Id = 0, At = DateTime.UtcNow, Actor = "mdm", Action = "siem.test",
-                    Details = "Test event from the MDM console. If you can read this, audit forwarding works." }
+                    Details = "Test event from Prime Shield. If you can read this, audit forwarding works." }
             }, await s.Get(SettingKeys.OrganizationName));
             try
             {
@@ -292,7 +292,7 @@ public static class AdminApi
             try
             {
                 await Alerts.SendEmail(host, port, ssl, await s.Get(SettingKeys.SmtpUser), await s.Get(SettingKeys.SmtpPassword), from!, to!,
-                    "MDM test email", "This is a test email from your MDM console. Email alerts are configured correctly.");
+                    "Prime Shield test email", "This is a test email from Prime Shield. Email alerts are configured correctly.");
                 audit.Log("settings.test_email", to);
                 return Results.Ok(new { sent = to });
             }

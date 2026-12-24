@@ -94,7 +94,7 @@ public static class SettingKeys
     public const string BackupIntervalHours = "BackupIntervalHours"; // how often auto-backups run
     public const string BackupRetention = "BackupRetention";     // how many backups to keep
     public const string BackupLastAt = "BackupLastAt";           // UTC of the last automatic backup
-    public const string BrandName = "BrandName";                 // console display name (defaults to "MDM Console")
+    public const string BrandName = "BrandName";                 // console display name (defaults to "Prime Shield")
     public const string BrandAccent = "BrandAccent";             // accent colour hex, e.g. #2563eb
     public const string BrandLogoAt = "BrandLogoAt";             // UTC a custom logo was uploaded (cache-buster; absent = none)
     public const string BrandLogoType = "BrandLogoType";         // uploaded logo's content type, e.g. image/png

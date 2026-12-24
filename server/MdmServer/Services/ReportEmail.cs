@@ -63,7 +63,7 @@ public class ReportEmail
         var cta = string.IsNullOrWhiteSpace(s.BaseUrl) ? "" : HealthEmail.SharedCta(accent, s.BaseUrl!, "Open the console");
 
         return HealthEmail.SharedShell(th, accent, brand, $"Fleet report · {s.At:yyyy-MM-dd} UTC", logoUrl, badge, heroStats, body, cta,
-            "The full device list is attached as a CSV. Automated fleet report from your MDM console.");
+            "The full device list is attached as a CSV. Automated fleet report from Prime Shield.");
     }
 
     public static string Text(Snapshot s) =>

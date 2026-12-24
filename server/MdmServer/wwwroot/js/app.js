@@ -18,7 +18,7 @@ function applyBranding() {
   if (a && /^#[0-9a-f]{6}$/i.test(a)) { root.style.setProperty('--accent', a); root.style.setProperty('--accent-soft', a + '1f'); }
   else { root.style.removeProperty('--accent'); root.style.removeProperty('--accent-soft'); }
 }
-const brandName = () => state.brand.name || 'MDM Console';
+const brandName = () => state.brand.name || 'Prime Shield';
 const brandMark = cls => state.brand.hasLogo
   ? `<img class="brand-img ${cls || ''}" src="/brand/logo?v=${encodeURIComponent(state.brand.logoVersion || '')}" alt="">`
   : `<div class="brand-mark ${cls || ''}">${ICONS.devices.replace('stroke="currentColor"', 'stroke="#fff"')}</div>`;
@@ -2227,7 +2227,7 @@ on('/settings', async view => {
           <small>The address phones use to reach this server. Must be HTTPS with a valid certificate for QR enrollment. Now: <code>${esc(s.effectiveBaseUrl)}</code></small></label>
         ${adminOnly(`<h3>Branding</h3>
         <div class="grid cols-2">
-          <label class="field"><span>Console name</span><input name="brandName" value="${esc(s.brandName || '')}" placeholder="MDM Console"><small>Shown in the sidebar and on the sign-in page.</small></label>
+          <label class="field"><span>Console name</span><input name="brandName" value="${esc(s.brandName || '')}" placeholder="Prime Shield"><small>Shown in the sidebar and on the sign-in page.</small></label>
           <label class="field"><span>Accent colour</span><input name="brandAccent" type="color" value="${esc(s.brandAccent || '#2563eb')}"><small>Buttons, links and highlights.</small></label>
         </div>`)}
         ${adminOnly(`<h3>Alerts &amp; notifications</h3>`)}
@@ -2512,7 +2512,7 @@ on('/settings', async view => {
 
 // ---------- guided tour ----------
 const TOUR_STEPS = [
-  { title: 'Welcome to your MDM console', text: 'A quick one-minute tour of what you can do here. You can replay it anytime from “Take a tour” on the Overview.' },
+  { title: 'Welcome to Prime Shield', text: 'A quick one-minute tour of what you can do here. You can replay it anytime from “Take a tour” on the Overview.' },
   { nav: 'overview', title: 'Overview', text: 'Fleet health at a glance — device counts, alerts and recent activity. Tap any tile to drill in.' },
   { nav: 'devices', title: 'Devices', text: 'Every enrolled phone. Open one for live details, location and installed apps, and to send commands — lock, wipe, ring, message and more. Assign an owner and tags to each device, then filter the list by tag. Each device can also issue a self-service code so its holder can locate, ring, lock or report it lost from a public page, with no login.' },
   { nav: 'map', title: 'Fleet map', text: 'See every device that has reported a location on one live map, colour-coded by status — online, offline, not compliant or lost. Tap a pin to open that device.' },

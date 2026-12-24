@@ -76,7 +76,7 @@ public class AlertDigest
             : $"Daily alert digest · {s.At:yyyy-MM-dd} UTC";
 
         return HealthEmail.SharedShell(th, accent, brand, subtitle, logoUrl, badge, heroStats, body, cta,
-            "Automated daily alert digest from your MDM console.");
+            "Automated daily alert digest from Prime Shield.");
     }
 
     public static string Text(Snapshot s)

@@ -184,7 +184,7 @@ Organization: {{org ?? "(not set)"}}
 Database: {{provider}}
 App binary included: {{(full ? "YES — this package is fully self-contained" : "no — the deploy script downloads it")}}
 
-This package contains everything to bring the whole MDM console up on a new
+This package contains everything to bring the whole Prime Shield console up on a new
 Ubuntu 22.04 server: your data, your settings, the uploaded agent APK, and the
 deploy scripts themselves (in `deploy/`). Enrolled phones keep working with no
 re-enrollment, as long as the domain ends up pointing at the new server.
@@ -232,7 +232,7 @@ This package contains your database and secrets. Store it privately and encrypte
 Organization: {{org ?? "(not set)"}}
 Database: {{provider}}
 
-This archive restores the whole MDM console onto a fresh server.
+This archive restores the whole Prime Shield console onto a fresh server.
 
 ## What is inside
 - `data/` — the server's data directory: the database snapshot ({{(provider == "sqlite" ? "`mdm.db`" : "external — see below")}}),

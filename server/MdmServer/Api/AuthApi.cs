@@ -83,7 +83,7 @@ public static class AuthApi
             if (user.TotpEnabled) return Results.BadRequest(new { error = "Two-factor sign-in is already on." });
             user.TotpSecret = Totp.NewSecret();
             await db.SaveChangesAsync();
-            var issuer = await settings.Get(SettingKeys.OrganizationName) ?? "MDM Console";
+            var issuer = await settings.Get(SettingKeys.OrganizationName) ?? "Prime Shield";
             var uri = Totp.Uri(issuer, user.Username, user.TotpSecret);
             using var gen = new QRCoder.QRCodeGenerator();
             using var data = gen.CreateQrCode(uri, QRCoder.QRCodeGenerator.ECCLevel.M);

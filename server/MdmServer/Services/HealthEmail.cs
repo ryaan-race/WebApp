@@ -23,8 +23,8 @@ public static class HealthEmail
     public static Template Defaults(string org) => new(
         Subject: "[{status}] {org} system health — {time}",
         Title: "System health report",
-        Intro: "Here is the scheduled status of your MDM server and the machine it runs on.",
-        Footer: "Automated health digest from your MDM console. You are receiving this because health emails are enabled in Settings.",
+        Intro: "Here is the scheduled status of your Prime Shield server and the machine it runs on.",
+        Footer: "Automated health digest from Prime Shield. You are receiving this because health emails are enabled in Settings.",
         Accent: "#2563eb",
         Style: StyleLight);
 

@@ -76,7 +76,7 @@ public class Alerts(MdmDb db, LiveHub live, IHttpClientFactory http, ILogger<Ale
             var user = Get(SettingKeys.SmtpUser);
             var pass = Get(SettingKeys.SmtpPassword);
             var ssl = WantSsl(port, Get(SettingKeys.SmtpUseSsl) == "1");
-            var body = line + (device != null ? $"\n\nDevice: {device.Name} ({device.Serial})\nGroup: {device.Group ?? "—"}" : "") + $"\n\nSent by the MDM console at {DateTime.UtcNow:yyyy-MM-dd HH:mm} UTC.";
+            var body = line + (device != null ? $"\n\nDevice: {device.Name} ({device.Serial})\nGroup: {device.Group ?? "—"}" : "") + $"\n\nSent by Prime Shield at {DateTime.UtcNow:yyyy-MM-dd HH:mm} UTC.";
             _ = Task.Run(async () =>
             {
                 try { await SendEmail(host, port, ssl, user, pass, from, to, $"[MDM {severity}] {title}", body); }
