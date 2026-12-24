@@ -68,7 +68,8 @@ public class ReportEmailSender(MdmDb db, SettingsStore settings, StoragePaths pa
         var snap = await Collect();
         var (logoUrl, company) = await Branding(snap.BaseUrl);
         var accent = await settings.Get(SettingKeys.BrandAccent) ?? "#2563eb";
-        var html = ReportEmail.Html(snap, accent, logoUrl, company);
+        var theme = HealthEmail.ThemeOf(await settings.Get(SettingKeys.HealthEmailStyle));
+        var html = ReportEmail.Html(snap, accent, logoUrl, company, theme);
         var text = ReportEmail.Text(snap);
         var csv = await DevicesCsv();
         var subject = $"{snap.Org} fleet report — {snap.At:yyyy-MM-dd}";
@@ -88,7 +89,8 @@ public class ReportEmailSender(MdmDb db, SettingsStore settings, StoragePaths pa
         var snap = await Collect();
         var (logoUrl, company) = await Branding(snap.BaseUrl);
         var accent = await settings.Get(SettingKeys.BrandAccent) ?? "#2563eb";
-        return ReportEmail.Html(snap, accent, logoUrl, company);
+        var theme = HealthEmail.ThemeOf(await settings.Get(SettingKeys.HealthEmailStyle));
+        return ReportEmail.Html(snap, accent, logoUrl, company, theme);
     }
 
     public async Task<ReportEmail.Snapshot> Collect()

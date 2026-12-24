@@ -2306,6 +2306,7 @@ on('/settings', async view => {
             <label class="field"><span>Heading</span><input name="title" value="${esc(he.title || '')}" placeholder="${esc(he.defaults.title)}"></label>
             <label class="field"><span>Accent colour</span><input name="accent" type="color" value="${esc(he.accent || '#2563eb')}"></label>
           </div>
+          <label class="field"><span>Theme</span><select name="style">${[['light', 'Light'], ['dark', 'Dark']].map(([v, l]) => `<option value="${v}" ${v === (he.style === 'dark' ? 'dark' : 'light') ? 'selected' : ''}>${l}</option>`).join('')}</select><small>Light or dark colours for the one professional design. Applies to all notification emails (health, alerts, fleet report).</small></label>
           <label class="field"><span>Intro text</span><textarea name="intro" rows="2" placeholder="${esc(he.defaults.intro)}">${esc(he.intro || '')}</textarea></label>
           <label class="field"><span>Footer</span><textarea name="footer" rows="2" placeholder="${esc(he.defaults.footer)}">${esc(he.footer || '')}</textarea></label>
           <p class="muted"><small>Email clients don't run JavaScript, so the message is rich HTML with inline styling (which is what mail supports). Preview shows exactly what recipients see.</small></p>
@@ -2363,7 +2364,7 @@ on('/settings', async view => {
   });
   const heBody = () => { const f = $('#hef'); return {
     enabled: f.enabled.checked, to: f.to.value, intervalHours: parseInt(f.intervalHours.value, 10),
-    subject: f.subject.value, title: f.title.value, intro: f.intro.value, footer: f.footer.value, accent: f.accent.value };
+    subject: f.subject.value, title: f.title.value, intro: f.intro.value, footer: f.footer.value, accent: f.accent.value, style: f.style.value };
   };
   const heSave = async () => { await api('/api/health-report/settings', { method: 'PUT', body: heBody() }); };
   $('#hef') && $('#hef').addEventListener('submit', async e => {

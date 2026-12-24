@@ -69,7 +69,8 @@ public class AlertDigestSender(MdmDb db, SettingsStore settings, StoragePaths pa
             open.Count, open.Count, rows, DateTime.UtcNow, null, org, baseUrl);
         var (logoUrl, company) = await Branding(baseUrl);
         var accent = await settings.Get(SettingKeys.BrandAccent) ?? "#2563eb";
-        return AlertDigest.Html(snap, accent, logoUrl, company);
+        var theme = HealthEmail.ThemeOf(await settings.Get(SettingKeys.HealthEmailStyle));
+        return AlertDigest.Html(snap, accent, logoUrl, company, theme);
     }
 
     public async Task<(bool ok, string? error, bool skipped)> SendNow(bool manual = false)
@@ -108,7 +109,8 @@ public class AlertDigestSender(MdmDb db, SettingsStore settings, StoragePaths pa
 
         var (logoUrl, company) = await Branding(baseUrl);
         var accent = await settings.Get(SettingKeys.BrandAccent) ?? "#2563eb";
-        var html = AlertDigest.Html(snap, accent, logoUrl, company);
+        var theme = HealthEmail.ThemeOf(await settings.Get(SettingKeys.HealthEmailStyle));
+        var html = AlertDigest.Html(snap, accent, logoUrl, company, theme);
         var text = AlertDigest.Text(snap);
         var subject = open.Count == 0
             ? $"{org} alert digest — all clear"
