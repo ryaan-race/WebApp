@@ -51,11 +51,16 @@ public static class HealthEmail
 
     public static Theme ThemeOf(string? style) => NormalizeStyle(style) == StyleDark ? Dark : Light;
 
-    static (string label, string bg, string fg, string dot) Status(HealthMonitor.Level l, Theme t) => l switch
+    // ---------- Shared building blocks exposed to the other digests ----------
+    public record Stat(string Value, string Label);
+    public record Badge(string Label, string Dot);
+    public record Card(string Label, string Value, string? Sub, string Edge, string ValueColor);
+
+    static (string label, string dot, string fg) Status(HealthMonitor.Level l, Theme t) => l switch
     {
-        HealthMonitor.Level.Bad => ("Needs attention", t.BadBg, t.BadFg, t.BadDot),
-        HealthMonitor.Level.Warn => ("Warning", t.WarnBg, t.WarnFg, t.WarnDot),
-        _ => ("All systems healthy", t.OkBg, t.OkFg, t.OkDot),
+        HealthMonitor.Level.Bad => ("Needs attention", t.BadDot, t.BadFg),
+        HealthMonitor.Level.Warn => ("Warning", t.WarnDot, t.WarnFg),
+        _ => ("All systems healthy", t.OkDot, t.OkFg),
     };
 
     static string StatusLabel(HealthMonitor.Level l) => l switch
@@ -73,119 +78,132 @@ public static class HealthEmail
            .Replace("{org}", s.Org)
            .Replace("{time}", s.At.ToString("yyyy-MM-dd HH:mm 'UTC'"));
 
-    /// <summary>Renders the email. <paramref name="logoUrl"/> is an absolute URL (email clients need one);
-    /// <paramref name="companyName"/>, when set, is the brand name shown in the header instead of the org.</summary>
+    /// <summary>Renders the health email with the console-style gradient hero + colored-edge cards.</summary>
     public static string Html(Template t, HealthMonitor.Snapshot s, string? logoUrl = null, string? companyName = null)
     {
         var th = ThemeOf(t.Style);
         var brand = string.IsNullOrWhiteSpace(companyName) ? s.Org : companyName!;
         var accent = SafeColor(t.Accent, "#2563eb");
-        var (overallLabel, overallBg, overallFg, overallDot) = Status(s.Overall, th);
-        var title = E(string.IsNullOrWhiteSpace(t.Title) ? "System health report" : t.Title);
+        var (statusLabel, statusDot, _) = Status(s.Overall, th);
         var intro = E(t.Intro ?? "");
         var footer = E(t.Footer ?? "");
         var okCount = s.Checks.Count(c => c.Level == HealthMonitor.Level.Ok);
         var issueCount = s.Checks.Count - okCount;
 
-        var rows = new StringBuilder();
-        foreach (var c in s.Checks)
+        var cards = s.Checks.Select(c =>
         {
-            var (_, _, fg, dot) = Status(c.Level, th);
-            rows.Append($@"
-          <tr>
-            <td style=""padding:13px 0 13px 26px;border-bottom:1px solid {th.RowBorder};vertical-align:top;"">
-              <span style=""color:{dot};font-size:15px;line-height:1;"">&#9679;</span>
-              <span style=""font-weight:600;color:{th.RowLabel};font-size:14px;"">&nbsp;{E(c.Label)}</span>
-              {(c.Note != null ? $@"<div style=""margin-left:21px;color:{th.Muted};font-size:12px;line-height:1.4;margin-top:3px;"">{E(c.Note)}</div>" : "")}
-            </td>
-            <td style=""padding:13px 26px 13px 10px;border-bottom:1px solid {th.RowBorder};text-align:right;white-space:nowrap;vertical-align:top;font-weight:600;font-size:14px;color:{fg};"">{E(c.Value)}</td>
-          </tr>");
-        }
+            var (_, dot, fg) = Status(c.Level, th);
+            return new Card(c.Label, c.Value, c.Note, dot, fg);
+        }).ToList();
 
-        var cta = string.IsNullOrWhiteSpace(s.BaseUrl) ? "" : $@"
-        <tr><td style=""padding:22px 26px 6px;text-align:center;"">
-          <a href=""{E(s.BaseUrl!)}"" style=""display:inline-block;background:{accent};color:#ffffff;text-decoration:none;font-weight:600;font-size:14px;padding:12px 28px;border-radius:9px;"">Open the console</a>
-        </td></tr>";
+        var body = (string.IsNullOrWhiteSpace(intro) ? "" : $@"<tr><td style=""padding:18px 26px 2px;color:{th.Subtle};font-size:13px;line-height:1.5;"">{intro}</td></tr>")
+                 + Cards(th, cards);
 
-        return Shell(th, accent, brand, title, logoUrl, $"{s.At:yyyy-MM-dd}", $"{s.At:HH:mm} UTC",
-            summary: $@"
-        <tr><td style=""padding:2px 26px 18px;"">
-          <table role=""presentation"" cellpadding=""0"" cellspacing=""0""><tr>
-            <td style=""vertical-align:middle;padding-right:14px;"">
-              <span style=""display:inline-block;background:{overallBg};color:{overallFg};font-weight:600;font-size:13px;line-height:1;padding:8px 14px;border-radius:999px;white-space:nowrap;""><span style=""color:{overallDot};"">&#9679;</span>&nbsp;{overallLabel}</span>
-            </td>
-            <td style=""vertical-align:middle;color:{th.Subtle};font-size:13px;line-height:1.45;"">{intro}</td>
-          </tr></table>
-        </td></tr>",
-            kpis: Kpis(th, ("Checks", s.Checks.Count.ToString()), ("Healthy", okCount.ToString()), ("To watch", issueCount.ToString())),
-            sectionTitle: "System checks",
-            rowsHtml: rows.ToString(),
-            cta: cta,
-            footer: footer);
+        var cta = string.IsNullOrWhiteSpace(s.BaseUrl) ? "" : Cta(accent, s.BaseUrl!, "Open the console");
+
+        return Shell(th, accent, brand, $"System health · {s.At:yyyy-MM-dd HH:mm} UTC", logoUrl,
+            new Badge(statusLabel, statusDot),
+            new[] { new Stat(s.Checks.Count.ToString(), "Checks"), new Stat(okCount.ToString(), "Healthy"), new Stat(issueCount.ToString(), "To watch") },
+            body, cta, footer);
     }
 
-    // ---------- Shared professional shell ----------
+    // ---------- Shared professional shell (gradient hero + body) ----------
     static string Shell(Theme th, string accent, string brand, string subtitle, string? logoUrl,
-        string dateLine, string timeLine, string summary, string kpis, string sectionTitle, string rowsHtml, string cta, string footer)
+        Badge? badge, IReadOnlyList<Stat> heroStats, string bodyHtml, string cta, string footer)
     {
+        var gTop = Shade(accent, .16); var gBot = Shade(accent, -.12);
+        var badgeHtml = badge == null ? "" :
+            $@"<span style=""display:inline-block;background:rgba(255,255,255,.16);color:#ffffff;border:1px solid rgba(255,255,255,.4);font-weight:600;font-size:12.5px;line-height:1;padding:7px 14px;border-radius:999px;white-space:nowrap;""><span style=""color:{badge.Dot};"">&#9679;</span>&nbsp;{E(badge.Label)}</span>";
+
+        var statsHtml = "";
+        if (heroStats.Count > 0)
+        {
+            var cells = new StringBuilder();
+            for (int i = 0; i < heroStats.Count; i++)
+            {
+                var br = i < heroStats.Count - 1 ? "border-right:1px solid rgba(255,255,255,.22);" : "";
+                cells.Append($@"<td width=""{100 / heroStats.Count}%"" style=""text-align:center;{br}"">
+                  <div style=""font-size:25px;font-weight:800;color:#ffffff;line-height:1;"">{E(heroStats[i].Value)}</div>
+                  <div style=""font-size:10.5px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:rgba(255,255,255,.78);margin-top:6px;"">{E(heroStats[i].Label)}</div>
+                </td>");
+            }
+            statsHtml = $@"<table role=""presentation"" width=""100%"" cellpadding=""0"" cellspacing=""0"" style=""margin-top:20px;""><tr>{cells}</tr></table>";
+        }
+
         return $@"<!doctype html>
 <html><head><meta charset=""utf-8""><meta name=""viewport"" content=""width=device-width,initial-scale=1""></head>
 <body style=""margin:0;background:{th.Page};font-family:{Font};color:{th.Title};"">
   <table role=""presentation"" width=""100%"" cellpadding=""0"" cellspacing=""0"" style=""background:{th.Page};padding:28px 12px;""><tr><td align=""center"">
   <table role=""presentation"" width=""600"" cellpadding=""0"" cellspacing=""0"" style=""max-width:600px;width:100%;background:{th.Card};border:1px solid {th.CardBorder};border-radius:16px;overflow:hidden;"">
-    <tr><td style=""height:4px;background:{accent};font-size:0;line-height:0;"">&nbsp;</td></tr>
-    <tr><td style=""padding:22px 26px 16px;"">
-      <table role=""presentation"" width=""100%""><tr>
+    <tr><td style=""background:{accent};background-image:linear-gradient(135deg,{gTop} 0%,{gBot} 100%);padding:24px 26px 22px;"">
+      <table role=""presentation"" width=""100%"" cellpadding=""0"" cellspacing=""0""><tr>
         <td style=""vertical-align:middle;"">
           <table role=""presentation"" cellpadding=""0"" cellspacing=""0""><tr>
-            <td style=""vertical-align:middle;padding-right:12px;"">{BrandMark(logoUrl, brand, accent)}</td>
+            <td style=""vertical-align:middle;padding-right:12px;"">{HeroMark(logoUrl, brand)}</td>
             <td style=""vertical-align:middle;"">
-              <div style=""font-size:17px;font-weight:700;color:{th.Title};line-height:1.2;"">{E(brand)}</div>
-              <div style=""font-size:12.5px;color:{th.Subtle};margin-top:2px;"">{E(subtitle)}</div>
+              <div style=""font-size:18px;font-weight:700;color:#ffffff;line-height:1.2;"">{E(brand)}</div>
+              <div style=""font-size:12.5px;color:rgba(255,255,255,.82);margin-top:3px;"">{E(subtitle)}</div>
             </td>
           </tr></table>
         </td>
-        <td style=""text-align:right;vertical-align:middle;color:{th.Muted};font-size:12px;white-space:nowrap;line-height:1.4;"">{E(dateLine)}<br>{E(timeLine)}</td>
+        <td style=""text-align:right;vertical-align:top;"">{badgeHtml}</td>
       </tr></table>
+      {statsHtml}
     </td></tr>
-    {summary}
-    {kpis}
-    {(string.IsNullOrEmpty(sectionTitle) ? "" : $@"<tr><td style=""padding:16px 26px 2px;""><div style=""font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:{th.LabelMuted};"">{E(sectionTitle)}</div></td></tr>")}
-    <tr><td style=""padding:0;"">
-      <table role=""presentation"" width=""100%"" cellpadding=""0"" cellspacing=""0"" style=""border-collapse:collapse;"">{rowsHtml}</table>
-    </td></tr>
+    {bodyHtml}
     {cta}
-    <tr><td style=""padding:18px 26px 24px;text-align:center;color:{th.Muted};font-size:11.5px;line-height:1.6;"">{footer}</td></tr>
+    <tr><td style=""padding:16px 26px 24px;text-align:center;color:{th.Muted};font-size:11.5px;line-height:1.6;"">{footer}</td></tr>
   </table>
   </td></tr></table>
 </body></html>";
     }
 
-    static string Kpis(Theme th, params (string label, string val)[] tiles)
+    // 2-up colored-edge cards.
+    internal static string Cards(Theme th, IReadOnlyList<Card> cards)
     {
-        var cells = new StringBuilder();
-        foreach (var (label, val) in tiles)
-            cells.Append($@"<td width=""33.33%"" style=""padding:0 6px;vertical-align:top;"">
-          <table role=""presentation"" width=""100%"" cellpadding=""0"" cellspacing=""0"" style=""background:{th.TileBg};border:1px solid {th.TileBorder};border-radius:12px;""><tr><td style=""padding:14px 16px;"">
-            <div style=""font-size:10px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:{th.LabelMuted};"">{E(label)}</div>
-            <div style=""font-size:21px;font-weight:700;color:{th.KpiVal};margin-top:5px;line-height:1.1;"">{val}</div>
-          </td></tr></table></td>");
-        return $@"<tr><td style=""padding:0 20px 6px;""><table role=""presentation"" width=""100%"" cellpadding=""0"" cellspacing=""0""><tr>{cells}</tr></table></td></tr>";
+        if (cards.Count == 0) return "";
+        var sb = new StringBuilder();
+        sb.Append(@"<tr><td style=""padding:10px 20px 6px;""><table role=""presentation"" width=""100%"" cellpadding=""0"" cellspacing=""0"">");
+        for (int i = 0; i < cards.Count; i += 2)
+        {
+            sb.Append("<tr>");
+            sb.Append(CardCell(th, cards[i]));
+            if (i + 1 < cards.Count) sb.Append(CardCell(th, cards[i + 1]));
+            else sb.Append(@"<td width=""50%"" style=""padding:6px;""></td>");
+            sb.Append("</tr>");
+        }
+        sb.Append("</table></td></tr>");
+        return sb.ToString();
     }
 
-    static string BrandMark(string? logoUrl, string brand, string accent)
+    static string CardCell(Theme th, Card c) =>
+        $@"<td width=""50%"" style=""padding:6px;vertical-align:top;"">
+          <table role=""presentation"" width=""100%"" cellpadding=""0"" cellspacing=""0"" style=""background:{th.TileBg};border:1px solid {th.TileBorder};border-left:3px solid {c.Edge};border-radius:10px;""><tr><td style=""padding:12px 14px;"">
+            <div style=""font-size:10px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:{th.LabelMuted};"">{E(c.Label)}</div>
+            <div style=""font-size:16px;font-weight:700;color:{c.ValueColor};margin-top:4px;line-height:1.2;"">{E(c.Value)}</div>
+            {(string.IsNullOrWhiteSpace(c.Sub) ? "" : $@"<div style=""font-size:11.5px;color:{th.Muted};margin-top:2px;"">{E(c.Sub!)}</div>")}
+          </td></tr></table>
+        </td>";
+
+    internal static string Cta(string accent, string url, string label) => $@"
+        <tr><td style=""padding:18px 26px 6px;text-align:center;"">
+          <a href=""{E(url)}"" style=""display:inline-block;background:{accent};color:#ffffff;text-decoration:none;font-weight:600;font-size:14px;padding:12px 30px;border-radius:9px;"">{E(label)}</a>
+        </td></tr>";
+
+    static string HeroMark(string? logoUrl, string brand)
     {
         if (!string.IsNullOrWhiteSpace(logoUrl))
-            return $@"<img src=""{E(logoUrl!)}"" alt="""" width=""40"" style=""display:block;max-height:40px;border:0;outline:none;border-radius:9px;"">";
+            return $@"<img src=""{E(logoUrl!)}"" alt="""" width=""42"" style=""display:block;max-height:42px;border:0;outline:none;border-radius:10px;background:#ffffff;"">";
         var initial = string.IsNullOrWhiteSpace(brand) ? "M" : brand.Trim().Substring(0, 1).ToUpperInvariant();
-        return $@"<table role=""presentation"" cellpadding=""0"" cellspacing=""0""><tr><td width=""40"" height=""40"" style=""width:40px;height:40px;background:{accent};border-radius:11px;text-align:center;vertical-align:middle;color:#ffffff;font-size:18px;font-weight:700;"">{E(initial)}</td></tr></table>";
+        return $@"<table role=""presentation"" cellpadding=""0"" cellspacing=""0""><tr><td width=""42"" height=""42"" style=""width:42px;height:42px;background:rgba(255,255,255,.18);border-radius:11px;text-align:center;vertical-align:middle;color:#ffffff;font-size:19px;font-weight:700;"">{E(initial)}</td></tr></table>";
     }
 
-    // Exposed so the other digests (alerts, reports) share the exact same shell + tiles + theme.
+    // Exposed so the other digests (alerts, reports) share the exact same shell + cards + theme.
     internal static string SharedShell(Theme th, string accent, string brand, string subtitle, string? logoUrl,
-        string dateLine, string timeLine, string summary, string kpis, string sectionTitle, string rowsHtml, string cta, string footer)
-        => Shell(th, accent, brand, subtitle, logoUrl, dateLine, timeLine, summary, kpis, sectionTitle, rowsHtml, cta, footer);
-    internal static string SharedKpis(Theme th, params (string label, string val)[] tiles) => Kpis(th, tiles);
+        Badge? badge, IReadOnlyList<Stat> heroStats, string bodyHtml, string cta, string footer)
+        => Shell(th, accent, brand, subtitle, logoUrl, badge, heroStats, bodyHtml, cta, footer);
+    internal static string SharedCards(Theme th, IReadOnlyList<Card> cards) => Cards(th, cards);
+    internal static string SharedCta(string accent, string url, string label) => Cta(accent, url, label);
     internal static string Esc(string s) => E(s);
     internal static string SafeAccent(string? c) => SafeColor(c, "#2563eb");
 
@@ -204,4 +222,16 @@ public static class HealthEmail
     static string E(string s) => WebUtility.HtmlEncode(s);
     static string SafeColor(string? c, string fallback) =>
         !string.IsNullOrWhiteSpace(c) && System.Text.RegularExpressions.Regex.IsMatch(c, "^#[0-9a-fA-F]{6}$") ? c : fallback;
+
+    // Lighten (f>0, toward white) or darken (f<0, toward black) a #rrggbb colour.
+    static string Shade(string hex, double f)
+    {
+        hex = SafeColor(hex, "#2563eb");
+        int r = Convert.ToInt32(hex.Substring(1, 2), 16);
+        int g = Convert.ToInt32(hex.Substring(3, 2), 16);
+        int b = Convert.ToInt32(hex.Substring(5, 2), 16);
+        int Adj(int c) => f >= 0 ? (int)Math.Round(c + (255 - c) * f) : (int)Math.Round(c * (1 + f));
+        r = Math.Clamp(Adj(r), 0, 255); g = Math.Clamp(Adj(g), 0, 255); b = Math.Clamp(Adj(b), 0, 255);
+        return $"#{r:x2}{g:x2}{b:x2}";
+    }
 }

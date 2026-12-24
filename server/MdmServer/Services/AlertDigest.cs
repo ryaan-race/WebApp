@@ -3,7 +3,7 @@ using System.Text;
 namespace MdmServer.Services;
 
 /// <summary>Builds the daily alert-digest email using the shared professional email shell:
-/// severity KPI tiles + a clean list of open alerts. Shares company branding (logo + name).</summary>
+/// gradient hero with severity stats + a clean list of open alerts. Shares company branding.</summary>
 public class AlertDigest
 {
     public record Row(string Severity, string Title, string? Details, string? DeviceName, DateTime At);
@@ -25,24 +25,29 @@ public class AlertDigest
         accent = HealthEmail.SafeAccent(accent);
         string E(string x) => HealthEmail.Esc(x);
 
-        // Colored severity KPI tiles.
-        string Tile(string label, int val, string color) => $@"<td width=""33.33%"" style=""padding:0 6px;vertical-align:top;"">
-          <table role=""presentation"" width=""100%"" cellpadding=""0"" cellspacing=""0"" style=""background:{th.TileBg};border:1px solid {th.TileBorder};border-radius:12px;""><tr><td style=""padding:14px 8px;text-align:center;"">
-            <div style=""font-size:26px;font-weight:800;line-height:1;color:{(val > 0 ? color : th.Muted)};"">{val}</div>
-            <div style=""font-size:10.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:{th.LabelMuted};margin-top:6px;"">{E(label)}</div>
-          </td></tr></table></td>";
-        var kpis = $@"<tr><td style=""padding:4px 20px 8px;""><table role=""presentation"" width=""100%"" cellpadding=""0"" cellspacing=""0""><tr>{Tile("Critical", s.Critical, th.BadFg)}{Tile("Warning", s.Warning, th.WarnFg)}{Tile("Info", s.Info, th.InfoFg)}</tr></table></td></tr>";
+        var badge = s.Total == 0
+            ? new HealthEmail.Badge("All clear", th.OkDot)
+            : s.Critical > 0 ? new HealthEmail.Badge("Needs attention", th.BadDot)
+            : new HealthEmail.Badge("Warning", th.WarnDot);
 
-        string rowsHtml; string sectionTitle;
+        var heroStats = new[]
+        {
+            new HealthEmail.Stat(s.Critical.ToString(), "Critical"),
+            new HealthEmail.Stat(s.Warning.ToString(), "Warning"),
+            new HealthEmail.Stat(s.Info.ToString(), "Info"),
+        };
+
+        string body;
         if (s.Total == 0)
         {
-            sectionTitle = "";
-            rowsHtml = $@"<tr><td style=""padding:28px 26px;text-align:center;color:{th.OkFg};font-weight:600;font-size:14px;"">&#10003;&nbsp; No open alerts. Your fleet is all clear.</td></tr>";
+            body = $@"<tr><td style=""padding:30px 26px 8px;text-align:center;color:{th.OkFg};font-weight:600;font-size:14px;"">&#10003;&nbsp; No open alerts. Your fleet is all clear.</td></tr>";
         }
         else
         {
-            sectionTitle = s.Alerts.Count < s.Total ? $"Open alerts (showing {s.Alerts.Count} of {s.Total})" : $"Open alerts ({s.Total})";
+            var sectionTitle = s.Alerts.Count < s.Total ? $"Open alerts (showing {s.Alerts.Count} of {s.Total})" : $"Open alerts ({s.Total})";
             var sb = new StringBuilder();
+            sb.Append($@"<tr><td style=""padding:18px 26px 2px;""><div style=""font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:{th.LabelMuted};"">{E(sectionTitle)}</div></td></tr>");
+            sb.Append(@"<tr><td style=""padding:0;""><table role=""presentation"" width=""100%"" cellpadding=""0"" cellspacing=""0"">");
             foreach (var a in s.Alerts)
             {
                 var (bg, fg, bar, lbl) = Sev(a.Severity, th);
@@ -60,21 +65,18 @@ public class AlertDigest
             </tr></table>
           </td></tr>");
             }
-            rowsHtml = sb.ToString();
+            sb.Append("</table></td></tr>");
+            body = sb.ToString();
         }
 
-        var cta = string.IsNullOrWhiteSpace(s.BaseUrl) ? "" : $@"
-        <tr><td style=""padding:22px 26px 6px;text-align:center;"">
-          <a href=""{E(s.BaseUrl!.TrimEnd('/'))}/#/alerts"" style=""display:inline-block;background:{accent};color:#ffffff;text-decoration:none;font-weight:600;font-size:14px;padding:12px 28px;border-radius:9px;"">Review alerts</a>
-        </td></tr>";
+        var cta = string.IsNullOrWhiteSpace(s.BaseUrl) ? "" : HealthEmail.SharedCta(accent, s.BaseUrl!.TrimEnd('/') + "/#/alerts", "Review alerts");
 
         var subtitle = s.Since.HasValue
             ? $"Daily alert digest · {s.NewCount} new since {s.Since.Value:MMM d, HH:mm} UTC"
             : $"Daily alert digest · {s.At:yyyy-MM-dd} UTC";
 
-        return HealthEmail.SharedShell(th, accent, brand, subtitle, logoUrl, $"{s.At:yyyy-MM-dd}", $"{s.At:HH:mm} UTC",
-            summary: "", kpis: kpis, sectionTitle: sectionTitle, rowsHtml: rowsHtml, cta: cta,
-            footer: "Automated daily alert digest from your MDM console.");
+        return HealthEmail.SharedShell(th, accent, brand, subtitle, logoUrl, badge, heroStats, body, cta,
+            "Automated daily alert digest from your MDM console.");
     }
 
     public static string Text(Snapshot s)

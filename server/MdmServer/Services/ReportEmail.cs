@@ -1,10 +1,10 @@
-using System.Net;
 using System.Text;
 
 namespace MdmServer.Services;
 
 /// <summary>Builds the scheduled fleet-summary report using the shared professional email shell:
-/// KPI tiles + group / Android-version breakdowns, with a devices CSV attached by the sender.</summary>
+/// gradient hero with headline stats + colored-edge metric cards and group / Android breakdowns,
+/// with a devices CSV attached by the sender.</summary>
 public class ReportEmail
 {
     public record Snapshot(int Total, int Online, int Offline, int Compliant, int NonCompliant,
@@ -18,42 +18,52 @@ public class ReportEmail
         accent = HealthEmail.SafeAccent(accent);
         string E(string x) => HealthEmail.Esc(x);
 
-        string Tile(string label, int val, string color) => $@"<td width=""25%"" style=""padding:0 5px;vertical-align:top;"">
-          <table role=""presentation"" width=""100%"" cellpadding=""0"" cellspacing=""0"" style=""background:{th.TileBg};border:1px solid {th.TileBorder};border-radius:12px;""><tr><td style=""padding:13px 6px;text-align:center;"">
-            <div style=""font-size:23px;font-weight:800;line-height:1;color:{color};"">{val}</div>
-            <div style=""font-size:10px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:{th.LabelMuted};margin-top:6px;"">{E(label)}</div>
-          </td></tr></table></td>";
+        var attention = s.NonCompliant + s.Rooted + s.Lost + s.OpenAlerts;
+        var badge = attention > 0
+            ? new HealthEmail.Badge("Needs attention", (s.Rooted > 0 || s.Lost > 0) ? th.BadDot : th.WarnDot)
+            : new HealthEmail.Badge("All healthy", th.OkDot);
 
-        var green = th.OkFg; var muted = th.Muted; var amber = th.WarnFg; var red = th.BadFg;
-        var kpis =
-            $@"<tr><td style=""padding:4px 20px 2px;""><table role=""presentation"" width=""100%"" cellpadding=""0"" cellspacing=""0""><tr>{Tile("Devices", s.Total, th.KpiVal)}{Tile("Online", s.Online, green)}{Tile("Not compliant", s.NonCompliant, s.NonCompliant > 0 ? amber : green)}{Tile("Open alerts", s.OpenAlerts, s.OpenAlerts > 0 ? red : green)}</tr></table></td></tr>
-            <tr><td style=""padding:0 20px 6px;""><table role=""presentation"" width=""100%"" cellpadding=""0"" cellspacing=""0""><tr>{Tile("Offline", s.Offline, muted)}{Tile("Compliant", s.Compliant, green)}{Tile("Rooted", s.Rooted, s.Rooted > 0 ? red : green)}{Tile("Lost mode", s.Lost, s.Lost > 0 ? red : muted)}</tr></table></td></tr>";
+        var heroStats = new[]
+        {
+            new HealthEmail.Stat(s.Total.ToString(), "Devices"),
+            new HealthEmail.Stat(s.Online.ToString(), "Online"),
+            new HealthEmail.Stat(s.Compliant.ToString(), "Compliant"),
+        };
+
+        string Edge(int v, string onFlag) => v > 0 ? onFlag : th.OkDot;
+        var cards = new List<HealthEmail.Card>
+        {
+            new("Offline", s.Offline.ToString(), "Not seen recently", s.Offline > 0 ? th.WarnDot : th.OkDot, s.Offline > 0 ? th.WarnFg : th.OkFg),
+            new("Not compliant", s.NonCompliant.ToString(), "Outside policy", Edge(s.NonCompliant, th.WarnDot), s.NonCompliant > 0 ? th.WarnFg : th.OkFg),
+            new("Open alerts", s.OpenAlerts.ToString(), "Unacknowledged", Edge(s.OpenAlerts, th.BadDot), s.OpenAlerts > 0 ? th.BadFg : th.OkFg),
+            new("Rooted", s.Rooted.ToString(), "Integrity risk", Edge(s.Rooted, th.BadDot), s.Rooted > 0 ? th.BadFg : th.OkFg),
+            new("Lost mode", s.Lost.ToString(), "Flagged lost", Edge(s.Lost, th.BadDot), s.Lost > 0 ? th.BadFg : th.OkFg),
+        };
 
         string Breakdown(string title, List<(string label, int count)> items)
         {
             if (items.Count == 0) return "";
             var sb = new StringBuilder();
             sb.Append($@"<tr><td style=""padding:16px 26px 2px;""><div style=""font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:{th.LabelMuted};"">{E(title)}</div></td></tr>");
+            sb.Append(@"<tr><td style=""padding:0;""><table role=""presentation"" width=""100%"" cellpadding=""0"" cellspacing=""0"">");
             foreach (var i in items.Take(8))
                 sb.Append($@"<tr><td style=""padding:0 26px;""><table role=""presentation"" width=""100%"" cellpadding=""0"" cellspacing=""0"" style=""border-bottom:1px solid {th.RowBorder};""><tr>
                   <td style=""padding:11px 0;font-size:13.5px;color:{th.Subtle};"">{E(i.label)}</td>
                   <td style=""padding:11px 0;text-align:right;font-size:13.5px;font-weight:700;color:{th.RowLabel};"">{i.count}</td>
                 </tr></table></td></tr>");
+            sb.Append("</table></td></tr>");
             return sb.ToString();
         }
 
-        var rowsHtml = Breakdown("Devices by group", s.Groups) + Breakdown("Android versions", s.Android);
+        var body = $@"<tr><td style=""padding:18px 26px 2px;color:{th.Subtle};font-size:13px;line-height:1.5;"">Scheduled summary of your device fleet. The full device list is attached as a CSV.</td></tr>"
+                 + HealthEmail.SharedCards(th, cards)
+                 + Breakdown("Devices by group", s.Groups)
+                 + Breakdown("Android versions", s.Android);
 
-        var cta = string.IsNullOrWhiteSpace(s.BaseUrl) ? "" : $@"
-        <tr><td style=""padding:22px 26px 6px;text-align:center;"">
-          <a href=""{E(s.BaseUrl!)}"" style=""display:inline-block;background:{accent};color:#ffffff;text-decoration:none;font-weight:600;font-size:14px;padding:12px 28px;border-radius:9px;"">Open the console</a>
-        </td></tr>";
+        var cta = string.IsNullOrWhiteSpace(s.BaseUrl) ? "" : HealthEmail.SharedCta(accent, s.BaseUrl!, "Open the console");
 
-        var summary = $@"<tr><td style=""padding:2px 26px 14px;color:{th.Subtle};font-size:13.5px;line-height:1.5;"">Scheduled summary of your device fleet. The full device list is attached as a CSV.</td></tr>";
-
-        return HealthEmail.SharedShell(th, accent, brand, "Fleet report", logoUrl, $"{s.At:yyyy-MM-dd}", $"{s.At:HH:mm} UTC",
-            summary: summary, kpis: kpis, sectionTitle: "", rowsHtml: rowsHtml, cta: cta,
-            footer: "The full device list is attached as a CSV. Automated fleet report from your MDM console.");
+        return HealthEmail.SharedShell(th, accent, brand, $"Fleet report · {s.At:yyyy-MM-dd} UTC", logoUrl, badge, heroStats, body, cta,
+            "The full device list is attached as a CSV. Automated fleet report from your MDM console.");
     }
 
     public static string Text(Snapshot s) =>
