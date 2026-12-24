@@ -75,8 +75,20 @@ code, .mono { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12.5
   body.side-collapsed .collapse-btn { justify-content: center; width: 46px; padding: 10px; align-self: center; }
   body.side-collapsed .collapse-btn .lbl, body.side-collapsed .collapse-btn .collapse-ic { display: none; }
   body.side-collapsed .collapse-btn .expand-ic { display: inline-grid; }
+  /* Full show/hide of the sidebar (Ctrl+B) — desktop */
+  .side .side-hide-btn { display: inline-grid; margin-left: auto; }
+  body.side-hidden .shell { grid-template-columns: 1fr; }
+  body.side-hidden .side { display: none; }
+  body.side-hidden .main { padding-left: 68px; }
+  body.side-hidden .side-show-btn { display: inline-grid; }
 }
 .main { padding: 24px 32px 48px; min-width: 0; }
+/* Sidebar show/hide controls */
+.side-hide-btn { display: none; }
+.side-show-btn { display: none; place-items: center; position: fixed; top: 14px; left: 14px; z-index: 55;
+  width: 38px; height: 38px; border: 1px solid var(--border); background: #fff; color: var(--text); border-radius: 8px; cursor: pointer; box-shadow: var(--shadow-lg); }
+.side-show-btn svg { width: 20px; height: 20px; }
+.side-show-btn:hover { background: var(--bg); }
 /* Mobile top bar + drawer controls — hidden on desktop */
 .topbar { display: none; }
 .side-scrim { display: none; }
@@ -477,6 +489,8 @@ td.btn-row > * + * { margin-left: 6px; }
 [data-theme="dark"] button.ghost { background: transparent; }
 [data-theme="dark"] input, [data-theme="dark"] select, [data-theme="dark"] textarea { background: #10161e; }
 [data-theme="dark"] .icon-btn { background: #1e2733; }
+[data-theme="dark"] .side-show-btn { background: #1e2733; }
+[data-theme="dark"] .side-show-btn:hover { background: #26303d; }
 [data-theme="dark"] .badge { background: #273140; color: #aab4c2; }
 [data-theme="dark"] .meter, [data-theme="dark"] .bars .bar-row .track { background: #273140; }
 [data-theme="dark"] .modal, [data-theme="dark"] .tour-pop { background: var(--panel); }

@@ -199,6 +199,7 @@ const ICONS = {
   logout: icon('<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/>'),
   collapse: icon('<path d="M15 6l-6 6 6 6"/><path d="M20 6l-6 6 6 6"/>'),
   expand: icon('<path d="M9 6l6 6-6 6"/><path d="M4 6l6 6-6 6"/>'),
+  sidebar: icon('<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/>'),
   sun: icon('<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>'),
   moon: icon('<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>'),
   map: icon('<path d="M9 3L3 5.5v15L9 18l6 3 6-2.5v-15L15 6 9 3z"/><path d="M9 3v15M15 6v15"/>'),
@@ -304,6 +305,7 @@ function renderShell() {
     </header>
     <aside class="side" id="side">
       <div class="brand">${brandMark()}<div class="brand-txt">${esc(brandName())}<small id="org-name">${esc(state.org)}</small></div>
+        <button class="icon-btn-sm side-hide-btn" id="side-toggle" title="Hide sidebar (Ctrl+B)" aria-label="Hide sidebar">${ICONS.sidebar}</button>
         <button class="icon-btn drawer-close" id="menu-close" aria-label="Close menu">${ICONS.close}</button></div>
       <nav class="nav">${NAV_GROUPS.map(([g, items]) => {
         const vis = items.filter(([k]) => (k !== 'audit' || !state.me.allowedGroups) && (k !== 'dr' || isAdmin()) && (k !== 'broadcast' || canOperate()));
@@ -324,6 +326,7 @@ function renderShell() {
       </div>
     </aside>
     <div class="side-scrim" id="side-scrim"></div>
+    <button class="side-show-btn" id="side-show" title="Show sidebar (Ctrl+B)" aria-label="Show sidebar">${ICONS.sidebar}</button>
     <main class="main" id="view"></main></div>`;
   const setDrawer = open => { document.body.classList.toggle('drawer-open', open); const b = $('#menu-btn'); if (b) b.setAttribute('aria-expanded', open ? 'true' : 'false'); };
   $('#menu-btn').addEventListener('click', () => setDrawer(true));
@@ -339,6 +342,24 @@ function renderShell() {
   let collapsed = false; try { collapsed = localStorage.getItem('mdm.sideCollapsed') === '1'; } catch { }
   setCollapsed(collapsed);
   $('#collapse-btn').addEventListener('click', () => setCollapsed(!document.body.classList.contains('side-collapsed')));
+  // Full show/hide of the sidebar (desktop), with a Ctrl+B / Cmd+B shortcut.
+  const setHidden = h => {
+    document.body.classList.toggle('side-hidden', h);
+    try { localStorage.setItem('mdm.sideHidden', h ? '1' : '0'); } catch { }
+    const t = $('#side-toggle'); if (t) { t.setAttribute('aria-label', h ? 'Show sidebar' : 'Hide sidebar'); t.title = (h ? 'Show sidebar' : 'Hide sidebar') + ' (Ctrl+B)'; }
+  };
+  let sideHidden = false; try { sideHidden = localStorage.getItem('mdm.sideHidden') === '1'; } catch { }
+  setHidden(sideHidden);
+  $('#side-toggle').addEventListener('click', () => setHidden(!document.body.classList.contains('side-hidden')));
+  $('#side-show').addEventListener('click', () => setHidden(false));
+  window.addEventListener('keydown', e => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || (e.key !== 'b' && e.key !== 'B')) return;
+    const el = e.target, tag = (el && el.tagName) || '';
+    if (/^(INPUT|TEXTAREA|SELECT)$/.test(tag) || (el && el.isContentEditable)) return;
+    e.preventDefault();
+    if (window.matchMedia('(max-width:820px)').matches) setDrawer(!document.body.classList.contains('drawer-open'));
+    else setHidden(!document.body.classList.contains('side-hidden'));
+  });
   const tb = $('#theme-btn');
   if (tb) {
     const sync = () => { const dark = document.documentElement.dataset.theme === 'dark'; tb.querySelector('.lbl').textContent = dark ? 'Light mode' : 'Dark mode'; tb.title = dark ? 'Switch to light mode' : 'Switch to dark mode'; };
