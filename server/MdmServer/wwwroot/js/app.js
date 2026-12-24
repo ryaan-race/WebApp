@@ -321,8 +321,6 @@ function renderShell() {
         </div>
         <button class="theme-btn" id="theme-btn" title="Toggle dark mode" aria-label="Toggle dark mode">
           <span class="ci sun-ic">${ICONS.sun}</span><span class="ci moon-ic">${ICONS.moon}</span><span class="lbl">Dark mode</span></button>
-        <button class="collapse-btn" id="collapse-btn" title="Collapse sidebar" aria-label="Collapse sidebar">
-          <span class="ci collapse-ic">${ICONS.collapse}</span><span class="ci expand-ic">${ICONS.expand}</span><span class="lbl">Collapse</span></button>
       </div>
     </aside>
     <div class="side-scrim" id="side-scrim"></div>
@@ -334,15 +332,8 @@ function renderShell() {
   $('#side-scrim').addEventListener('click', () => setDrawer(false));
   $('.nav').addEventListener('click', e => { if (e.target.closest('a')) setDrawer(false); });
   window.addEventListener('keydown', e => { if (e.key === 'Escape') setDrawer(false); });
-  const setCollapsed = c => {
-    document.body.classList.toggle('side-collapsed', c);
-    try { localStorage.setItem('mdm.sideCollapsed', c ? '1' : '0'); } catch { }
-    const b = $('#collapse-btn'); if (b) { b.setAttribute('aria-label', c ? 'Expand sidebar' : 'Collapse sidebar'); b.title = c ? 'Expand sidebar' : 'Collapse sidebar'; }
-  };
-  let collapsed = false; try { collapsed = localStorage.getItem('mdm.sideCollapsed') === '1'; } catch { }
-  setCollapsed(collapsed);
-  $('#collapse-btn').addEventListener('click', () => setCollapsed(!document.body.classList.contains('side-collapsed')));
-  // Full show/hide of the sidebar (desktop), with a Ctrl+B / Cmd+B shortcut.
+  document.body.classList.remove('side-collapsed'); // retired: rail-collapse replaced by full hide below
+  // Full show/hide of the sidebar (ChatGPT-style), with a Ctrl+B / Cmd+B shortcut.
   const setHidden = h => {
     document.body.classList.toggle('side-hidden', h);
     try { localStorage.setItem('mdm.sideHidden', h ? '1' : '0'); } catch { }
