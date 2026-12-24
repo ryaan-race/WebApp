@@ -24,6 +24,7 @@
     <EmbeddedResource Include="..\..\deploy\upgrade.sh" LogicalName="deploy.upgrade.sh" />
     <EmbeddedResource Include="..\..\deploy\oracle-setup.sh" LogicalName="deploy.oracle-setup.sh" />
     <EmbeddedResource Include="..\..\deploy\offsite-backup.sh" LogicalName="deploy.offsite-backup.sh" />
+    <EmbeddedResource Include="..\..\deploy\offsite-enable.sh" LogicalName="deploy.offsite-enable.sh" />
     <EmbeddedResource Include="..\..\docs\DISASTER-RECOVERY.md" LogicalName="docs.DISASTER-RECOVERY.md" />
   </ItemGroup>
 

@@ -10,7 +10,7 @@ namespace MdmServer.Services;
 /// Sends Firebase Cloud Messaging (HTTP v1) data messages that wake the agent so it checks in immediately.
 /// Messages carry no data beyond "sync": commands are still fetched over the authenticated agent API.
 /// </summary>
-public class Firebase(StoragePaths paths, IHttpClientFactory http, ILogger<Firebase> log)
+public class Firebase(StoragePaths paths, IHttpClientFactory http, ILogger<Firebase> log, SecretProtector secrets)
 {
     private string? _accessToken;
     private DateTime _tokenExpires;
@@ -65,7 +65,7 @@ public class Firebase(StoragePaths paths, IHttpClientFactory http, ILogger<Fireb
 
     public async Task Send(string token)
     {
-        var sa = JsonNode.Parse(await File.ReadAllTextAsync(paths.FirebaseServiceAccount))!;
+        var sa = JsonNode.Parse(secrets.Unprotect(await File.ReadAllTextAsync(paths.FirebaseServiceAccount)))!;
         var projectId = (string)sa["project_id"]!;
         var access = await GetAccessToken(sa);
         var body = new JsonObject

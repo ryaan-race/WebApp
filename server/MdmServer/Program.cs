@@ -6,12 +6,32 @@ using MdmServer.Data;
 using MdmServer.Services;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddSingleton<StoragePaths>();
+
+// --- Secrets at rest ---
+// Master key for AES-256-GCM encryption of stored secrets and the DataProtection key ring.
+var dataRoot = string.IsNullOrWhiteSpace(builder.Configuration["Mdm:DataDirectory"])
+    ? Path.Combine(builder.Environment.ContentRootPath, "App_Data")
+    : Path.GetFullPath(builder.Configuration["Mdm:DataDirectory"]!);
+Directory.CreateDirectory(dataRoot);
+var secretProtector = new SecretProtector(dataRoot, builder.Configuration["Mdm:MasterKey"]);
+builder.Services.AddSingleton(secretProtector);
+AesGcmXmlDecryptor.Protector = secretProtector;
+
+// Persist and ENCRYPT the DataProtection key ring (auth cookies, antiforgery) at rest.
+var dpKeyDir = Path.Combine(dataRoot, "dp-keys");
+Directory.CreateDirectory(dpKeyDir);
+builder.Services.AddDataProtection()
+    .SetApplicationName("mdm")
+    .PersistKeysToFileSystem(new DirectoryInfo(dpKeyDir));
+builder.Services.Configure<Microsoft.AspNetCore.DataProtection.KeyManagement.KeyManagementOptions>(
+    o => o.XmlEncryptor = new AesGcmXmlEncryptor(secretProtector));
 builder.Services.AddDbContext<MdmDb>((sp, o) =>
 {
     var paths = sp.GetRequiredService<StoragePaths>();
@@ -160,6 +180,21 @@ using (var scope = app.Services.CreateScope())
             bootDb.SaveChanges();
         }
     }
+
+    // Encrypt secrets that predate secrets-at-rest (one-time, in place).
+    var sp = scope.ServiceProvider.GetRequiredService<SecretProtector>();
+    var sPaths = scope.ServiceProvider.GetRequiredService<StoragePaths>();
+    var pw = bootDb.Settings.FirstOrDefault(s => s.Key == SettingKeys.SmtpPassword);
+    if (pw?.Value != null && !sp.IsProtected(pw.Value)) { pw.Value = sp.Protect(pw.Value); bootDb.SaveChanges(); }
+    try
+    {
+        if (File.Exists(sPaths.FirebaseServiceAccount))
+        {
+            var txt = File.ReadAllText(sPaths.FirebaseServiceAccount);
+            if (!sp.IsProtected(txt)) File.WriteAllText(sPaths.FirebaseServiceAccount, sp.Protect(txt));
+        }
+    }
+    catch (Exception ex) { app.Logger.LogWarning(ex, "Firebase service-account encrypt-at-rest migration skipped"); }
 }
 
 app.UseForwardedHeaders();

@@ -17,12 +17,28 @@ A DR package is a `.zip` with:
 - `data/…` — everything else in the server's data directory: the uploaded Android **agent
   APK**, **Firebase** keys (`service-account.json`, `google-services.json`) and app files.
 - `config/appsettings.json` — the server configuration (**may contain SSO/SMTP secrets**).
+- `data/secret.key` — the **master key** that decrypts secrets at rest (see below). It travels with
+  the package so a restore can read the encrypted values; this is also why the package is sensitive.
 - `manifest.json` — what the backup holds and when it was taken.
 - `RESTORE.md` — the short restore guide (also reproduced here).
 
 > A package contains your database and secrets. Keep it private and, ideally, encrypted.
 > Download copies off the server regularly — a backup that only lives on the box it protects
 > will not help if that box is lost.
+
+### Secrets at rest
+
+Sensitive values are encrypted on disk with **AES-256-GCM**:
+
+- The **DataProtection key ring** (auth-cookie / antiforgery keys) under `data/dp-keys/`.
+- The **SMTP password** stored in the database.
+- The **Firebase service-account key** (`data/firebase/service-account.json`).
+
+The 32-byte master key lives in `data/secret.key` (owner-only permissions), generated once on first
+start. To manage it yourself instead — e.g. inject it from a secrets manager and keep it out of the
+data directory — set `Mdm:MasterKey` (env `Mdm__MasterKey`) to a base64 32-byte key; it takes
+precedence over the file. Keep the same key with the backup, or encrypted secrets can't be restored.
+Older plaintext values are read transparently and upgraded to encrypted form on first start/save.
 
 ## Automatic backups
 
@@ -38,19 +54,29 @@ not take the backups with it.
 
 ### Copy backups off-box (recommended)
 
-**Easiest on the Google Cloud VM — `deploy/offsite-backup.sh`.** It ships the newest package to a
-Google Cloud Storage bucket and keeps the last N remote copies. One-time setup: create a bucket
-(`gsutil mb gs://primefixel-mdm-backups`) and give the VM's service account *Storage Object Admin* on
-it. Then put it on a daily cron:
+**One command — `deploy/offsite-enable.sh`.** It installs the uploader and a daily cron job that ships
+the newest package off the VM, then runs one copy immediately to verify. Re-running updates the
+schedule (never duplicates it).
 
 ```bash
-# copy the helper to the VM
-sudo curl -fsSL https://raw.githubusercontent.com/ryaan-race/WebApp/claude/project-thread-5dggm7/deploy/offsite-backup.sh -o /opt/mdm/offsite-backup.sh
-# run it once to test
-sudo bash /opt/mdm/offsite-backup.sh gs://primefixel-mdm-backups
-# then daily at 02:30 (sudo crontab -e):
-30 2 * * * /bin/bash /opt/mdm/offsite-backup.sh gs://primefixel-mdm-backups >> /var/log/mdm-offsite.log 2>&1
+# on the VM, from the repo's deploy/ folder (or fetch both scripts with curl first):
+sudo bash deploy/offsite-enable.sh gs://primefixel-mdm-backups        # GCS, keep 14, daily 02:30
+sudo bash deploy/offsite-enable.sh s3://primefixel-mdm-backups 30 3   # S3,  keep 30, daily 03:30
+sudo bash deploy/offsite-enable.sh gdrive:mdm-backups                 # any rclone remote
+# turn it off again:
+sudo bash deploy/offsite-enable.sh --disable
 ```
+
+The destination backend is auto-detected from the prefix: `gs://` → gsutil, `s3://` → aws cli,
+`name:path` → rclone (Google Drive, Backblaze B2, Azure, etc.). One-time setup per backend:
+
+- **GCS** (easiest on this VM): `gsutil mb gs://primefixel-mdm-backups`, then give the VM's service
+  account *Storage Object Admin* on the bucket. gsutil is already installed on GCP VMs.
+- **S3**: `aws configure` (or an instance role); the bucket must already exist.
+- **rclone**: `rclone config` to set up the remote once.
+
+To run only the copy step (no scheduling) — e.g. from your own cron — use `deploy/offsite-backup.sh`
+directly with the same destination argument.
 
 Or roll your own with any of these on a schedule:
 

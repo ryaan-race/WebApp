@@ -85,6 +85,7 @@ public class BackupService(StoragePaths paths, MdmDb db, IWebHostEnvironment env
                     ("deploy.upgrade.sh", "deploy/upgrade.sh"),
                     ("deploy.oracle-setup.sh", "deploy/oracle-setup.sh"),
                     ("deploy.offsite-backup.sh", "deploy/offsite-backup.sh"),
+                    ("deploy.offsite-enable.sh", "deploy/offsite-enable.sh"),
                     ("docs.DISASTER-RECOVERY.md", "docs/DISASTER-RECOVERY.md"),
                 })
                 {

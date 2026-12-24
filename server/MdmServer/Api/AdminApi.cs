@@ -300,7 +300,7 @@ public static class AdminApi
         }).RequireAuthorization(Roles.Admin);
 
         // Firebase: google-services.json (for the agent) and a service account key (for the server to send pushes).
-        g.MapPost("/settings/firebase", async (HttpRequest request, StoragePaths paths, Audit audit, MdmDb db) =>
+        g.MapPost("/settings/firebase", async (HttpRequest request, StoragePaths paths, Audit audit, MdmDb db, Services.SecretProtector secrets) =>
         {
             var form = await request.ReadFormAsync();
             var client = form.Files.GetFile("googleServices");
@@ -320,7 +320,7 @@ public static class AdminApi
                     using var r = new StreamReader(account.OpenReadStream());
                     var json = await r.ReadToEndAsync();
                     Firebase.ValidateServiceAccount(json);
-                    await File.WriteAllTextAsync(paths.FirebaseServiceAccount, json);
+                    await File.WriteAllTextAsync(paths.FirebaseServiceAccount, secrets.Protect(json));
                 }
             }
             catch (Exception e) when (e is InvalidOperationException or System.Text.Json.JsonException or NullReferenceException)

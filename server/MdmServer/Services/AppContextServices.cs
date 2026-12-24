@@ -46,12 +46,24 @@ public class Audit(MdmDb db, IHttpContextAccessor http)
     }
 }
 
-public class SettingsStore(MdmDb db)
+public class SettingsStore(MdmDb db, SecretProtector secrets)
 {
-    public async Task<string?> Get(string key) => (await db.Settings.FindAsync(key))?.Value;
+    // Settings whose values are encrypted at rest (transparently decrypted on read).
+    private static readonly HashSet<string> SecretKeys = new(StringComparer.Ordinal)
+    {
+        SettingKeys.SmtpPassword,
+    };
+
+    public async Task<string?> Get(string key)
+    {
+        var v = (await db.Settings.FindAsync(key))?.Value;
+        if (v != null && SecretKeys.Contains(key)) return secrets.Unprotect(v);
+        return v;
+    }
 
     public async Task Set(string key, string? value)
     {
+        if (value != null && SecretKeys.Contains(key)) value = secrets.Protect(value);
         var s = await db.Settings.FindAsync(key);
         if (s == null) db.Settings.Add(new Setting { Key = key, Value = value });
         else s.Value = value;
