@@ -204,15 +204,16 @@ const ICONS = {
   moon: icon('<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>'),
   map: icon('<path d="M9 3L3 5.5v15L9 18l6 3 6-2.5v-15L15 6 9 3z"/><path d="M9 3v15M15 6v15"/>'),
   content: icon('<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M12 18v-6M9 15h6"/>'),
-  support: icon('<circle cx="12" cy="12" r="9"/><path d="M9.3 9.2a2.8 2.8 0 0 1 5.2 1.3c0 1.8-2.7 2.3-2.7 4"/><path d="M12 17h.01"/>')
+  support: icon('<circle cx="12" cy="12" r="9"/><path d="M9.3 9.2a2.8 2.8 0 0 1 5.2 1.3c0 1.8-2.7 2.3-2.7 4"/><path d="M12 17h.01"/>'),
+  policydoc: icon('<rect x="8" y="3" width="8" height="4" rx="1"/><path d="M9 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3"/><path d="M9 12h6M9 16h4"/>')
 };
 // Sidebar nav, grouped by section
 const NAV_GROUPS = [
   ['Monitor', [['overview', 'Overview'], ['devices', 'Devices'], ['map', 'Fleet map'], ['alerts', 'Alerts'], ['compliance', 'Compliance'], ['geofences', 'Geofences']]],
   ['Manage', [['policies', 'Policies'], ['smart-groups', 'Smart groups'], ['broadcast', 'Broadcast'], ['apps', 'Apps'], ['content', 'Content'], ['app-events', 'App activity'], ['schedules', 'Scheduled tasks'], ['enrollment', 'Enrollment']]],
-  ['System', [['reports', 'Reports'], ['audit', 'Audit log'], ['dr', 'Disaster recovery'], ['support', 'Support'], ['settings', 'Settings']]]
+  ['System', [['reports', 'Reports'], ['audit', 'Audit log'], ['dr', 'Disaster recovery'], ['devicepolicy', 'Device-use policy'], ['support', 'Support'], ['settings', 'Settings']]]
 ];
-const navIcon = { overview: 'overview', devices: 'devices', map: 'map', alerts: 'alerts', compliance: 'compliance', geofences: 'geofence', policies: 'policies', 'smart-groups': 'groups', broadcast: 'broadcast', apps: 'apps', content: 'content', 'app-events': 'apps', schedules: 'schedule', enrollment: 'enroll', reports: 'report', audit: 'audit', dr: 'backup', settings: 'settings', support: 'support' };
+const navIcon = { overview: 'overview', devices: 'devices', map: 'map', alerts: 'alerts', compliance: 'compliance', geofences: 'geofence', policies: 'policies', 'smart-groups': 'groups', broadcast: 'broadcast', apps: 'apps', content: 'content', 'app-events': 'apps', schedules: 'schedule', enrollment: 'enroll', reports: 'report', audit: 'audit', dr: 'backup', settings: 'settings', support: 'support', devicepolicy: 'policydoc' };
 
 // ---------- auth screens ----------
 async function renderLogin() {
@@ -309,7 +310,7 @@ function renderShell() {
         <button class="icon-btn-sm side-hide-btn" id="side-toggle" title="Hide sidebar (Ctrl+B)" aria-label="Hide sidebar">${ICONS.sidebar}</button>
         <button class="icon-btn drawer-close" id="menu-close" aria-label="Close menu">${ICONS.close}</button></div>
       <nav class="nav">${NAV_GROUPS.map(([g, items]) => {
-        const vis = items.filter(([k]) => (k !== 'audit' || !state.me.allowedGroups) && (k !== 'dr' || isAdmin()) && (k !== 'support' || isAdmin()) && (k !== 'broadcast' || canOperate()));
+        const vis = items.filter(([k]) => (k !== 'audit' || !state.me.allowedGroups) && (k !== 'dr' || isAdmin()) && (k !== 'support' || isAdmin()) && (k !== 'devicepolicy' || isAdmin()) && (k !== 'broadcast' || canOperate()));
         if (!vis.length) return '';
         return `<div class="nav-group">${g}</div>` + vis.map(([k, l]) => `<a href="#/${k}" data-nav="${k}" title="${l}">${ICONS[navIcon[k]]}<span class="nav-lbl">${l}</span>${k === 'alerts' ? '<em class="count" id="alert-count" hidden></em>' : ''}</a>`).join('');
       }).join('')}</nav>
@@ -519,6 +520,61 @@ adb shell settings put secure user_setup_complete 1</pre></li>
         <li>Open the <b>Device Management</b> app on the phone, enter the server URL <code>${esc(server)}</code> and the enrollment code, and tap <b>Enroll</b>.</li>
       </ol>
     </div>`;
+});
+
+// ---------- device-use policy (admin only): staff policy reference, printable ----------
+on('/devicepolicy', async view => {
+  if (!isAdmin()) { view.innerHTML = '<div class="panel empty">The device-use policy is available to admins only.</div>'; return; }
+  view.innerHTML = `<div class="page-head"><div><h1>Device-use policy</h1><div class="sub">Company device-use policy for staff — print or save as PDF to hand out</div></div>
+      <button class="primary" id="printpol">Print / Save as PDF</button></div>
+    <div class="panel">
+      <p>This policy applies to every company-owned Android phone that <b>Prime Fixel</b> issues for work and manages with the Prime Shield console. By using a company device you agree to it; it does not apply to your personal phone. These devices are provided for work — reasonable personal use is allowed unless your manager says otherwise, but the device, its contents and its activity remain company property.</p>
+
+      <h2>What the company manages and can see</h2>
+      <p>To keep devices secure and supported, IT can:</p>
+      <ul>
+        <li>See device details: model, serial/IMEI, Android and security-patch level, battery and storage, network, and whether encryption and a screen lock are on.</li>
+        <li>See the list of installed apps, and how much time apps are used (foreground time only).</li>
+        <li>See the device's location, and get an alert if it leaves an assigned area.</li>
+        <li>Enforce security rules: require a screen lock, control Wi-Fi, block or install specific apps, and run the device in single-app (kiosk) mode where needed.</li>
+        <li>Act remotely when needed: lock, ring, send a message, reboot, reset the passcode, or wipe the device.</li>
+        <li>View the screen for remote support — only with your on-screen consent, and the device shows a visible indicator the whole time.</li>
+      </ul>
+
+      <h2>What the company does not access</h2>
+      <p>Prime Shield is a management tool, not surveillance. The company does <b>not</b>:</p>
+      <ul>
+        <li>Read the content of your messages — WhatsApp, SMS, email, or any chat or social app.</li>
+        <li>Listen to or record calls, or read your call history.</li>
+        <li>Take photos, video or audio from the device.</li>
+        <li>Take hidden screenshots, or watch your screen without the on-screen consent and indicator described above.</li>
+      </ul>
+      <p>If any of these ever became necessary for a specific, lawful reason, you would be told first.</p>
+
+      <h2>Your responsibilities</h2>
+      <ul>
+        <li>Keep a screen lock (PIN, pattern or biometric) on at all times.</li>
+        <li>Install updates when prompted; do not root, jailbreak, or try to remove the management profile.</li>
+        <li>Use the device lawfully and in line with company conduct rules; do not install apps IT has blocked.</li>
+        <li>Keep the device physically safe, and do not lend it to anyone outside the company.</li>
+        <li>Do not store illegal content or use the device to harass others.</li>
+        <li>Keep any personal data backed up elsewhere — a remote wipe removes everything on the device.</li>
+      </ul>
+
+      <h2>Lost or stolen device</h2>
+      <p>Report a lost or stolen device to <b>[IT contact — name / email / phone]</b> <b>immediately</b>. The sooner it is reported, the sooner it can be protected.</p>
+      <p>IT may lock the device, put it in lost mode with an on-screen message and location tracking, or wipe it to protect company data. A wipe erases everything on the device, including anything personal, so keep personal data backed up elsewhere.</p>
+
+      <h2>Leaving the company or returning a device</h2>
+      <p>When you leave Prime Fixel, change roles, or are asked to return a device, hand it back in working order with its charger and accessories. Before returning it, remove your personal accounts and back up any personal data. IT will wipe the device and remove it from management.</p>
+
+      <h2>Acknowledgement</h2>
+      <p>I have read and understood the Prime Fixel Company Device-Use Policy. I understand what the company manages and can see on this device, what it does not access, and my responsibilities — including that the device may be locked or wiped to protect company data.</p>
+      <p>Name: ______________________</p>
+      <p>Signature: ______________________&nbsp;&nbsp;&nbsp;&nbsp;Date: ____________</p>
+      <p>Device model / serial: ______________________</p>
+    </div>`;
+  $('#printpol')?.addEventListener('click', () => window.print());
 });
 
 // ---------- overview ----------
