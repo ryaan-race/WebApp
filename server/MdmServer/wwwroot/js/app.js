@@ -203,15 +203,16 @@ const ICONS = {
   sun: icon('<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>'),
   moon: icon('<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>'),
   map: icon('<path d="M9 3L3 5.5v15L9 18l6 3 6-2.5v-15L15 6 9 3z"/><path d="M9 3v15M15 6v15"/>'),
-  content: icon('<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M12 18v-6M9 15h6"/>')
+  content: icon('<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M12 18v-6M9 15h6"/>'),
+  support: icon('<circle cx="12" cy="12" r="9"/><path d="M9.3 9.2a2.8 2.8 0 0 1 5.2 1.3c0 1.8-2.7 2.3-2.7 4"/><path d="M12 17h.01"/>')
 };
 // Sidebar nav, grouped by section
 const NAV_GROUPS = [
   ['Monitor', [['overview', 'Overview'], ['devices', 'Devices'], ['map', 'Fleet map'], ['alerts', 'Alerts'], ['compliance', 'Compliance'], ['geofences', 'Geofences']]],
   ['Manage', [['policies', 'Policies'], ['smart-groups', 'Smart groups'], ['broadcast', 'Broadcast'], ['apps', 'Apps'], ['content', 'Content'], ['app-events', 'App activity'], ['schedules', 'Scheduled tasks'], ['enrollment', 'Enrollment']]],
-  ['System', [['reports', 'Reports'], ['audit', 'Audit log'], ['dr', 'Disaster recovery'], ['settings', 'Settings']]]
+  ['System', [['reports', 'Reports'], ['audit', 'Audit log'], ['dr', 'Disaster recovery'], ['support', 'Support'], ['settings', 'Settings']]]
 ];
-const navIcon = { overview: 'overview', devices: 'devices', map: 'map', alerts: 'alerts', compliance: 'compliance', geofences: 'geofence', policies: 'policies', 'smart-groups': 'groups', broadcast: 'broadcast', apps: 'apps', content: 'content', 'app-events': 'apps', schedules: 'schedule', enrollment: 'enroll', reports: 'report', audit: 'audit', dr: 'backup', settings: 'settings' };
+const navIcon = { overview: 'overview', devices: 'devices', map: 'map', alerts: 'alerts', compliance: 'compliance', geofences: 'geofence', policies: 'policies', 'smart-groups': 'groups', broadcast: 'broadcast', apps: 'apps', content: 'content', 'app-events': 'apps', schedules: 'schedule', enrollment: 'enroll', reports: 'report', audit: 'audit', dr: 'backup', settings: 'settings', support: 'support' };
 
 // ---------- auth screens ----------
 async function renderLogin() {
@@ -308,7 +309,7 @@ function renderShell() {
         <button class="icon-btn-sm side-hide-btn" id="side-toggle" title="Hide sidebar (Ctrl+B)" aria-label="Hide sidebar">${ICONS.sidebar}</button>
         <button class="icon-btn drawer-close" id="menu-close" aria-label="Close menu">${ICONS.close}</button></div>
       <nav class="nav">${NAV_GROUPS.map(([g, items]) => {
-        const vis = items.filter(([k]) => (k !== 'audit' || !state.me.allowedGroups) && (k !== 'dr' || isAdmin()) && (k !== 'broadcast' || canOperate()));
+        const vis = items.filter(([k]) => (k !== 'audit' || !state.me.allowedGroups) && (k !== 'dr' || isAdmin()) && (k !== 'support' || isAdmin()) && (k !== 'broadcast' || canOperate()));
         if (!vis.length) return '';
         return `<div class="nav-group">${g}</div>` + vis.map(([k, l]) => `<a href="#/${k}" data-nav="${k}" title="${l}">${ICONS[navIcon[k]]}<span class="nav-lbl">${l}</span>${k === 'alerts' ? '<em class="count" id="alert-count" hidden></em>' : ''}</a>`).join('');
       }).join('')}</nav>
@@ -456,6 +457,69 @@ function autoRefresh(fn, ms = 60000, filter = null) {
 }
 
 const sevBadge = s => `<span class="badge ${{ critical: 'bad', warning: 'warn', info: 'info' }[s] || ''}">${esc(s)}</span>`;
+
+// ---------- support (admin only): ADB enrollment guide ----------
+on('/support', async view => {
+  if (!isAdmin()) { view.innerHTML = '<div class="panel empty">Support is available to admins only.</div>'; return; }
+  const settings = await api('/api/settings').catch(() => ({}));
+  const comp = (settings.agent && settings.agent.adminComponent) || 'com.webapp.mdmagent/.AdminReceiver';
+  const server = location.origin;
+  view.innerHTML = `<div class="page-head"><div><h1>Support</h1><div class="sub">Enroll a new phone with the one-click ADB script</div></div></div>
+    <div class="notice info">Use this to onboard every new device. It installs the agent, makes the phone a device owner, and enrolls it — no typing on the phone. About 3–5 minutes per phone.</div>
+
+    <div class="panel" style="margin-bottom:16px">
+      <h2>What you need (one-time)</h2>
+      <ol class="steps">
+        <li>A <b>Windows PC</b> and a USB cable.</li>
+        <li><b>Android platform-tools (adb)</b> — download from <a href="https://developer.android.com/tools/releases/platform-tools" target="_blank" rel="noopener">developer.android.com</a> and unzip to a folder such as <code>C:\\platform-tools</code>.</li>
+        <li>The <b>agent app</b> (<code>mdm-agent.apk</code>), from the "Android agent APK" build. Put it in the platform-tools folder.</li>
+        <li>The <b>enrollment script</b>. Open PowerShell in the platform-tools folder and run:
+          <pre class="code">Invoke-WebRequest -Uri "https://raw.githubusercontent.com/ryaan-race/WebApp/claude/project-thread-5dggm7/deploy/enroll-device.ps1" -OutFile "enroll-device.ps1"</pre></li>
+      </ol>
+    </div>
+
+    <div class="panel" style="margin-bottom:16px">
+      <h2>Enroll a phone — 5 steps</h2>
+      <ol class="steps">
+        <li><b>Prepare the phone.</b> Factory reset it. On the welcome screen, <b>do not sign in to any Google account</b> — a device owner needs zero accounts — then finish setup.
+          <div class="sub">Re-using a phone instead of a fresh reset? Remove every account first: Settings → Passwords &amp; accounts.</div></li>
+        <li><b>Turn on USB debugging.</b> Settings → About phone → tap <b>Build number</b> 7 times; then Settings → System → Developer options → enable <b>USB debugging</b>. Plug the phone into the PC and tap <b>Allow</b> on the "Allow USB debugging?" prompt.</li>
+        <li><b>Create a token.</b> Go to <a href="#/enrollment">Enrollment</a>, create a token, and copy its code.</li>
+        <li><b>Run the script</b> in the platform-tools PowerShell window (paste your token in place of &lt;TOKEN&gt;):
+          <pre class="code">powershell -ExecutionPolicy Bypass -File .\\enroll-device.ps1 -Token "&lt;TOKEN&gt;"</pre>
+          <div class="sub">It targets this server by default (<code>${esc(server)}</code>); to point elsewhere add <code>-Server https://your-host</code>. The script prints 6 steps and stops with a clear reason if any fails.</div></li>
+        <li><b>Done.</b> The phone shows as managed, and appears under <a href="#/devices">Devices</a> within a minute.</li>
+      </ol>
+    </div>
+
+    <div class="panel" style="margin-bottom:16px">
+      <h2>If something fails</h2>
+      <dl class="kv">
+        <dt>No authorized device</dt><dd>Check the cable, set the phone's USB mode to <b>File transfer</b>, and tap <b>Allow</b> on the USB-debugging prompt. On Windows you may need the OEM USB driver (e.g. Motorola). Then re-run.</dd>
+        <dt>Accounts present</dt><dd>A device owner needs zero accounts. Remove every account (Settings → Passwords &amp; accounts), or factory reset without signing in, then re-run.</dd>
+        <dt>Token invalid or expired</dt><dd>Tokens are single-use and expire. Create a fresh one on <a href="#/enrollment">Enrollment</a> and re-run.</dd>
+        <dt>Install did not succeed</dt><dd>Make sure <code>mdm-agent.apk</code> is in the current folder, or pass <code>-Apk &lt;path&gt;</code>.</dd>
+        <dt>"Invalid component for device owner"</dt><dd>The phone finished setup already. The script handles this for you; by hand, clear the provisioned flags first (see the manual method).</dd>
+      </dl>
+    </div>
+
+    <div class="panel">
+      <h2>Manual method (no script)</h2>
+      <p class="muted">For macOS or Linux, or if the script can't run. Run these from the platform-tools folder with the phone connected and no accounts on it.</p>
+      <ol class="steps">
+        <li>Confirm the phone is connected — it should list one device as <code>device</code>:<pre class="code">adb devices</pre></li>
+        <li>Install the agent and confirm it is present:<pre class="code">adb install -r mdm-agent.apk
+adb shell pm list packages | findstr webapp</pre></li>
+        <li>Set the device owner:<pre class="code">adb shell dpm set-device-owner ${esc(comp)}</pre>
+          If it fails with "Invalid component…" because setup is already complete, clear the flags, set the owner, then restore them:<pre class="code">adb shell settings put global device_provisioned 0
+adb shell settings put secure user_setup_complete 0
+adb shell dpm set-device-owner ${esc(comp)}
+adb shell settings put global device_provisioned 1
+adb shell settings put secure user_setup_complete 1</pre></li>
+        <li>Open the <b>Device Management</b> app on the phone, enter the server URL <code>${esc(server)}</code> and the enrollment code, and tap <b>Enroll</b>.</li>
+      </ol>
+    </div>`;
+});
 
 // ---------- overview ----------
 on('/overview', async view => {
