@@ -115,6 +115,10 @@ public static class SettingKeys
     public const string CompanyPhone = "CompanyPhone";
     public const string CompanyEmail = "CompanyEmail";
     public const string CompanyWebsite = "CompanyWebsite";
+    // --- IT contact for staff (shown on the device-use policy) ---
+    public const string ItContactName = "ItContactName";
+    public const string ItContactPhone = "ItContactPhone";
+    public const string ItContactEmail = "ItContactEmail";
     // --- Data retention (auto-pruning of old history) ---
     public const string RetentionEnabled = "RetentionEnabled";   // "1" = prune old history automatically
     public const string RetentionDays = "RetentionDays";         // keep history this many days (default 90)

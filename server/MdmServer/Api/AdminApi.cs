@@ -16,6 +16,7 @@ public static class AdminApi
         string? SiemWebhookUrl, string? BrandName, string? BrandAccent);
     public record TestEmailRequest(string? To);
     public record CompanyRequest(string? Name, string? Address, string? Phone, string? Email, string? Website);
+    public record ItContactRequest(string? Name, string? Phone, string? Email);
 
     static string? CleanGroups(string? g) =>
         string.IsNullOrWhiteSpace(g) ? null : string.Join(",", g.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct());
@@ -119,6 +120,12 @@ public static class AdminApi
                 phone = await s.Get(SettingKeys.CompanyPhone),
                 email = await s.Get(SettingKeys.CompanyEmail),
                 website = await s.Get(SettingKeys.CompanyWebsite)
+            },
+            itContact = user.Role() != Roles.Admin ? null : new
+            {
+                name = await s.Get(SettingKeys.ItContactName),
+                phone = await s.Get(SettingKeys.ItContactPhone),
+                email = await s.Get(SettingKeys.ItContactEmail)
             },
             webhookUrl = user.Role() == Roles.Admin ? await s.Get(SettingKeys.WebhookUrl) : null,
             webhookType = await s.Get(SettingKeys.WebhookType) ?? "generic",
@@ -246,6 +253,17 @@ public static class AdminApi
             await s.Set(SettingKeys.CompanyEmail, Blank(req.Email));
             await s.Set(SettingKeys.CompanyWebsite, string.IsNullOrEmpty(web) ? null : web);
             audit.Log("settings.company_updated");
+            await db.SaveChangesAsync();
+            return Results.Ok();
+        }).RequireAuthorization(Roles.Admin);
+
+        // The person staff should contact about a lost device; printed on the device-use policy.
+        g.MapPut("/settings/it-contact", async (ItContactRequest req, SettingsStore s, MdmDb db, Audit audit) =>
+        {
+            await s.Set(SettingKeys.ItContactName, Blank(req.Name));
+            await s.Set(SettingKeys.ItContactPhone, Blank(req.Phone));
+            await s.Set(SettingKeys.ItContactEmail, Blank(req.Email));
+            audit.Log("settings.it_contact_updated");
             await db.SaveChangesAsync();
             return Results.Ok();
         }).RequireAuthorization(Roles.Admin);
