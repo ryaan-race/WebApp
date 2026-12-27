@@ -35,15 +35,4 @@ public static class Scope
     }
 
     public static string Role(this ClaimsPrincipal user) => user.FindFirstValue(ClaimTypes.Role) ?? Roles.Viewer;
-
-    /// <summary>Commands the Helpdesk role may send. Admins may send all.</summary>
-    public static readonly HashSet<string> HelpdeskCommands = new()
-    {
-        CommandTypes.Sync, CommandTypes.Lock, CommandTypes.Ring, CommandTypes.Locate, CommandTypes.Message,
-        CommandTypes.ResetPassword, CommandTypes.Reboot, CommandTypes.LostModeOn, CommandTypes.LostModeOff,
-        CommandTypes.RemoteViewOn, CommandTypes.RemoteViewOff
-    };
-
-    public static bool MaySend(this ClaimsPrincipal user, string type) =>
-        user.Role() == Roles.Admin || (user.Role() == Roles.Helpdesk && HelpdeskCommands.Contains(type.ToUpperInvariant()));
 }

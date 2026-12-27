@@ -58,6 +58,7 @@ public static class AuthApi
                 await db.SaveChangesAsync();
                 return Results.Json(new { error = "Wrong username or password." }, statusCode: 401);
             }
+            if (user.Disabled) return await RefuseDisabled(user, db, audit);
             if (user.TotpEnabled)
             {
                 if (string.IsNullOrWhiteSpace(req.Code))
@@ -147,6 +148,11 @@ public static class AuthApi
                 db.Users.Add(user);
                 audit.Log("user.sso_provisioned", email, role, actor: email);
             }
+            if (user.Disabled)
+            {
+                await RefuseDisabled(user, db, audit);
+                return Results.Redirect("/#/login?sso=disabled");
+            }
             user.LastLoginAt = DateTime.UtcNow;
             audit.Log("login.sso", user.Username, actor: user.Username);
             await db.SaveChangesAsync();
@@ -167,6 +173,8 @@ public static class AuthApi
             return Results.Ok(new
             {
                 user = ToDto(user),
+                permissions = await Permissions.Load(db, user),
+                planName = user.AccessPlanId == null ? user.Role : (await db.AccessPlans.FindAsync(user.AccessPlanId))?.Name ?? "No plan",
                 organizationName = await settings.Get(SettingKeys.OrganizationName) ?? "My Organization"
             });
         }).RequireAuthorization();
@@ -185,6 +193,14 @@ public static class AuthApi
         }).RequireAuthorization();
     }
 
+    /// <summary>Only reached with a correct password or Microsoft sign-in, so it gives nothing away about other accounts.</summary>
+    static async Task<IResult> RefuseDisabled(AdminUser user, MdmDb db, Audit audit)
+    {
+        audit.Log("login.blocked", user.Username, "account is turned off", actor: user.Username);
+        await db.SaveChangesAsync();
+        return Results.Json(new { error = "This account is turned off. Ask an admin to turn it on." }, statusCode: 403);
+    }
+
     public static bool IsStrongPassword(string? p) => !string.IsNullOrEmpty(p) && p.Length >= 10;
 
     public const string SsoScheme = "entra";
@@ -195,7 +211,8 @@ public static class AuthApi
 
     public static object ToDto(AdminUser u) => new
     {
-        u.Id, u.Username, u.DisplayName, u.Role, u.Email, u.AllowedGroups, TwoFactor = u.TotpEnabled, u.CreatedAt, u.LastLoginAt
+        u.Id, u.Username, u.DisplayName, u.Role, u.Email, u.AllowedGroups, u.AccessPlanId, u.Disabled,
+        Allow = Permissions.Split(u.AllowPermissions), Block = Permissions.Split(u.BlockPermissions), TwoFactor = u.TotpEnabled, u.CreatedAt, u.LastLoginAt
     };
 
     public static async Task SignIn(HttpContext ctx, AdminUser user, bool persistent = true)

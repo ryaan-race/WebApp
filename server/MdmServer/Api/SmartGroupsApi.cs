@@ -88,7 +88,7 @@ public static class SmartGroupsApi
             audit.Log("smartgroup.created", gr.Name, $"{rules.Count} rule(s), match {gr.Match}");
             await db.SaveChangesAsync();
             return Results.Ok(new { gr.Id });
-        }).RequireAuthorization(Roles.Admin);
+        }).RequireAuthorization(Permissions.GroupsManage);
 
         g.MapPut("/smart-groups/{id:int}", async (int id, SmartGroupRequest req, MdmDb db, Audit audit) =>
         {
@@ -100,7 +100,7 @@ public static class SmartGroupsApi
             audit.Log("smartgroup.updated", gr.Name, $"{rules.Count} rule(s), match {gr.Match}");
             await db.SaveChangesAsync();
             return Results.Ok();
-        }).RequireAuthorization(Roles.Admin);
+        }).RequireAuthorization(Permissions.GroupsManage);
 
         g.MapDelete("/smart-groups/{id:int}", async (int id, MdmDb db, Audit audit) =>
         {
@@ -110,7 +110,7 @@ public static class SmartGroupsApi
             audit.Log("smartgroup.deleted", gr.Name);
             await db.SaveChangesAsync();
             return Results.Ok();
-        }).RequireAuthorization(Roles.Admin);
+        }).RequireAuthorization(Permissions.GroupsManage);
     }
 
     static void Copy(SmartGroupRequest req, List<SmartGroupEval.Rule> rules, SmartGroup gr)

@@ -33,7 +33,7 @@ public static class GeofencesApi
                 f.Id, f.Name, f.Latitude, f.Longitude, f.RadiusMeters, f.Enabled,
                 f.AlertOnEnter, f.AlertOnExit, f.Group, f.Severity, f.CreatedAt
             });
-        });
+        }).RequireAuthorization(Permissions.Location);
 
         g.MapPost("/geofences", async (GeofenceRequest req, MdmDb db, Audit audit) =>
         {
@@ -45,7 +45,7 @@ public static class GeofencesApi
             audit.Log("geofence.created", f.Name, $"{f.RadiusMeters} m @ {f.Latitude:F5},{f.Longitude:F5}");
             await db.SaveChangesAsync();
             return Results.Ok(new { f.Id });
-        }).RequireAuthorization(Roles.Admin);
+        }).RequireAuthorization(Permissions.GeofencesManage);
 
         g.MapPut("/geofences/{id:int}", async (int id, GeofenceRequest req, MdmDb db, Audit audit) =>
         {
@@ -57,7 +57,7 @@ public static class GeofencesApi
             audit.Log("geofence.updated", f.Name, $"{f.RadiusMeters} m, {(f.Enabled ? "on" : "off")}");
             await db.SaveChangesAsync();
             return Results.Ok();
-        }).RequireAuthorization(Roles.Admin);
+        }).RequireAuthorization(Permissions.GeofencesManage);
 
         g.MapDelete("/geofences/{id:int}", async (int id, MdmDb db, Audit audit) =>
         {
@@ -68,7 +68,7 @@ public static class GeofencesApi
             audit.Log("geofence.deleted", f.Name);
             await db.SaveChangesAsync();
             return Results.Ok();
-        }).RequireAuthorization(Roles.Admin);
+        }).RequireAuthorization(Permissions.GeofencesManage);
 
         // Recent enter/exit events, scoped to the devices the user can see.
         g.MapGet("/geofences/events", async (MdmDb db, ClaimsPrincipal user, int? limit) =>
@@ -83,7 +83,7 @@ public static class GeofencesApi
                 GeofenceName = fences.GetValueOrDefault(e.GeofenceId, "(deleted)"),
                 e.Type, e.Latitude, e.Longitude, e.At
             });
-        });
+        }).RequireAuthorization(Permissions.Location);
     }
 
     static void Copy(GeofenceRequest req, Geofence f)

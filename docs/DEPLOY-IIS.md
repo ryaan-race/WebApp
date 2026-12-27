@@ -68,7 +68,7 @@ The service account key is stored in `App_Data/firebase/`; protect that folder l
 
 4. Restart the site. The sign-in page shows **Sign in with Microsoft**.
 
-Users are matched by the **Work email** on their console account (Settings → Console users). Set `AutoProvisionRole` to `Viewer` (or `Helpdesk`) to let anyone in your tenant in automatically with that role; leave it empty to allow only users you added.
+Users are matched by the **Work email** on their console account (Users and access). Set `AutoProvisionRole` to `Viewer` (or `Helpdesk`) to let anyone in your tenant in automatically with that role; leave it empty to allow only users you added.
 
 ## Alerts to Teams or Slack
 

@@ -5,6 +5,7 @@ namespace MdmServer.Data;
 public class MdmDb(DbContextOptions<MdmDb> options) : DbContext(options)
 {
     public DbSet<AdminUser> Users => Set<AdminUser>();
+    public DbSet<AccessPlan> AccessPlans => Set<AccessPlan>();
     public DbSet<Device> Devices => Set<Device>();
     public DbSet<Policy> Policies => Set<Policy>();
     public DbSet<Command> Commands => Set<Command>();
@@ -39,6 +40,7 @@ public class MdmDb(DbContextOptions<MdmDb> options) : DbContext(options)
     protected override void OnModelCreating(ModelBuilder b)
     {
         b.Entity<AdminUser>().HasIndex(u => u.Username).IsUnique();
+        b.Entity<AccessPlan>().HasIndex(p => p.Name).IsUnique();
         b.Entity<Device>().HasIndex(d => d.TokenHash).IsUnique();
         b.Entity<Device>().HasOne(d => d.Policy).WithMany().HasForeignKey(d => d.PolicyId).OnDelete(DeleteBehavior.SetNull);
         b.Entity<Command>().HasIndex(c => new { c.DeviceId, c.Status });

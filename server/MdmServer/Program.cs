@@ -96,11 +96,13 @@ auth.AddCookie(o =>
             var role = ctx.Principal?.FindFirstValue(ClaimTypes.Role);
             var groups = ctx.Principal?.FindFirstValue(Scope.GroupsClaim) ?? "";
             var user = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Username == name);
-            if (user == null || user.Role != role || (user.AllowedGroups ?? "") != groups)
+            if (user == null || user.Disabled || user.Role != role || (user.AllowedGroups ?? "") != groups)
             {
                 ctx.RejectPrincipal();
                 await ctx.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+                return;
             }
+            ctx.ReplacePrincipal(Permissions.With(ctx.Principal!, await Permissions.Load(db, user)));
         };
     });
 
@@ -132,9 +134,10 @@ if (AuthApi.SsoEnabled(builder.Configuration))
     });
 }
 
-builder.Services.AddAuthorizationBuilder()
-    .AddPolicy(Roles.Admin, p => p.RequireRole(Roles.Admin))
-    .AddPolicy(DevicesApi.OperatorPolicy, p => p.RequireRole(Roles.Admin, Roles.Helpdesk));
+// One policy per permission, so an endpoint asks for exactly what it needs.
+var authz = builder.Services.AddAuthorizationBuilder().AddPolicy(Roles.Admin, p => p.RequireRole(Roles.Admin));
+foreach (var perm in Permissions.All)
+    authz.AddPolicy(perm.Key, p => p.RequireAuthenticatedUser().RequireAssertion(c => c.User.Can(perm.Key)));
 
 builder.Services.AddRateLimiter(o =>
 {
@@ -234,6 +237,7 @@ AppsApi.Map(app);
 ContentApi.Map(app);
 EnrollmentApi.Map(app);
 AdminApi.Map(app);
+AccessApi.Map(app);
 AgentApi.Map(app);
 ComplianceApi.Map(app);
 GeofencesApi.Map(app);

@@ -48,16 +48,16 @@ public static class PoliciesApi
             var counts = await db.Devices.Where(d => d.PolicyId != null && d.Status == DeviceStatus.Active)
                 .GroupBy(d => d.PolicyId).Select(x => new { x.Key, Count = x.Count() }).ToDictionaryAsync(x => x.Key!.Value, x => x.Count);
             return (await db.Policies.OrderBy(p => p.Name).ToListAsync()).Select(p => ToDto(p, counts.GetValueOrDefault(p.Id)));
-        });
+        }).RequireAuthorization(Permissions.Policies);
 
-        g.MapGet("/defaults", () => new PolicySettings());
+        g.MapGet("/defaults", () => new PolicySettings()).RequireAuthorization(Permissions.Policies);
 
         g.MapGet("/{id:int}", async (int id, MdmDb db) =>
         {
             var p = await db.Policies.FindAsync(id);
             if (p == null) return Results.NotFound();
             return Results.Ok(ToDto(p, await db.Devices.CountAsync(d => d.PolicyId == id)));
-        });
+        }).RequireAuthorization(Permissions.Policies);
 
         g.MapPost("/", async (PolicyRequest req, MdmDb db, Audit audit) =>
         {
@@ -73,7 +73,7 @@ public static class PoliciesApi
             audit.Log("policy.created", p.Name);
             await db.SaveChangesAsync();
             return Results.Ok(ToDto(p, 0));
-        }).RequireAuthorization(Roles.Admin);
+        }).RequireAuthorization(Permissions.PoliciesManage);
 
         g.MapPut("/{id:int}", async (int id, PolicyRequest req, MdmDb db, Audit audit, Firebase fcm, LiveHub live) =>
         {
@@ -96,7 +96,7 @@ public static class PoliciesApi
             fcm.WakeInBackground(tokens);
             live.Publish("policy", new { id });
             return Results.Ok(ToDto(p, await db.Devices.CountAsync(d => d.PolicyId == id)));
-        }).RequireAuthorization(Roles.Admin);
+        }).RequireAuthorization(Permissions.PoliciesManage);
 
         g.MapDelete("/{id:int}", async (int id, MdmDb db, Audit audit) =>
         {
@@ -108,6 +108,6 @@ public static class PoliciesApi
             audit.Log("policy.deleted", p.Name);
             await db.SaveChangesAsync();
             return Results.Ok();
-        }).RequireAuthorization(Roles.Admin);
+        }).RequireAuthorization(Permissions.PoliciesManage);
     }
 }

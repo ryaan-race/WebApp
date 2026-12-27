@@ -11,7 +11,7 @@ namespace MdmServer.Services;
 /// </summary>
 public class LiveHub
 {
-    private record Client(Channel<string> Channel, string[]? Groups);
+    private record Client(Channel<string> Channel, string[]? Groups, bool Alerts);
     private readonly ConcurrentDictionary<Guid, Client> _clients = new();
 
     public void Publish(string type, object data, string? deviceGroup = null)
@@ -21,7 +21,21 @@ public class LiveHub
         foreach (var c in _clients.Values)
         {
             if (c.Groups != null && (deviceGroup == null || !c.Groups.Contains(deviceGroup)) && type != "policy") continue;
+            if (type == "alert" && !c.Alerts) continue;
             c.Channel.Writer.TryWrite(msg);
+        }
+    }
+
+    /// <summary>
+    /// Someone's access changed. Tells every page to re-read its permissions, then ends the streams: browsers
+    /// reconnect by themselves, and the new connection is checked again (or refused).
+    /// </summary>
+    public void AccessChanged()
+    {
+        foreach (var c in _clients.Values)
+        {
+            c.Channel.Writer.TryWrite("event: access\ndata: {}\n\n");
+            c.Channel.Writer.TryComplete();
         }
     }
 
@@ -33,7 +47,7 @@ public class LiveHub
         ctx.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpResponseBodyFeature>()?.DisableBuffering();
         var id = Guid.NewGuid();
         var channel = Channel.CreateBounded<string>(new BoundedChannelOptions(200) { FullMode = BoundedChannelFullMode.DropOldest });
-        _clients[id] = new Client(channel, Scope.Groups(user));
+        _clients[id] = new Client(channel, Scope.Groups(user), user.Can(Permissions.Alerts));
         try
         {
             await ctx.Response.WriteAsync("retry: 5000\n\n", ctx.RequestAborted);
@@ -50,6 +64,7 @@ public class LiveHub
             }
         }
         catch (OperationCanceledException) { }
+        catch (ChannelClosedException) { }
         finally { _clients.TryRemove(id, out _); }
     }
 }

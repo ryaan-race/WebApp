@@ -62,7 +62,7 @@ public static class EnrollmentApi
         var g = app.MapGroup("/api/enrollment").RequireAuthorization();
 
         g.MapGet("/tokens", async (MdmDb db) =>
-            (await db.EnrollmentTokens.OrderByDescending(t => t.Id).ToListAsync()).Select(ToDto));
+            (await db.EnrollmentTokens.OrderByDescending(t => t.Id).ToListAsync()).Select(ToDto)).RequireAuthorization(Permissions.Enrollment);
 
         g.MapPost("/tokens", async (TokenRequest req, MdmDb db, Audit audit) =>
         {
@@ -83,7 +83,7 @@ public static class EnrollmentApi
             audit.Log("enrollment.token_created", t.Name);
             await db.SaveChangesAsync();
             return Results.Ok(ToDto(t));
-        }).RequireAuthorization(Roles.Admin);
+        }).RequireAuthorization(Permissions.EnrollmentManage);
 
         g.MapPost("/tokens/{id:int}/revoke", async (int id, MdmDb db, Audit audit) =>
         {
@@ -93,7 +93,7 @@ public static class EnrollmentApi
             audit.Log("enrollment.token_revoked", t.Name);
             await db.SaveChangesAsync();
             return Results.Ok();
-        }).RequireAuthorization(Roles.Admin);
+        }).RequireAuthorization(Permissions.EnrollmentManage);
 
         g.MapDelete("/tokens/{id:int}", async (int id, MdmDb db, Audit audit) =>
         {
@@ -103,7 +103,7 @@ public static class EnrollmentApi
             audit.Log("enrollment.token_deleted", t.Name);
             await db.SaveChangesAsync();
             return Results.Ok();
-        }).RequireAuthorization(Roles.Admin);
+        }).RequireAuthorization(Permissions.EnrollmentManage);
 
         g.MapGet("/tokens/{id:int}/provisioning", async (int id, MdmDb db, HttpContext ctx, SettingsStore settings, IConfiguration config) =>
         {
@@ -113,7 +113,7 @@ public static class EnrollmentApi
             return payload == null
                 ? Results.BadRequest(new { error = "Upload the agent APK in Settings first." })
                 : Results.Text(payload.ToJsonString(new() { WriteIndented = true }), "application/json");
-        });
+        }).RequireAuthorization(Permissions.Enrollment);
 
         g.MapGet("/tokens/{id:int}/qr.png", async (int id, MdmDb db, HttpContext ctx, SettingsStore settings, IConfiguration config) =>
         {
@@ -125,6 +125,6 @@ public static class EnrollmentApi
             using var data = gen.CreateQrCode(payload.ToJsonString(), QRCodeGenerator.ECCLevel.M);
             var png = new PngByteQRCode(data).GetGraphic(8);
             return Results.File(png, "image/png");
-        });
+        }).RequireAuthorization(Permissions.Enrollment);
     }
 }

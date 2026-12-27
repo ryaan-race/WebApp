@@ -22,7 +22,7 @@ public static class ContentApi
         var g = app.MapGroup("/api/content").RequireAuthorization();
 
         g.MapGet("/", async (MdmDb db) =>
-            (await db.Files.OrderByDescending(f => f.UploadedAt).ToListAsync()).Select(ToDto));
+            (await db.Files.OrderByDescending(f => f.UploadedAt).ToListAsync()).Select(ToDto)).RequireAuthorization(Permissions.Library);
 
         g.MapPost("/", async (HttpRequest request, MdmDb db, StoragePaths paths, Audit audit, System.Security.Claims.ClaimsPrincipal user) =>
         {
@@ -55,7 +55,7 @@ public static class ContentApi
             audit.Log("content.uploaded", name, $"{file.Length} bytes");
             await db.SaveChangesAsync();
             return Results.Ok(ToDto(entry));
-        }).RequireAuthorization(Roles.Admin).DisableAntiforgery();
+        }).RequireAuthorization(Permissions.LibraryManage).DisableAntiforgery();
 
         g.MapDelete("/{id:int}", async (int id, MdmDb db, StoragePaths paths, Audit audit) =>
         {
@@ -67,14 +67,14 @@ public static class ContentApi
             audit.Log("content.deleted", f.Name);
             await db.SaveChangesAsync();
             return Results.Ok();
-        }).RequireAuthorization(Roles.Admin);
+        }).RequireAuthorization(Permissions.LibraryManage);
 
         g.MapGet("/{id:int}/download", async (int id, MdmDb db, StoragePaths paths) =>
         {
             var f = await db.Files.FindAsync(id);
             if (f == null) return Results.NotFound();
             return Results.File(Path.Combine(paths.Files, f.FileName), f.ContentType, DownloadName(f), enableRangeProcessing: true);
-        });
+        }).RequireAuthorization(Permissions.Library);
     }
 
     /// <summary>A sensible download file name: the admin's name plus the stored extension.</summary>

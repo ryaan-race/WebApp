@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using MdmServer.Data;
 using MdmServer.Services;
 using Microsoft.EntityFrameworkCore;
@@ -23,17 +24,20 @@ public static class ScheduledTasksApi
         return null;
     }
 
+    static IResult NotAllowed() => Results.Json(new { error = "You are not allowed to schedule that command." }, statusCode: 403);
+
     public static void Map(WebApplication app)
     {
         var g = app.MapGroup("/api").RequireAuthorization();
 
         g.MapGet("/schedules", async (MdmDb db) =>
-            (await db.ScheduledTasks.OrderBy(t => t.Name).ToListAsync()).Select(Dto));
+            (await db.ScheduledTasks.OrderBy(t => t.Name).ToListAsync()).Select(Dto)).RequireAuthorization(Permissions.Schedules);
 
-        g.MapPost("/schedules", async (TaskRequest req, MdmDb db, Audit audit) =>
+        g.MapPost("/schedules", async (TaskRequest req, MdmDb db, Audit audit, ClaimsPrincipal user) =>
         {
             var error = Validate(req);
             if (error != null) return Results.BadRequest(new { error });
+            if (!user.MaySend(req.CommandType)) return NotAllowed();
             var t = new ScheduledTask();
             Copy(req, t);
             t.NextRunAt = t.Enabled ? ScheduleMath.Next(t, DateTime.UtcNow) : null;
@@ -41,20 +45,21 @@ public static class ScheduledTasksApi
             audit.Log("schedule.created", t.Name, Cadence(t));
             await db.SaveChangesAsync();
             return Results.Ok(new { t.Id });
-        }).RequireAuthorization(Roles.Admin);
+        }).RequireAuthorization(Permissions.SchedulesManage);
 
-        g.MapPut("/schedules/{id:int}", async (int id, TaskRequest req, MdmDb db, Audit audit) =>
+        g.MapPut("/schedules/{id:int}", async (int id, TaskRequest req, MdmDb db, Audit audit, ClaimsPrincipal user) =>
         {
             var t = await db.ScheduledTasks.FindAsync(id);
             if (t == null) return Results.NotFound();
             var error = Validate(req);
             if (error != null) return Results.BadRequest(new { error });
+            if (!user.MaySend(req.CommandType) || !user.MaySend(t.CommandType)) return NotAllowed();
             Copy(req, t);
             t.NextRunAt = t.Enabled ? ScheduleMath.Next(t, DateTime.UtcNow) : null;
             audit.Log("schedule.updated", t.Name, $"{Cadence(t)}, {(t.Enabled ? "on" : "off")}");
             await db.SaveChangesAsync();
             return Results.Ok();
-        }).RequireAuthorization(Roles.Admin);
+        }).RequireAuthorization(Permissions.SchedulesManage);
 
         g.MapDelete("/schedules/{id:int}", async (int id, MdmDb db, Audit audit) =>
         {
@@ -64,16 +69,17 @@ public static class ScheduledTasksApi
             audit.Log("schedule.deleted", t.Name);
             await db.SaveChangesAsync();
             return Results.Ok();
-        }).RequireAuthorization(Roles.Admin);
+        }).RequireAuthorization(Permissions.SchedulesManage);
 
-        g.MapPost("/schedules/{id:int}/run", async (int id, MdmDb db, ScheduledTaskRunner runner) =>
+        g.MapPost("/schedules/{id:int}/run", async (int id, MdmDb db, ScheduledTaskRunner runner, ClaimsPrincipal user) =>
         {
             var t = await db.ScheduledTasks.FindAsync(id);
             if (t == null) return Results.NotFound();
+            if (!user.MaySend(t.CommandType)) return NotAllowed();
             var n = await runner.Run(t, DateTime.UtcNow);
             await db.SaveChangesAsync();
             return Results.Ok(new { queued = n });
-        }).RequireAuthorization(Roles.Admin);
+        }).RequireAuthorization(Permissions.SchedulesManage);
     }
 
     static object Dto(ScheduledTask t) => new
