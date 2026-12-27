@@ -6,10 +6,12 @@
 #   1. Snapshots the current app binaries AND the database into
 #      /opt/mdm/releases/<timestamp>/ (a rollback point).
 #   2. Downloads the latest pre-built app tarball from GitHub.
-#   3. Swaps it into place (your data in /opt/mdm/data is left untouched;
+#   3. Installs the .NET runtime the new build needs, if it is missing. Older
+#      runtimes are kept so a rollback can still start the previous version.
+#   4. Swaps it into place (your data in /opt/mdm/data is left untouched;
 #      database migrations run automatically on startup).
-#   4. Restarts the service and health-checks it.
-#   5. If the new build fails to come up, AUTOMATICALLY ROLLS BACK to the
+#   5. Restarts the service and health-checks it.
+#   6. If the new build fails to come up, AUTOMATICALLY ROLLS BACK to the
 #      snapshot (binaries + database) and restarts the previous version.
 #
 # Your settings (appsettings.json), uploaded agent APK, logo, certificates
@@ -29,6 +31,7 @@ BRANCH="${1:-claude/project-thread-5dggm7}"
 RAW="https://raw.githubusercontent.com/ryaan-race/WebApp/$BRANCH"
 APP=/opt/mdm/app
 DATA=/opt/mdm/data
+DOTNET=/opt/dotnet
 RELEASES=/opt/mdm/releases
 KEEP=5                              # how many rollback snapshots to retain
 HEALTH="http://127.0.0.1:5000/api/health"
@@ -53,7 +56,7 @@ if [[ "${1:-}" == "--rollback" ]]; then
   exit 0
 fi
 
-echo "==> [1/6] Snapshot current build + database -> $SNAP"
+echo "==> [1/7] Snapshot current build + database -> $SNAP"
 mkdir -p "$SNAP/app"
 cp -a "$APP/." "$SNAP/app/"
 if [[ -f "$DATA/mdm.db" ]]; then
@@ -62,13 +65,34 @@ if [[ -f "$DATA/mdm.db" ]]; then
 fi
 echo "    snapshot saved."
 
-echo "==> [2/6] Download latest app ($BRANCH)"
+echo "==> [2/7] Download latest app ($BRANCH)"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 curl -fsSL "$RAW/deploy/mdm-app.tar.gz" -o "$TMP/mdm-app.tar.gz"
 mkdir -p "$TMP/app"
 tar xzf "$TMP/mdm-app.tar.gz" -C "$TMP/app"
 [[ -f "$TMP/app/MdmServer.dll" ]] || { echo "Downloaded package looks wrong (no MdmServer.dll). Aborting, nothing changed."; exit 1; }
+
+echo "==> [3/7] Check the .NET runtime"
+# The build says which ASP.NET Core version it targets, e.g. "10.0".
+NEED="$(grep -A1 '"Microsoft.AspNetCore.App"' "$TMP/app/MdmServer.runtimeconfig.json" | sed -n 's/.*"version": *"\([0-9]*\.[0-9]*\).*/\1/p' || true)"
+[[ -n "$NEED" ]] || { echo "Can't tell which .NET runtime this build needs. Aborting, nothing changed."; exit 1; }
+have_runtime() { /usr/local/bin/dotnet --list-runtimes 2>/dev/null | grep "^Microsoft.AspNetCore.App ${NEED//./\\.}\." >/dev/null; }
+if have_runtime; then
+  echo "    ASP.NET Core $NEED is already installed."
+else
+  echo "    installing ASP.NET Core $NEED next to the current runtime..."
+  # The running service holds $DOTNET/dotnet open, and Linux refuses to overwrite a running
+  # program ("Text file busy"). Swap in an identical copy first so the installer can replace it.
+  if [[ -f "$DOTNET/dotnet" ]]; then
+    cp -p "$DOTNET/dotnet" "$DOTNET/dotnet.new" && mv -f "$DOTNET/dotnet.new" "$DOTNET/dotnet"
+  fi
+  curl -fsSL https://dot.net/v1/dotnet-install.sh -o "$TMP/dotnet-install.sh" \
+    && bash "$TMP/dotnet-install.sh" --channel "$NEED" --runtime aspnetcore --install-dir "$DOTNET" </dev/null \
+    && ln -sf "$DOTNET/dotnet" /usr/local/bin/dotnet \
+    && have_runtime \
+    || { echo "Could not install the ASP.NET Core $NEED runtime. Aborting, the running version was not touched."; exit 1; }
+fi
 
 rollback() {
   echo
@@ -84,16 +108,16 @@ rollback() {
   exit 1
 }
 
-echo "==> [3/6] Swap in the new build"
+echo "==> [4/7] Swap in the new build"
 systemctl stop mdm || true
 rm -rf "$APP"; mkdir -p "$APP"
 cp -a "$TMP/app/." "$APP/"
 chown -R www-data:www-data /opt/mdm
 
-echo "==> [4/6] Start the service"
+echo "==> [5/7] Start the service"
 systemctl start mdm
 
-echo "==> [5/6] Health check"
+echo "==> [6/7] Health check"
 ok=0
 for i in $(seq 1 15); do
   sleep 2
@@ -103,7 +127,7 @@ if [[ "$ok" -ne 1 ]]; then rollback; fi
 systemctl is-active --quiet mdm || rollback
 echo "    healthy."
 
-echo "==> [6/6] Prune old snapshots (keep newest $KEEP)"
+echo "==> [7/7] Prune old snapshots (keep newest $KEEP)"
 ls -1dt "$RELEASES"/*/ 2>/dev/null | tail -n +$((KEEP + 1)) | xargs -r rm -rf
 
 echo

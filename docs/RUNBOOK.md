@@ -14,7 +14,7 @@ how to run it, and step-by-step standard operating procedures for everyday tasks
 
 | Layer | What it is |
 |---|---|
-| **Admin console** | ASP.NET Core 8 web app (the dashboard you log into) |
+| **Admin console** | ASP.NET Core 10 web app (the dashboard you log into) |
 | **Database** | SQLite file at `/opt/mdm/data/mdm.db` (PostgreSQL optional) |
 | **Web server** | nginx reverse proxy → the app on `127.0.0.1:5000`, HTTPS via Let's Encrypt |
 | **Android agent** | Kotlin app enrolled as **Device Owner**; reports to the server and runs its commands |
@@ -63,7 +63,7 @@ excluded: they are unlawful covert surveillance and violate device-user privacy.
 | nginx site config | `/etc/nginx/sites-available/mdm` |
 | TLS certificate | `/etc/letsencrypt/live/mdm.primefixel.com/` (auto-renews) |
 | App listens on | `127.0.0.1:5000` (nginx fronts it on 80/443) |
-| .NET runtime | `/opt/dotnet` (ASP.NET Core 8 runtime) |
+| .NET runtime | `/opt/dotnet` (ASP.NET Core 10 runtime) |
 
 ### DNS
 `mdm.primefixel.com` is an **A record in cPanel → Zone Editor** pointing to the VM's public IP
@@ -82,7 +82,7 @@ Once a new build is pushed, upgrade in place on the VM (GCP console → SSH):
 curl -fsSL https://raw.githubusercontent.com/ryaan-race/WebApp/claude/project-thread-5dggm7/deploy/upgrade.sh | sudo bash
 ```
 This **snapshots the current app + database first** (to `/opt/mdm/releases/<timestamp>/`), downloads the
-latest build, restarts, health-checks it, and **automatically rolls back** (binaries *and* database) if the
+latest build, installs the .NET runtime it needs if that is missing (older runtimes stay, for rollback), restarts, health-checks it, and **automatically rolls back** (binaries *and* database) if the
 new build fails to come up. Your data, settings, uploaded APK, logo and certificate are untouched. Keeps the
 last 5 snapshots. To undo the last upgrade manually: `sudo bash upgrade.sh --rollback`.
 

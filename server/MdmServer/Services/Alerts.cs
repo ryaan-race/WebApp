@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 namespace MdmServer.Services;
 
 /// <summary>Creates dashboard alerts and forwards them to the configured channels (webhook: Slack/Teams/generic, and email).</summary>
-public class Alerts(MdmDb db, LiveHub live, IHttpClientFactory http, ILogger<Alerts> log)
+public class Alerts(MdmDb db, LiveHub live, IHttpClientFactory http, SettingsStore store, ILogger<Alerts> log)
 {
     static readonly Dictionary<string, int> Rank = new() { ["info"] = 0, ["warning"] = 1, ["critical"] = 2 };
 
@@ -74,7 +74,7 @@ public class Alerts(MdmDb db, LiveHub live, IHttpClientFactory http, ILogger<Ale
         {
             var port = int.TryParse(Get(SettingKeys.SmtpPort), out var pp) ? pp : 587;
             var user = Get(SettingKeys.SmtpUser);
-            var pass = Get(SettingKeys.SmtpPassword);
+            var pass = await store.Get(SettingKeys.SmtpPassword); // encrypted at rest, so not from the raw dictionary
             var ssl = WantSsl(port, Get(SettingKeys.SmtpUseSsl) == "1");
             var body = line + (device != null ? $"\n\nDevice: {device.Name} ({device.Serial})\nGroup: {device.Group ?? "—"}" : "") + $"\n\nSent by Prime Shield at {DateTime.UtcNow:yyyy-MM-dd HH:mm} UTC.";
             _ = Task.Run(async () =>

@@ -2,7 +2,7 @@
 
 ## 1. Prerequisites on the Windows server
 
-1. IIS with the **ASP.NET Core Hosting Bundle 8.0** installed (download from Microsoft's .NET 8 page; restart IIS afterwards with `iisreset`).
+1. IIS with the **ASP.NET Core Hosting Bundle 10.0** installed (download from Microsoft's .NET 10 page; restart IIS afterwards with `iisreset`).
 2. A DNS name and a **valid HTTPS certificate** (for example `mdm.yourcompany.com`). Android's setup wizard refuses to download the agent over a certificate it doesn't trust, so self-signed certificates do not work for QR enrollment.
 
 ## 2. Build
@@ -101,7 +101,7 @@ Set it up once on the IIS machine:
 
 1. In GitHub: **repo → Settings → Actions → Runners → New self-hosted runner → Windows.** Follow the shown commands to download and configure it. When it asks for labels, add **`mdm`** (so the full set is `self-hosted`, `windows`, `mdm`).
 2. Install it as a service when prompted (`svc install`), so it runs in the background. Run it as an account that can write to `C:\inetpub\WebApp` and manage IIS (or grant those rights).
-3. Make sure the **.NET 8 SDK** is installed on the server (the build runs there).
+3. Make sure the **.NET 10 SDK** is installed on the server (the build runs there).
 4. Optional: set repo **Variables** (`Settings → Secrets and variables → Actions → Variables`) if your paths differ:
    - `MDM_SITE_PATH` (default `C:\inetpub\WebApp`)
    - `MDM_APP_POOL` (default `WebApp`)
