@@ -159,7 +159,9 @@ function modal({ title, body, actions = [], wide = false, onOpen }) {
     root.innerHTML = `<div class="backdrop"><div class="modal ${wide ? 'wide' : ''}" role="dialog" aria-modal="true">
       <header>${esc(title)}</header><div class="body">${body}</div>
       <footer>${actions.map((a, i) => `<button data-i="${i}" class="${a.cls || ''}">${esc(a.label)}</button>`).join('')}</footer></div></div>`;
-    const close = v => { root.innerHTML = ''; resolve(v); };
+    const onKey = e => { if (e.key === 'Escape') close(null); };
+    const close = v => { document.removeEventListener('keydown', onKey); root.innerHTML = ''; resolve(v); };
+    document.addEventListener('keydown', onKey);
     $('.backdrop', root).addEventListener('mousedown', e => { if (e.target.classList.contains('backdrop')) close(null); });
     $$('footer button', root).forEach(b => b.addEventListener('click', async () => {
       const a = actions[+b.dataset.i];
@@ -205,6 +207,27 @@ const ICONS = {
   map: icon('<path d="M9 3L3 5.5v15L9 18l6 3 6-2.5v-15L15 6 9 3z"/><path d="M9 3v15M15 6v15"/>'),
   content: icon('<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M12 18v-6M9 15h6"/>'),
   support: icon('<circle cx="12" cy="12" r="9"/><path d="M9.3 9.2a2.8 2.8 0 0 1 5.2 1.3c0 1.8-2.7 2.3-2.7 4"/><path d="M12 17h.01"/>'),
+  search: icon('<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>'),
+  down: icon('<path d="M6 9l6 6 6-6"/>'),
+  right: icon('<path d="M9 6l6 6-6 6"/>'),
+  check: icon('<path d="M5 12l5 5L20 7"/>'),
+  more: icon('<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/>'),
+  system: icon('<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>'),
+  user: icon('<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>'),
+  users: icon('<circle cx="9" cy="8" r="3.5"/><path d="M2.500 20a6.500 6.500 0 0 1 13 0M16 4.800a3.500 3.500 0 0 1 0 6.400M18.500 14.500a6.500 6.500 0 0 1 3 5.500"/>'),
+  lock: icon('<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>'),
+  sync: icon('<path d="M20 11a8 8 0 0 0-14.500-4L3 9M4 13a8 8 0 0 0 14.500 4L21 15M3 4v5h5M21 20v-5h-5"/>'),
+  message: icon('<path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>'),
+  battery: icon('<rect x="2" y="7" width="17" height="10" rx="2"/><path d="M22 11v2M6 10.500v3"/>'),
+  storage: icon('<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.700 3.600 3 8 3s8-1.300 8-3V5M4 12c0 1.700 3.600 3 8 3s8-1.300 8-3"/>'),
+  root: icon('<path d="M12 3l8 3v6c0 4.500-3.400 8.300-8 9-4.600-.700-8-4.500-8-9V6z"/><path d="M12 8v5M12 16h.01"/>'),
+  bolt: icon('<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>'),
+  wifi: icon('<path d="M2 9a15 15 0 0 1 20 0M5.500 12.500a10 10 0 0 1 13 0M9 16a5 5 0 0 1 6 0M12 19.500h.01"/>'),
+  key: icon('<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3"/>'),
+  mail: icon('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>'),
+  globe: icon('<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c4 5 4 13 0 18M12 3c-4 5-4 13 0 18"/>'),
+  sim: icon('<path d="M7 3h7l4 4v12a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><rect x="8.500" y="11" width="6" height="6" rx="1"/>'),
+  activity: icon('<path d="M3 12h4l3 8 4-16 3 8h4"/>'),
   policydoc: icon('<rect x="8" y="3" width="8" height="4" rx="1"/><path d="M9 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3"/><path d="M9 12h6M9 16h4"/>')
 };
 // Sidebar nav, grouped by section
@@ -213,7 +236,7 @@ const NAV_GROUPS = [
   ['Manage', [['policies', 'Policies'], ['smart-groups', 'Smart groups'], ['broadcast', 'Broadcast'], ['apps', 'Apps'], ['content', 'Content'], ['app-events', 'App activity'], ['schedules', 'Scheduled tasks'], ['enrollment', 'Enrollment']]],
   ['System', [['reports', 'Reports'], ['audit', 'Audit log'], ['dr', 'Disaster recovery'], ['devicepolicy', 'Device-use policy'], ['support', 'Support'], ['settings', 'Settings']]]
 ];
-const navIcon = { overview: 'overview', devices: 'devices', map: 'map', alerts: 'alerts', compliance: 'compliance', geofences: 'geofence', policies: 'policies', 'smart-groups': 'groups', broadcast: 'broadcast', apps: 'apps', content: 'content', 'app-events': 'apps', schedules: 'schedule', enrollment: 'enroll', reports: 'report', audit: 'audit', dr: 'backup', settings: 'settings', support: 'support', devicepolicy: 'policydoc' };
+const navIcon = { overview: 'overview', devices: 'devices', map: 'map', alerts: 'alerts', compliance: 'compliance', geofences: 'geofence', policies: 'policies', 'smart-groups': 'groups', broadcast: 'broadcast', apps: 'apps', content: 'content', 'app-events': 'activity', schedules: 'schedule', enrollment: 'enroll', reports: 'report', audit: 'audit', dr: 'backup', settings: 'settings', support: 'support', devicepolicy: 'policydoc' };
 
 // ---------- auth screens ----------
 async function renderLogin() {
@@ -276,17 +299,81 @@ async function renderLogin() {
   });
 }
 
-// Dark / light theme. Persisted in localStorage; defaults to the OS preference.
-function setTheme(t) {
-  if (t === 'dark') document.documentElement.dataset.theme = 'dark';
-  else delete document.documentElement.dataset.theme;
-  try { localStorage.setItem('mdm.theme', t); } catch { }
+// ---------- shared layout pieces ----------
+/** Page title row. `actions` is ready-made HTML for the buttons on the right. */
+const pageHead = (title, sub, actions = '') => `<div class="page-head"><div><h1>${title}</h1>${sub ? `<div class="sub">${sub}</div>` : ''}</div>${actions ? `<div class="btn-row">${actions}</div>` : ''}</div>`;
+/** A key number with an icon. */
+const kpi = ({ icon: ic, tone = '', value, of, label, href }) => {
+  const inner = `<span class="ic ${tone}">${ic}</span><span><span class="value">${value}${of != null ? `<span class="of"> / ${of}</span>` : ''}</span><span class="label">${label}</span></span>`;
+  return href ? `<a class="kpi" href="${href}">${inner}</a>` : `<div class="kpi">${inner}</div>`;
+};
+/** One line in a card list: icon, title, detail, and something on the right. */
+const listRow = ({ icon: ic, tone = '', title, sub, right = '', href }) => {
+  const inner = `<span class="ic ${tone}">${ic}</span><span class="lr-main"><b>${title}</b>${sub ? `<small>${sub}</small>` : ''}</span>${right}`;
+  return href ? `<a class="list-row" href="${href}">${inner}</a>` : `<div class="list-row">${inner}</div>`;
+};
+/** A button that opens a small menu. Handled by the click listener below. */
+const popMenu = (button, items, cls = '') => `<div class="pop-wrap ${cls}">${button}<div class="pop" hidden>${items}</div></div>`;
+function closePops() {
+  $$('.pop:not([hidden])').forEach(p => { p.hidden = true; const b = $('[data-pop]', p.parentElement); if (b) b.setAttribute('aria-expanded', 'false'); });
 }
-(function applySavedTheme() {
+document.addEventListener('click', e => {
+  const opener = e.target.closest('[data-pop]');
+  if (opener) {
+    const pop = $('.pop', opener.parentElement), open = pop.hidden;
+    closePops();
+    pop.hidden = !open;
+    opener.setAttribute('aria-expanded', String(open));
+    return;
+  }
+  const inside = e.target.closest('.pop');
+  if (!inside || e.target.closest('.pop a, .pop button')) closePops();
+});
+/** True while a dialog or a menu inside the page is open, so automatic redraws wait. */
+const isBusy = () => !!($('#modal-root').innerHTML || $('#view .pop:not([hidden])'));
+
+/**
+ * Splits a long page into sections with a side list (a scrolling row on phones). Every element with
+ * data-sec="key" (space-separated for several) is shown only while that section is open.
+ */
+function sectionNav(view, sections, current, basePath) {
+  const keys = sections.map(s => s[0]);
+  const nav = $('.sec-nav', view);
+  const badge = {};
+  const show = (key, remember = true) => {
+    if (!keys.includes(key)) key = keys[0];
+    $$('[data-sec]', view).forEach(el => { el.hidden = !el.dataset.sec.split(' ').includes(key); });
+    $$('button', nav).forEach(b => { const on = b.dataset.go === key; b.classList.toggle('active', on); if (on) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); });
+    const act = $('button.active', nav);
+    if (act && nav.scrollWidth > nav.clientWidth) nav.scrollLeft = act.offsetLeft - 14;
+    // replaceState does not fire hashchange, so unsaved edits in other sections survive.
+    if (remember) history.replaceState(null, '', `#${basePath}?s=${key}`);
+  };
+  nav.innerHTML = sections.map(([k, label, ic]) => `<button type="button" data-go="${k}">${ic}<span>${label}</span><em hidden></em></button>`).join('');
+  $$('button', nav).forEach(b => { badge[b.dataset.go] = $('em', b); b.addEventListener('click', () => show(b.dataset.go)); });
+  show(current, false);
+  return { show, setBadge: (key, text) => { if (badge[key]) { badge[key].hidden = !text; badge[key].textContent = text || ''; } } };
+}
+
+// Dark / light theme. 'light', 'dark' or 'system' (follow the computer), saved in this browser.
+const darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
+function themePref() {
   let t; try { t = localStorage.getItem('mdm.theme'); } catch { }
-  if (!t) t = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-  if (t === 'dark') document.documentElement.dataset.theme = 'dark';
-})();
+  return t === 'dark' || t === 'light' ? t : 'system';
+}
+function applyTheme() {
+  const pref = themePref(), dark = pref === 'dark' || (pref === 'system' && darkQuery.matches);
+  if (dark) document.documentElement.dataset.theme = 'dark';
+  else delete document.documentElement.dataset.theme;
+  $$('[data-theme-set]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.themeSet === pref)));
+}
+function setTheme(t) {
+  try { localStorage.setItem('mdm.theme', t); } catch { }
+  applyTheme();
+}
+darkQuery.addEventListener('change', applyTheme);
+document.addEventListener('click', e => { const b = e.target.closest('[data-theme-set]'); if (b) setTheme(b.dataset.themeSet); });
+applyTheme();
 
 async function boot() {
   try {
@@ -299,70 +386,133 @@ async function boot() {
   route();
 }
 
+const navVisible = k => (k !== 'audit' || !state.me.allowedGroups) && (!['dr', 'support', 'devicepolicy'].includes(k) || isAdmin()) && (k !== 'broadcast' || canOperate());
+const navGroups = () => NAV_GROUPS.map(([g, items]) => [g, items.filter(([k]) => navVisible(k))]).filter(([, items]) => items.length);
+
 function renderShell() {
+  const initial = esc((state.me.displayName || '?').trim().charAt(0).toUpperCase());
+  const themeItem = (key, label, ic) => `<button type="button" data-theme-set="${key}">${ic}<span>${label}</span><i class="tick">${ICONS.check}</i></button>`;
+  const alertCount = '<em class="count" data-alert-count hidden></em>';
   $('#app').innerHTML = `<div class="shell">
-    <header class="topbar">
-      <button class="icon-btn" id="menu-btn" aria-label="Open menu" aria-expanded="false">${ICONS.menu}</button>
-      <div class="topbar-brand">${brandMark('sm')}<span>${esc(brandName())}</span></div>
-    </header>
     <aside class="side" id="side">
       <div class="brand">${brandMark()}<div class="brand-txt">${esc(brandName())}<small id="org-name">${esc(state.org)}</small></div>
-        <button class="icon-btn-sm side-hide-btn" id="side-toggle" title="Hide sidebar (Ctrl+B)" aria-label="Hide sidebar">${ICONS.sidebar}</button>
         <button class="icon-btn drawer-close" id="menu-close" aria-label="Close menu">${ICONS.close}</button></div>
-      <nav class="nav">${NAV_GROUPS.map(([g, items]) => {
-        const vis = items.filter(([k]) => (k !== 'audit' || !state.me.allowedGroups) && (k !== 'dr' || isAdmin()) && (k !== 'support' || isAdmin()) && (k !== 'devicepolicy' || isAdmin()) && (k !== 'broadcast' || canOperate()));
-        if (!vis.length) return '';
-        return `<div class="nav-group">${g}</div>` + vis.map(([k, l]) => `<a href="#/${k}" data-nav="${k}" title="${l}">${ICONS[navIcon[k]]}<span class="nav-lbl">${l}</span>${k === 'alerts' ? '<em class="count" id="alert-count" hidden></em>' : ''}</a>`).join('');
-      }).join('')}</nav>
-      <div class="side-foot">
-        <span class="live" id="live" title="Live updates"><i></i><span class="live-lbl">Connecting…</span></span>
-        <div class="user-card">
-          <div class="avatar" aria-hidden="true">${esc((state.me.displayName || '?').trim().charAt(0).toUpperCase())}</div>
-          <div class="user-meta"><b>${esc(state.me.displayName)}</b><small>${esc(state.me.role)}${state.me.allowedGroups ? ` · ${esc(state.me.allowedGroups)}` : ''}</small></div>
-          <button class="icon-btn-sm" id="logout" title="Sign out" aria-label="Sign out">${ICONS.logout}</button>
-        </div>
-        <button class="theme-btn" id="theme-btn" title="Toggle dark mode" aria-label="Toggle dark mode">
-          <span class="ci sun-ic">${ICONS.sun}</span><span class="ci moon-ic">${ICONS.moon}</span><span class="lbl">Dark mode</span></button>
-      </div>
+      <nav class="nav" aria-label="Main">${navGroups().map(([g, items]) => `<div class="nav-group">${g}</div>` + items.map(([k, l]) =>
+        `<a href="#/${k}" data-nav="${k}">${ICONS[navIcon[k]]}<span class="nav-lbl">${l}</span>${k === 'alerts' ? alertCount : ''}</a>`).join('')).join('')}</nav>
     </aside>
     <div class="side-scrim" id="side-scrim"></div>
-    <button class="side-show-btn" id="side-show" title="Show sidebar (Ctrl+B)" aria-label="Show sidebar">${ICONS.sidebar}</button>
-    <main class="main" id="view"></main></div>`;
-  const setDrawer = open => { document.body.classList.toggle('drawer-open', open); const b = $('#menu-btn'); if (b) b.setAttribute('aria-expanded', open ? 'true' : 'false'); };
+    <div class="content">
+      <header class="topbar">
+        <button class="icon-btn" id="menu-btn" aria-label="Open menu" aria-expanded="false">${ICONS.menu}</button>
+        <button class="icon-btn" id="side-toggle">${ICONS.sidebar}</button>
+        <a class="topbar-brand" href="#/overview">${brandMark('sm')}<span>${esc(brandName())}</span></a>
+        <div class="crumbs" id="crumbs"></div>
+        <button class="search-btn" id="search-btn">${ICONS.search}<span>Search devices and pages</span><kbd>${/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ K' : 'Ctrl K'}</kbd></button>
+        <span class="live" id="live" title="Live updates"><i></i><span class="live-lbl">Connecting…</span></span>
+        ${popMenu(`<button class="icon-btn" id="theme-btn" data-pop aria-expanded="false" title="Theme" aria-label="Theme"><span class="sun-ic">${ICONS.sun}</span><span class="moon-ic">${ICONS.moon}</span></button>`,
+          `<div class="pop-title">Theme</div>${themeItem('light', 'Light', ICONS.sun)}${themeItem('dark', 'Dark', ICONS.moon)}${themeItem('system', 'Use system setting', ICONS.system)}`)}
+        <a class="icon-btn" href="#/alerts" title="Alerts" aria-label="Alerts">${ICONS.alerts}${alertCount}</a>
+        <span class="topbar-sep"></span>
+        ${popMenu(`<button class="user-btn" id="user-btn" data-pop aria-expanded="false" aria-label="Your account"><span class="avatar" aria-hidden="true">${initial}</span><span class="user-meta"><b>${esc(state.me.displayName)}</b><small>${esc(state.me.role)}</small></span>${ICONS.down}</button>`,
+          `<div class="pop-user"><b>${esc(state.me.displayName)}</b><small>${esc(state.me.role)}${state.me.allowedGroups ? ` · ${esc(state.me.allowedGroups)}` : ''}</small></div>
+          <a href="#/settings?s=account">${ICONS.user}<span>Your account</span></a>
+          <button type="button" id="user-tour">${ICONS.support}<span>Take a tour</span></button>
+          <button type="button" id="logout">${ICONS.logout}<span>Sign out</span></button>`)}
+      </header>
+      <main class="main" id="view"></main>
+    </div>
+    <nav class="tabbar" aria-label="Shortcuts">${[['overview', 'Overview'], ['devices', 'Devices'], ['map', 'Map'], ['alerts', 'Alerts']].map(([k, l]) =>
+      `<a href="#/${k}" data-tab="${k}">${ICONS[navIcon[k]]}<span>${l}</span>${k === 'alerts' ? alertCount : ''}</a>`).join('')}<button type="button" id="tab-more">${ICONS.more}<span>More</span></button></nav>
+  </div>`;
   $('#menu-btn').addEventListener('click', () => setDrawer(true));
+  $('#tab-more').addEventListener('click', () => setDrawer(true));
   $('#menu-close').addEventListener('click', () => setDrawer(false));
   $('#side-scrim').addEventListener('click', () => setDrawer(false));
   $('.nav').addEventListener('click', e => { if (e.target.closest('a')) setDrawer(false); });
-  window.addEventListener('keydown', e => { if (e.key === 'Escape') setDrawer(false); });
-  document.body.classList.remove('side-collapsed'); // retired: rail-collapse replaced by full hide below
-  // Full show/hide of the sidebar (ChatGPT-style), with a Ctrl+B / Cmd+B shortcut.
-  const setHidden = h => {
-    document.body.classList.toggle('side-hidden', h);
-    try { localStorage.setItem('mdm.sideHidden', h ? '1' : '0'); } catch { }
-    const t = $('#side-toggle'); if (t) { t.setAttribute('aria-label', h ? 'Show sidebar' : 'Hide sidebar'); t.title = (h ? 'Show sidebar' : 'Hide sidebar') + ' (Ctrl+B)'; }
-  };
-  let sideHidden = false; try { sideHidden = localStorage.getItem('mdm.sideHidden') === '1'; } catch { }
-  setHidden(sideHidden);
-  $('#side-toggle').addEventListener('click', () => setHidden(!document.body.classList.contains('side-hidden')));
-  $('#side-show').addEventListener('click', () => setHidden(false));
-  window.addEventListener('keydown', e => {
-    if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || (e.key !== 'b' && e.key !== 'B')) return;
-    const el = e.target, tag = (el && el.tagName) || '';
-    if (/^(INPUT|TEXTAREA|SELECT)$/.test(tag) || (el && el.isContentEditable)) return;
-    e.preventDefault();
-    if (window.matchMedia('(max-width:820px)').matches) setDrawer(!document.body.classList.contains('drawer-open'));
-    else setHidden(!document.body.classList.contains('side-hidden'));
-  });
-  const tb = $('#theme-btn');
-  if (tb) {
-    const sync = () => { const dark = document.documentElement.dataset.theme === 'dark'; tb.querySelector('.lbl').textContent = dark ? 'Light mode' : 'Dark mode'; tb.title = dark ? 'Switch to light mode' : 'Switch to dark mode'; };
-    sync();
-    tb.addEventListener('click', () => { setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'); sync(); });
-  }
+  $('#side-toggle').addEventListener('click', () => setSideHidden(!document.body.classList.contains('side-hidden')));
+  $('#search-btn').addEventListener('click', openSearch);
+  $('#user-tour').addEventListener('click', () => startTour());
   $('#logout').addEventListener('click', async () => { stopLive(); await api('/api/auth/logout', { method: 'POST' }); state.me = null; renderLogin(); });
+  let hidden = false; try { hidden = localStorage.getItem('mdm.sideHidden') === '1'; } catch { }
+  setSideHidden(hidden);
+  applyTheme();
   startLive();
   refreshAlertCount();
   maybeAutoTour();
+}
+function setDrawer(open) {
+  document.body.classList.toggle('drawer-open', open);
+  const b = $('#menu-btn'); if (b) b.setAttribute('aria-expanded', String(open));
+}
+/** Full show/hide of the sidebar on desktop, remembered in this browser. */
+function setSideHidden(h) {
+  document.body.classList.toggle('side-hidden', h);
+  try { localStorage.setItem('mdm.sideHidden', h ? '1' : '0'); } catch { }
+  const t = $('#side-toggle'), label = h ? 'Show sidebar' : 'Hide sidebar';
+  if (t) { t.setAttribute('aria-label', label); t.title = label + ' (Ctrl+B)'; }
+}
+// Keyboard shortcuts. Registered once, because renderShell runs again after branding changes.
+window.addEventListener('keydown', e => {
+  if (!state.me || !$('.shell')) return;
+  if (e.key === 'Escape') { setDrawer(false); closePops(); return; }
+  if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+  const key = e.key.toLowerCase();
+  if (key === 'k') { e.preventDefault(); if (!$('#modal-root').innerHTML) openSearch(); return; }
+  const el = e.target;
+  if (key !== 'b' || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName || '') || el.isContentEditable) return;
+  e.preventDefault();
+  if (window.matchMedia('(max-width:820px)').matches) setDrawer(!document.body.classList.contains('drawer-open'));
+  else setSideHidden(!document.body.classList.contains('side-hidden'));
+});
+/** Where you are, in the top bar. `parent` is [label, href]. */
+function setCrumbs(parent, label) {
+  const el = $('#crumbs'); if (!el) return;
+  el.innerHTML = `${parent ? (parent[1] ? `<a href="${parent[1]}">${esc(parent[0])}</a>` : `<span>${esc(parent[0])}</span>`) + '<span aria-hidden="true">/</span>' : ''}<b>${esc(label)}</b>`;
+}
+
+/** Search box over pages and devices (Ctrl+K). */
+function openSearch() {
+  if ($('#search-pop')) return;
+  const pages = navGroups().flatMap(([g, items]) => items.map(([k, l]) => ({ href: '#/' + k, icon: ICONS[navIcon[k]], title: l, sub: g })));
+  const back = document.activeElement;
+  const root = document.createElement('div');
+  root.id = 'search-pop'; root.className = 'backdrop search-pop';
+  root.innerHTML = `<div class="search-box" role="dialog" aria-modal="true" aria-label="Search">
+    <div class="search-in">${ICONS.search}<input type="text" placeholder="Device name, serial, IMEI, owner, or a page" aria-label="Search" autocomplete="off" spellcheck="false"><button class="small" type="button" data-x>Close</button></div>
+    <div class="search-res"></div></div>`;
+  document.body.appendChild(root);
+  const input = $('input', root), res = $('.search-res', root);
+  let sel = 0, timer, seq = 0;
+  const close = () => { clearTimeout(timer); seq++; root.remove(); if (back && back.isConnected) back.focus(); };
+  const mark = () => $$('a', res).forEach((a, i) => { a.classList.toggle('active', i === sel); if (i === sel) a.scrollIntoView({ block: 'nearest' }); });
+  const draw = (devices, note) => {
+    const q = input.value.trim().toLowerCase();
+    const hits = pages.filter(p => !q || p.title.toLowerCase().includes(q));
+    const item = p => `<a href="${p.href}">${p.icon}<span><b>${esc(p.title)}</b>${p.sub ? `<small>${esc(p.sub)}</small>` : ''}</span></a>`;
+    res.innerHTML = (devices.length ? `<div class="search-h">Devices</div>` + devices.map(d => item({ href: '#/devices/' + d.id, icon: ICONS.devices, title: d.name,
+      sub: [[d.manufacturer, d.model].filter(Boolean).join(' '), d.group, d.ownerName].filter(Boolean).join(' · ') })).join('') : '')
+      + (hits.length ? '<div class="search-h">Pages</div>' + hits.map(item).join('') : '')
+      + (!devices.length && !hits.length ? `<p class="empty">${note || 'Nothing found.'}</p>` : '');
+    sel = 0; mark();
+  };
+  input.addEventListener('input', () => {
+    clearTimeout(timer);
+    const q = input.value.trim(), mine = ++seq;
+    draw([], q ? 'Searching devices…' : '');
+    if (q) timer = setTimeout(async () => {
+      try { const list = await api('/api/devices?' + new URLSearchParams({ search: q })); if (mine === seq) draw(list.slice(0, 8)); }
+      catch (e) { if (mine === seq) draw([], 'Device search failed.'); fail(e); }
+    }, 180);
+  });
+  root.addEventListener('keydown', e => {
+    const n = $$('a', res).length;
+    if (e.key === 'Escape') { e.stopPropagation(); close(); }
+    else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && n) { e.preventDefault(); sel = (sel + (e.key === 'ArrowDown' ? 1 : n - 1)) % n; mark(); }
+    else if (e.key === 'Enter' && e.target === input) { e.preventDefault(); const a = $$('a', res)[sel]; if (a) { close(); go(a.getAttribute('href').slice(1)); } }
+  });
+  root.addEventListener('mousedown', e => { if (e.target === root) close(); });
+  root.addEventListener('click', e => { if (e.target.closest('a, [data-x]')) close(); });
+  draw([]); input.focus();
 }
 
 // ---------- live updates (Server-Sent Events) ----------
@@ -378,7 +528,7 @@ function startLive() {
     clearTimeout(timer);
     timer = setTimeout(() => {
       if (alert) refreshAlertCount();
-      if (state.liveRefresh && !document.hidden && !$('#modal-root').innerHTML) state.liveRefresh().catch(() => { });
+      if (state.liveRefresh && !document.hidden && !isBusy()) state.liveRefresh().catch(() => { });
     }, 400);
   };
   ['device', 'command', 'policy', 'geofence'].forEach(t => es.addEventListener(t, ev => {
@@ -395,9 +545,8 @@ function stopLive() { if (state.live) { state.live.close(); state.live = null; }
 async function refreshAlertCount() {
   try {
     const list = await api('/api/alerts');
-    const el = $('#alert-count'); if (!el) return;
     const n = list.filter(a => a.severity !== 'info').length;
-    el.hidden = n === 0; el.textContent = n > 99 ? '99+' : n;
+    $$('[data-alert-count]').forEach(el => { el.hidden = n === 0; el.textContent = n > 99 ? '99+' : n; });
   } catch { }
 }
 
@@ -412,7 +561,11 @@ async function route() {
   const hash = location.hash.replace(/^#/, '') || '/overview';
   const [path, query] = hash.split('?');
   const params = new URLSearchParams(query || '');
-  $$('.nav a').forEach(a => a.classList.toggle('active', path.startsWith('/' + a.dataset.nav)));
+  const section = path.split('/')[1];
+  $$('.nav a').forEach(a => { const on = a.dataset.nav === section; a.classList.toggle('active', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+  const tabs = $$('.tabbar a'); tabs.forEach(a => a.classList.toggle('active', a.dataset.tab === section));
+  $('#tab-more') && $('#tab-more').classList.toggle('active', !tabs.some(a => a.classList.contains('active')));
+  for (const [g, items] of NAV_GROUPS) for (const [k, l] of items) if (k === section) setCrumbs([g], l);
   for (const [re, fn] of routes) {
     const m = path.match(re);
     if (m) {
@@ -454,7 +607,7 @@ startLabelObserver();
 function autoRefresh(fn, ms = 60000, filter = null) {
   state.liveRefresh = fn; state.liveFilter = filter;
   clearInterval(state.refreshTimer);
-  state.refreshTimer = setInterval(() => { if (!document.hidden && !$('#modal-root').innerHTML) fn().catch(() => { }); }, ms);
+  state.refreshTimer = setInterval(() => { if (!document.hidden && !isBusy()) fn().catch(() => { }); }, ms);
 }
 
 const sevBadge = s => `<span class="badge ${{ critical: 'bad', warning: 'warn', info: 'info' }[s] || ''}">${esc(s)}</span>`;
@@ -578,86 +731,65 @@ on('/devicepolicy', async view => {
 });
 
 // ---------- overview ----------
+// The checks behind the "Needs attention" list. Devices uses the same keys as ?status= filters.
+const ATTENTION = [
+  ['lost', 'Lost mode is on', 'bad', 'geofence', d => d.lostMode],
+  ['rooted', 'Rooted or tampered', 'bad', 'root', d => d.isRooted],
+  ['noncompliant', 'Not compliant', 'warn', 'compliance', d => !d.compliant],
+  ['lowbattery', 'Low battery, under 20%', 'warn', 'battery', d => d.batteryLevel != null && d.batteryLevel < 20 && !d.charging],
+  ['lowstorage', 'Low storage, under 10% free', 'warn', 'storage', d => d.storageTotal > 0 && d.storageFree * 10 < d.storageTotal]
+];
+const ALERT_TONE = { critical: 'bad', warning: 'warn', info: '' };
+const alertIcon = a => /root|tamper/i.test(a.title) ? ICONS.root : /^(entered|left) |lost|locat/i.test(a.title) ? ICONS.geofence : /enroll/i.test(a.title) ? ICONS.devices
+  : /\bsim\b/i.test(a.title) ? ICONS.sim : /compliant|patch|passcode|encrypt/i.test(a.title) ? ICONS.compliance : ICONS.alerts;
+
 on('/overview', async view => {
   const draw = async () => {
-    const s = await api('/api/dashboard/summary');
-    const bars = (rows, key) => {
+    const [s, devices] = await Promise.all([api('/api/dashboard/summary'), api('/api/devices')]);
+    const bars = (rows, key, prefix = '') => {
       const max = Math.max(1, ...rows.map(r => r.count));
-      return rows.length ? rows.map(r => `<div class="bar-row"><span>${esc(r[key])}</span><div class="track"><i style="width:${r.count * 100 / max}%"></i></div><span>${r.count}</span></div>`).join('')
+      return rows.length ? rows.map(r => `<div class="bar-row"><span title="${esc(r[key])}">${/^\d/.test(r[key]) ? prefix : ''}${esc(r[key])}</span><div class="track"><i style="width:${r.count * 100 / max}%"></i></div><span>${r.count}</span></div>`).join('')
         : '<p class="muted">No devices yet.</p>';
     };
-    const tIc = {
-      battery: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="16" height="10" rx="2"/><line x1="22" y1="11" x2="22" y2="13"/></svg>',
-      storage: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.7 4 3 9 3s9-1.3 9-3V5"/><path d="M3 12c0 1.7 4 3 9 3s9-1.3 9-3"/></svg>',
-      bolt: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M13 2 4 14h6l-1 8 9-12h-6l1-8z"/></svg>',
-      kiosk: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><line x1="8" y1="20" x2="16" y2="20"/><line x1="12" y1="16" x2="12" y2="20"/></svg>',
-      offline: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><line x1="8" y1="12" x2="16" y2="12"/></svg>',
-      cmd: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 7 10 12 4 17"/><line x1="12" y1="17" x2="20" y2="17"/></svg>',
-      root: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 3 6v6c0 5 3.5 8 9 10 5.5-2 9-5 9-10V6l-9-4z"/><line x1="12" y1="9" x2="12" y2="13"/><circle cx="12" cy="16" r=".6" fill="currentColor"/></svg>',
-      dot: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="6"/></svg>',
-    };
-    const tile = (o) => {
-      const inner = `<div class="tp"><div class="label">${o.label}</div><div class="ic">${o.icon}</div></div>
-        <div class="value">${o.value}${o.of != null ? `<span class="of"> / ${o.of}</span>` : ''}</div>
-        ${o.trend ? `<div class="trend ${o.trendDir || ''}">${o.trend}</div>` : ''}`;
-      return `<div class="tile ${o.cls || ''}">${o.href ? `<a href="${o.href}">${inner}</a>` : inner}</div>`;
-    };
     const total = s.total, pct = total ? Math.round(s.online * 100 / total) : 0;
-    const onPct = total ? s.online * 100 / total : 0, offPct = total ? s.offline * 100 / total : 0;
+    const issues = ATTENTION.map(([key, title, tone, ic, test]) => ({ key, title, tone, ic, hits: devices.filter(test) })).filter(x => x.hits.length);
+    const names = hits => hits.length === 1 ? hits[0].name : hits.length === 2 ? `${hits[0].name} and ${hits[1].name}` : `${hits[0].name} and ${hits.length - 1} more`;
+    const headline = !total ? 'No devices yet' : pct === 100 ? 'Every device is online' : pct >= 75 ? 'Most of the fleet is online' : pct ? `${s.offline} of ${total} devices are offline` : 'Every device is offline';
+    const detail = !total ? 'Enroll your first phone to see its health here.'
+      : `${s.online} of ${total} phone${total === 1 ? ' is' : 's are'} online. ${issues.length ? `${issues.length} kind${issues.length === 1 ? '' : 's'} of problem need${issues.length === 1 ? 's' : ''} your attention.` : 'Nothing needs your attention.'}`;
     view.innerHTML = `
-      <div class="page-head"><div><h1>Overview</h1><div class="sub">${esc(state.org)} · fleet status right now</div></div>
-        <div class="btn-row"><button class="btn" id="take-tour">Take a tour</button>${adminOnly('<a class="btn primary" href="#/enrollment">+ Enroll a device</a>')}</div></div>
+      ${pageHead('Overview', `${esc(state.org)} fleet status, right now`, `<button id="take-tour">Take a tour</button>${adminOnly('<a class="btn primary" href="#/enrollment">+ Enroll a device</a>')}`)}
       <div class="hero">
-        <div class="hero-l">
-          <div class="cap">FLEET HEALTH</div>
-          <div class="gauge">
-            <div class="ring" style="background:conic-gradient(#39e0a0 0 ${pct}%, rgba(255,255,255,.14) ${pct}% 100%)"><div class="in"><b>${total ? pct + '%' : '—'}</b><small>healthy</small></div></div>
-            <div class="hero-stats">
-              <div class="hs"><i style="background:#39e0a0"></i>Online<b>${s.online} / ${total}</b></div>
-              <div class="hs"><i style="background:#ffb547"></i>Not compliant<b>${s.nonCompliant}</b></div>
-              <div class="hs"><i style="background:#f0483b"></i>Open alerts<b>${s.openAlerts}</b></div>
-              <div class="hs"><i style="background:#8b7cff"></i>Pending commands<b>${s.pendingCommands}</b></div>
-            </div>
-          </div>
-        </div>
-        <div class="hero-r">
-          <div class="cap">FLEET COMPOSITION</div>
-          <div class="comp-bar">${total ? `<span style="width:${onPct}%;background:#39e0a0"></span><span style="width:${offPct}%;background:#5a6a85"></span>` : '<span style="width:100%;background:rgba(255,255,255,.12)"></span>'}</div>
-          <div class="comp-legend">
-            <span class="cl"><i style="background:#39e0a0"></i>Online <b>${s.online}</b></span>
-            <span class="cl"><i style="background:#5a6a85"></i>Offline <b>${s.offline}</b></span>
-          </div>
-          <div class="hero-foot">
-            <div class="hf"><b>${s.enrolledLast24h}</b><span>Enrolled · 24h</span></div>
-            <div class="hf"><b>${s.pushEnabled}/${total}</b><span>Instant push</span></div>
-            <div class="hf"><b>${s.kiosk}</b><span>Kiosk mode</span></div>
-          </div>
+        <div class="ring" style="background:conic-gradient(#39d79b 0 ${pct}%, rgba(255,255,255,.16) ${pct}% 100%)"><div class="in"><b>${total ? pct + '%' : '—'}</b><small>online</small></div></div>
+        <div class="hero-txt"><h2>${headline}</h2><p>${detail}</p></div>
+        <div class="hero-comp">
+          <div class="comp-bar">${s.online ? `<span style="flex:${s.online};background:#39d79b"></span>` : ''}${s.offline ? `<span style="flex:${s.offline};background:#7484a3"></span>` : ''}</div>
+          <div class="comp-legend"><span class="cl"><i style="background:#39d79b"></i>Online <b>${s.online}</b></span><span class="cl"><i style="background:#7484a3"></i>Offline <b>${s.offline}</b></span>
+            <span class="cl">Instant push <b>${s.pushEnabled}/${total}</b></span><span class="cl">Kiosk <b>${s.kiosk}</b></span></div>
         </div>
       </div>
-      <div class="tiles">
-        ${tile({ label: 'Managed devices', value: total, icon: ICONS.devices, href: '#/devices', trend: s.enrolledLast24h ? `▲ ${s.enrolledLast24h} in last 24h` : 'no change', trendDir: s.enrolledLast24h ? 'up' : '' })}
-        ${tile({ label: 'Online', value: s.online, of: total, cls: 'ok', icon: tIc.dot, href: '#/devices?status=online', trend: `${pct}% reachable`, trendDir: 'up' })}
-        ${tile({ label: 'Offline', value: s.offline, icon: tIc.offline, href: '#/devices?status=offline' })}
-        ${tile({ label: 'Not compliant', value: s.nonCompliant, cls: s.nonCompliant ? 'warn' : '', icon: ICONS.compliance, href: '#/devices?status=noncompliant', trend: s.nonCompliant ? 'needs policy' : 'all compliant', trendDir: s.nonCompliant ? 'down' : '' })}
-        ${tile({ label: 'Low battery (&lt;20%)', value: s.lowBattery, cls: s.lowBattery ? 'bad' : '', icon: tIc.battery, trend: s.lowBattery ? 'charge soon' : 'all healthy', trendDir: s.lowBattery ? 'down' : '' })}
-        ${tile({ label: 'Low storage (&lt;10%)', value: s.lowStorage, cls: s.lowStorage ? 'warn' : '', icon: tIc.storage, trend: s.lowStorage ? '&lt;10% free' : 'ample space', trendDir: s.lowStorage ? 'down' : '' })}
-        ${tile({ label: 'Open alerts', value: s.openAlerts, cls: s.openAlerts ? 'warn' : '', icon: ICONS.alerts, href: '#/alerts' })}
-        ${tile({ label: 'Lost mode', value: s.lostMode, cls: s.lostMode ? 'bad' : '', icon: ICONS.map, href: '#/devices?status=lost' })}
-        ${tile({ label: 'Rooted', value: s.rooted, cls: s.rooted ? 'bad' : '', icon: tIc.root })}
-        ${tile({ label: 'Kiosk mode', value: s.kiosk, icon: tIc.kiosk })}
-        ${tile({ label: 'Instant push', value: s.pushEnabled, of: total, icon: tIc.bolt })}
-        ${tile({ label: 'Pending commands', value: s.pendingCommands, icon: tIc.cmd })}
+      <div class="kpis">
+        ${kpi({ icon: ICONS.devices, value: total, label: `Managed devices${s.enrolledLast24h ? `, ${s.enrolledLast24h} new today` : ''}`, href: '#/devices' })}
+        ${kpi({ icon: ICONS.compliance, tone: s.nonCompliant ? 'warn' : 'ok', value: total - s.nonCompliant, of: total, label: 'Compliant', href: s.nonCompliant ? '#/devices?status=noncompliant' : '#/compliance' })}
+        ${kpi({ icon: ICONS.alerts, tone: s.openAlerts ? 'warn' : 'ok', value: s.openAlerts, label: 'Open alerts', href: '#/alerts' })}
+        ${kpi({ icon: ICONS.sync, value: s.pendingCommands, label: 'Pending commands' })}
       </div>
-      <div class="grid cols-3">
-        <div class="panel"><h2>Android versions</h2><div class="bars">${bars(s.byAndroidVersion, 'version')}</div></div>
+      <div class="grid cols-main">
+        <div class="panel list"><div class="panel-head"><h2>Needs attention</h2><a href="#/devices">View devices</a></div>
+          ${issues.map(x => listRow({ icon: ICONS[x.ic], tone: x.tone, title: x.title, sub: esc(names(x.hits)),
+            right: `<span class="lr-num">${x.hits.length}</span>${ICONS.right}`, href: x.hits.length === 1 ? `#/devices/${x.hits[0].id}` : `#/devices?status=${x.key}` })).join('')
+            || `<p class="empty">${total ? 'All clear. No device needs attention.' : 'Nothing to show until a phone is enrolled.'}</p>`}</div>
+        <div class="panel list"><div class="panel-head"><h2>Recent alerts</h2><a href="#/alerts">All alerts</a></div>
+          ${s.recentAlerts.slice(0, 5).map(a => { const d = devices.find(x => x.id === a.deviceId); return listRow({ icon: alertIcon(a), tone: ALERT_TONE[a.severity] || '', title: esc(a.title), sub: esc(d ? d.name : a.severity),
+            right: `<time>${ago(a.at)}</time>`, href: d ? `#/devices/${d.id}` : '#/alerts' }); }).join('') || '<p class="empty">No alerts.</p>'}</div>
+      </div>
+      <div class="grid ${s.recentActivity.length ? 'cols-3' : 'cols-2'}">
+        <div class="panel"><h2>Android versions</h2><div class="bars">${bars(s.byAndroidVersion, 'version', 'Android ')}</div></div>
         <div class="panel"><h2>Models</h2><div class="bars">${bars(s.byModel, 'model')}</div></div>
-        <div class="panel"><h2>Recent alerts</h2><ul class="activity">${s.recentAlerts.map(a =>
-          `<li><span>${sevBadge(a.severity)} ${esc(a.title)}</span><time>${ago(a.at)}</time></li>`).join('') || '<li class="muted">No alerts.</li>'}</ul>
-          <a href="#/alerts">All alerts</a></div>
-      </div>
-      ${s.recentActivity.length ? `<div class="panel"><h2>Recent admin activity</h2><ul class="activity">${s.recentActivity.map(a =>
-          `<li><span><b>${esc(a.actor)}</b> ${esc(a.action)}${a.target ? ` · ${esc(a.target)}` : ''}</span><time>${ago(a.at)}</time></li>`).join('')}</ul></div>` : ''}`;
-    $('#take-tour') && $('#take-tour').addEventListener('click', () => startTour());
+        ${s.recentActivity.length ? `<div class="panel list"><div class="panel-head"><h2>Admin activity</h2><a href="#/audit">Audit log</a></div>
+          ${s.recentActivity.slice(0, 4).map(a => `<div class="list-row"><span class="lr-main"><b>${esc(a.action)}</b><small>${esc(a.actor)}${a.target ? ` · ${esc(a.target)}` : ''}</small></span><time>${ago(a.at)}</time></div>`).join('')}</div>` : ''}
+      </div>`;
+    $('#take-tour').addEventListener('click', () => startTour());
   };
   await draw();
   autoRefresh(draw);
@@ -666,34 +798,40 @@ on('/overview', async view => {
 // ---------- devices ----------
 on('/devices', async (view, params) => {
   const [groups, policies, tags] = await Promise.all([api('/api/devices/groups'), api('/api/policies'), api('/api/devices/tags')]);
-  const status = params.get('status') || '';
+  let status = params.get('status') || '';
+  const FILTERS = [['', 'All', () => true], ['online', 'Online', d => d.online], ['offline', 'Offline', d => !d.online],
+    ...ATTENTION.map(([k, , , , test]) => [k, { lost: 'Lost mode', rooted: 'Rooted', noncompliant: 'Not compliant', lowbattery: 'Low battery', lowstorage: 'Low storage' }[k], test])];
   view.innerHTML = `
-    <div class="page-head"><div><h1>Devices</h1><div class="sub" id="dev-count"></div></div>
-      <div class="btn-row">${adminOnly('<button class="btn" id="add-demo" title="Add a realistic sample device to explore the console">+ Demo device</button><button class="btn ghost" id="clear-demo" hidden>Remove demo devices</button>')}${adminOnly('<a class="btn primary" href="#/enrollment">+ Enroll a device</a>')}</div></div>
+    ${pageHead('Devices', '<span id="dev-count">Loading…</span>', `${adminOnly('<button class="ghost" id="clear-demo" hidden>Remove demo devices</button><button id="add-demo" title="Add a realistic sample device to explore the console">+ Demo device</button><a class="btn primary" href="#/enrollment">+ Enroll a device</a>')}`)}
     <div class="panel flush">
+      <div class="tabs in-panel" id="status" role="group" aria-label="Filter by status"></div>
       <div class="toolbar">
-        <input type="search" id="q" placeholder="Search name, serial, IMEI, model…" value="${esc(params.get('search') || '')}">
-        <select id="status">
-          ${[['', 'All active'], ['online', 'Online'], ['offline', 'Offline'], ['noncompliant', 'Not compliant'], ['lost', 'Lost mode'], ['retired', 'Retired / wiped']]
-            .map(([v, l]) => `<option value="${v}" ${v === status ? 'selected' : ''}>${l}</option>`).join('')}
-        </select>
-        <select id="group"><option value="">All groups</option>${groups.map(g => `<option>${esc(g)}</option>`).join('')}</select>
-        ${tags.length ? `<select id="tag"><option value="">All tags</option>${tags.map(t => `<option>${esc(t)}</option>`).join('')}</select>` : ''}
+        <input type="search" id="q" aria-label="Search devices" placeholder="Search name, serial, IMEI, model…" value="${esc(params.get('search') || '')}">
+        <select id="group" aria-label="Group"><option value="">All groups</option>${groups.map(g => `<option>${esc(g)}</option>`).join('')}</select>
+        ${tags.length ? `<select id="tag" aria-label="Tag"><option value="">All tags</option>${tags.map(t => `<option>${esc(t)}</option>`).join('')}</select>` : ''}
       </div>
       <div class="bulkbar" id="bulk" hidden></div>
-      <table class="cardtable"><thead><tr>${operatorOnly('<th style="width:30px"><input type="checkbox" id="all" aria-label="Select all devices"></th>')}<th>Device</th><th>Status</th><th>Battery</th><th>Storage</th><th>Policy</th><th>Android</th><th>Last seen</th></tr></thead>
-      <tbody id="rows">${skelRows(operatorOnly('x') ? 8 : 7, 6)}</tbody></table>
+      <div class="table-wrap"><table class="cardtable devtable"><thead><tr>${operatorOnly('<th style="width:30px"><input type="checkbox" id="all" aria-label="Select all devices"></th>')}<th>Device</th><th>Status</th><th>Battery</th><th>Storage</th><th>Policy</th><th>Android</th><th>Last seen</th></tr></thead>
+      <tbody id="rows">${skelRows(operatorOnly('x') ? 8 : 7, 6)}</tbody></table></div>
     </div>`;
   const selected = new Set();
   let devices = [];
   const load = async () => {
-    const qs = new URLSearchParams({ search: $('#q').value, status: $('#status').value, group: $('#group').value, tag: ($('#tag') ? $('#tag').value : '') });
-    devices = await api('/api/devices?' + qs);
+    // Statuses are filtered here rather than on the server, so every tab can show its count.
+    const qs = new URLSearchParams({ search: $('#q').value, status: status === 'retired' ? 'retired' : '', group: $('#group').value, tag: ($('#tag') ? $('#tag').value : '') });
+    const found = await api('/api/devices?' + qs);
+    if (!$('#rows')) return;
+    const retired = status === 'retired', filter = FILTERS.find(f => f[0] === status) || FILTERS[0];
+    devices = retired ? found : found.filter(filter[2]);
+    // Rare states get a tab only while a device is in them (or while selected).
+    const shown = FILTERS.map(([k, l, test]) => [k, l, retired ? null : found.filter(test).length]).filter(([k, , c]) => ['', 'online', 'offline', 'noncompliant'].includes(k) || c || k === status);
+    $('#status').innerHTML = [...shown, ['retired', 'Retired', retired ? found.length : null]].map(([k, l, c]) =>
+      `<button type="button" data-status="${k}" class="${k === status ? 'active' : ''}" aria-pressed="${k === status}">${l}${c != null ? `<span>${c}</span>` : ''}</button>`).join('');
     $('#dev-count').textContent = `${devices.length} device${devices.length === 1 ? '' : 's'}`;
     $('#rows').innerHTML = devices.map(d => `<tr class="click" data-id="${d.id}">
       ${operatorOnly(`<td class="selcell"><input type="checkbox" class="sel" value="${d.id}" aria-label="Select ${esc(d.name)}" ${selected.has(d.id) ? 'checked' : ''}></td>`)}
-      <td class="primary"><b>${esc(d.name)}</b> ${d.isDemo ? '<span class="badge" title="Sample device, not a real phone">Demo</span>' : ''}<div class="sub">${esc([d.manufacturer, d.model].filter(Boolean).join(' '))}${d.group ? ' · ' + esc(d.group) : ''}${d.ownerName ? ' · ' + esc(d.ownerName) : ''}</div>${tagChips(d.tags)}</td>
-      <td>${onlineBadge(d)} ${d.status === 'Active' && !d.compliant ? '<span class="badge warn" title="Not compliant">!</span>' : ''} ${d.kioskPackage ? '<span class="badge info">Kiosk</span>' : ''} ${riskBadges(d)}</td>
+      <td class="primary"><div class="dev"><span class="ic">${ICONS.devices}</span><div><b>${esc(d.name)}</b> ${d.isDemo ? '<span class="badge" title="Sample device, not a real phone">Demo</span>' : ''}<div class="sub">${esc([d.manufacturer, d.model].filter(Boolean).join(' '))}${d.group ? ' · ' + esc(d.group) : ''}${d.ownerName ? ' · ' + esc(d.ownerName) : ''}</div>${tagChips(d.tags)}</div></div></td>
+      <td>${onlineBadge(d)} ${d.status === 'Active' && !d.compliant ? '<span class="badge warn">Not compliant</span>' : ''} ${d.kioskPackage ? '<span class="badge info">Kiosk</span>' : ''} ${riskBadges(d)}</td>
       <td>${battery(d)}</td><td>${storage(d)}</td><td>${esc(d.policyName || '—')}</td>
       <td>${esc(d.androidVersion || '—')}</td><td>${ago(d.lastSeenAt)}</td></tr>`).join('')
       || `<tr><td colspan="8" class="empty">No devices match. ${adminOnly('<a href="#/enrollment">Enroll your first device</a>.')}</td></tr>`;
@@ -744,7 +882,12 @@ on('/devices', async (view, params) => {
   };
   $('#all') && $('#all').addEventListener('change', e => { devices.forEach(d => e.target.checked ? selected.add(d.id) : selected.delete(d.id)); drawBulk(); load(); });
   let t; $('#q').addEventListener('input', () => { clearTimeout(t); t = setTimeout(load, 250); });
-  $('#status').addEventListener('change', load);
+  $('#status').addEventListener('click', e => {
+    const b = e.target.closest('[data-status]'); if (!b) return;
+    status = b.dataset.status;
+    history.replaceState(null, '', '#/devices' + (status ? '?status=' + status : ''));
+    load().catch(fail);
+  });
   $('#group').addEventListener('change', load);
   $('#tag') && $('#tag').addEventListener('change', load);
   await load();
@@ -880,27 +1023,34 @@ on('/devices/([0-9a-f-]+)', async (view, params, id) => {
   const draw = async () => {
     const d = await api('/api/devices/' + id);
     const active = d.status === 'Active';
+    setCrumbs(['Devices', '#/devices'], d.name);
+    const cmd = (c, ic, label, cls = '') => maySend(c) ? `<button class="${cls}" data-cmd="${c}">${ICONS[ic]}<span>${label}</span></button>` : '';
+    const more = `${cmd('MESSAGE', 'message', 'Send message', 'sm-only')}${cmd('INSTALL_APP', 'apps', 'Install app', 'sm-only')}${cmd('RESET_PASSWORD', 'key', 'Reset passcode')}${cmd('REBOOT', 'sync', 'Reboot')}
+      ${isAdmin() ? (d.kioskPackage ? cmd('KIOSK_OFF', 'system', 'Exit kiosk') : cmd('KIOSK_ON', 'system', 'Kiosk mode…')) : ''}
+      ${d.lostMode ? '' : cmd('LOST_MODE_ON', 'geofence', 'Lost mode…', 'danger sm-only')}${adminOnly(`${cmd('RETIRE', 'close', 'Remove management', 'danger sm-only')}${cmd('WIPE', 'root', 'Factory reset', 'danger sm-only')}`)}`;
     view.innerHTML = `
-      <div class="crumb"><a href="#/devices">Devices</a> /</div>
-      <div class="page-head"><div><h1>${esc(d.name)} ${d.isDemo ? '<span class="badge" title="Sample device, not a real phone">Demo</span>' : ''} ${adminOnly(`<button class="ghost small" id="rename" title="Rename">✎</button>`)}</h1>
-        <div class="sub">${onlineBadge(d)} ${active ? complianceBadge(d) : ''} ${d.kioskPackage ? `<span class="badge info">Kiosk: ${esc(d.kioskPackage)}</span>` : ''} ${riskBadges(d)}
-        ${d.pushEnabled ? '<span class="badge info" title="Commands arrive within seconds">Instant push</span>' : ''}
-        · ${esc([d.manufacturer, d.model].filter(Boolean).join(' '))} · last seen ${ago(d.lastSeenAt)}</div></div>
-        <div class="btn-row"><a class="btn small" href="/api/devices/${id}/diagnostics.json" download title="Download a full support snapshot">⬇ Diagnostics</a><button class="small" id="diagview">View diagnostics</button></div></div>
+      <div class="crumb"><a href="#/devices">‹ Devices</a></div>
+      <div class="panel dev-head">
+        <div class="dev-id"><span class="dev-ic">${ICONS.devices}</span>
+          <div class="dev-name"><h1>${esc(d.name)} ${d.isDemo ? '<span class="badge" title="Sample device, not a real phone">Demo</span>' : ''}</h1>
+            <div class="sub">${esc([[d.manufacturer, d.model].filter(Boolean).join(' '), d.group, `last seen ${ago(d.lastSeenAt).toLowerCase()}`].filter(Boolean).join(' · '))}</div>
+            <div class="badges">${onlineBadge(d)}${active ? complianceBadge(d) : ''}${d.kioskPackage ? `<span class="badge info">Kiosk: ${esc(d.kioskPackage)}</span>` : ''}${riskBadges(d)}${d.pushEnabled ? '<span class="badge info" title="Commands arrive within seconds">Instant push</span>' : ''}</div></div>
+          <div class="btn-row dev-tools">${popMenu(`<button data-pop aria-expanded="false">Diagnostics${ICONS.down}</button>`, `<button type="button" id="diagview">${ICONS.search}<span>View diagnostics</span></button><a href="/api/devices/${id}/diagnostics.json" download title="Download a full support snapshot">${ICONS.report}<span>Download file</span></a>`)}
+            ${adminOnly('<button id="rename">Edit</button>')}</div></div>
+        ${active && canOperate() ? `<div class="dev-acts">${cmd('SYNC', 'sync', 'Sync', 'primary')}${cmd('LOCK', 'lock', 'Lock')}${cmd('RING', 'alerts', 'Ring')}${cmd('LOCATE', 'geofence', 'Locate')}${cmd('MESSAGE', 'message', 'Message', 'lg-only')}${cmd('INSTALL_APP', 'apps', 'Install app', 'lg-only')}
+          ${popMenu(`<button data-pop aria-expanded="false">${ICONS.more}<span>More</span></button>`, more)}
+          <span class="spacer"></span>
+          ${d.lostMode ? '' : cmd('LOST_MODE_ON', 'geofence', 'Lost mode', 'danger lg-only')}
+          ${adminOnly(popMenu(`<button class="danger" data-pop aria-expanded="false">Remove or reset${ICONS.down}</button>`, `${cmd('RETIRE', 'close', 'Remove management', 'danger')}${cmd('WIPE', 'root', 'Factory reset', 'danger')}`, 'lg-only end'))}
+        </div>` : ''}
+      </div>
       ${d.lostMode ? `<div class="notice bad"><b>Lost mode is on</b> since ${dt(d.lostModeSince)}. ${esc(d.lostModeMessage || '')}${d.lostModePhone ? ` · ${esc(d.lostModePhone)}` : ''}
         The phone reports its location every minute; see the Location tab. ${maySend('LOST_MODE_OFF') ? '<button class="small" data-cmd="LOST_MODE_OFF">Turn off lost mode</button>' : ''}</div>` : ''}
-      ${active && canOperate() ? `<div class="panel"><div class="actions-grid">
-        ${['SYNC', 'LOCK', 'RING', 'LOCATE', 'MESSAGE', 'RESET_PASSWORD', 'INSTALL_APP', 'REBOOT'].filter(maySend).map(c => `<button data-cmd="${c}">${COMMAND_LABELS[c]}</button>`).join('')}
-        ${isAdmin() ? (d.kioskPackage ? '<button data-cmd="KIOSK_OFF">Exit kiosk</button>' : '<button data-cmd="KIOSK_ON">Kiosk mode…</button>') : ''}
-        ${d.lostMode ? '' : '<button class="danger" data-cmd="LOST_MODE_ON">Lost mode…</button>'}
-        <span style="flex:1"></span>
-        ${adminOnly('<button class="danger" data-cmd="RETIRE">Remove management</button><button class="danger solid" data-cmd="WIPE">Factory reset</button>')}
-      </div></div>` : ''}
       ${d.simChanged ? `<div class="notice">The SIM card changed. Now: ${esc(d.simInfo || 'no SIM')}. ${adminOnly('<button class="small" id="accept-sim">Accept this SIM</button>')}</div>` : ''}
       ${d.isDemo && isAdmin() ? `<div class="notice">This is a <b>demo</b> device — sample data, not a real phone. <button class="small danger" id="delete">Delete demo device</button></div>` : ''}
       ${!d.isDemo && !active && isAdmin() ? `<div class="notice">This device is ${esc(d.status.toLowerCase())} and no longer checks in. <button class="small danger" id="delete">Delete record</button></div>` : ''}
       ${d.policyError ? `<div class="notice">The device reported a policy problem: ${esc(d.policyError)}</div>` : ''}
-      <div class="tabs">${[['overview', 'Overview'], ['apps', `Apps${d.installedApps ? ` (${d.installedApps.filter(a => !a.system).length})` : ''}`], ['usage', 'Usage'], ['history', 'App history'], ['commands', 'Commands'], ['location', 'Location'], ...(maySend('REMOTE_VIEW_ON') ? [['screen', 'Screen']] : [])]
+      <div class="tabs">${[['overview', 'Overview'], ['apps', `Apps${d.installedApps ? `<span>${d.installedApps.filter(a => !a.system).length}</span>` : ''}`], ['usage', 'Usage'], ['history', 'App history'], ['commands', 'Commands'], ['location', 'Location'], ...(maySend('REMOTE_VIEW_ON') ? [['screen', 'Screen']] : [])]
         .map(([k, l]) => `<a href="#/devices/${id}?tab=${k}" class="${k === tab ? 'active' : ''}">${l}</a>`).join('')}</div>
       <div id="tab"></div>`;
     $$('[data-cmd]', view).forEach(b => b.addEventListener('click', () => sendCommand(d, b.dataset.cmd, draw)));
@@ -984,7 +1134,7 @@ function makeMap(el, points, { follow = false } = {}) {
       const latlng = [latest.latitude, latest.longitude];
       if (!marker) {
         marker = L.marker(latlng).addTo(map);
-        map.setView(latlng, 16);
+        map.setView(latlng, 16, { animate: false });
       } else {
         marker.setLatLng(latlng);
         if (follow) map.panTo(latlng);
@@ -996,7 +1146,7 @@ function makeMap(el, points, { follow = false } = {}) {
       if (pts.length > 1) trail = L.polyline(pts.map(p => [p.latitude, p.longitude]), { color: '#2563eb', weight: 2, opacity: 0.6 }).addTo(map);
     },
     fit(pts) {
-      if (pts && pts.length > 1) map.fitBounds(L.latLngBounds(pts.map(p => [p.latitude, p.longitude])).pad(0.2));
+      if (pts && pts.length > 1) map.fitBounds(L.latLngBounds(pts.map(p => [p.latitude, p.longitude])).pad(0.2), { animate: false });
     },
     destroy() { map.remove(); }
   };
@@ -1032,37 +1182,52 @@ function renderSelfService(d) {
 
 const TABS = {
   async overview(el, d) {
-    el.innerHTML = `<div class="grid cols-2">
+    const usedPct = d.storageTotal ? Math.round((d.storageTotal - d.storageFree) * 100 / d.storageTotal) : null;
+    const patchDays = d.securityPatch ? Math.floor((Date.now() - new Date(d.securityPatch).getTime()) / 864e5) : null;
+    const check = (ic, label, state3, sub) => listRow({ icon: ICONS[ic], tone: state3 == null ? 'none' : state3 ? 'ok' : 'bad', title: label, sub });
+    const applied = d.policyId && d.policyApplied;
+    el.innerHTML = `<div class="kpis">
+        ${kpi({ icon: ICONS.battery, tone: d.batteryLevel == null ? '' : d.batteryLevel < 15 ? 'bad' : d.batteryLevel < 30 ? 'warn' : 'ok', value: d.batteryLevel == null ? '—' : d.batteryLevel + '%', label: d.charging ? 'Battery, charging' : 'Battery' })}
+        ${kpi({ icon: ICONS.storage, tone: usedPct > 90 ? 'bad' : usedPct > 80 ? 'warn' : '', value: usedPct == null ? '—' : usedPct + '%', label: d.storageTotal ? `Storage used, ${bytes(d.storageFree)} free` : 'Storage used' })}
+        ${kpi({ icon: ICONS.wifi, value: esc({ WIFI: 'Wi-Fi', MOBILE: 'Mobile' }[d.networkType] || d.networkType || '—'), label: esc(d.wifiSsid || 'Network') })}
+        ${kpi({ icon: ICONS.policies, tone: applied ? 'ok' : 'warn', value: d.policyId ? `v${d.appliedPolicyVersion ?? 0}` : 'None', label: d.policyId ? (applied ? 'Policy applied' : `Policy v${d.policyVersion} pending`) : 'Policy' })}
+      </div>
+      <div class="grid cols-main">
+      <div class="panel"><div class="panel-head"><h2>Last known location</h2>${d.latitude != null ? `<a href="#/devices/${d.id}?tab=location">Live tracking</a>` : ''}</div>${d.latitude != null
+        ? `<div class="map" id="ov-map"></div><p class="muted">${d.latitude.toFixed(5)}, ${d.longitude.toFixed(5)} · ±${Math.round(d.locationAccuracy || 0)} m · ${ago(d.locationAt).toLowerCase()}
+          · <a target="_blank" rel="noopener" href="https://www.google.com/maps?q=${d.latitude},${d.longitude}">Open in Google Maps</a></p>`
+        : '<p class="muted">No location reported yet. Use Locate, or turn on location tracking in the policy.</p>'}</div>
+      <div class="panel list"><div class="panel-head"><h2>Security checks</h2>${complianceBadge(d)}</div>
+        ${check('lock', 'Screen lock', d.isDeviceSecure, d.isDeviceSecure == null ? 'Not reported' : d.isDeviceSecure ? 'Set' : 'Not set')}
+        ${check('key', 'Storage encryption', d.isEncrypted, d.isEncrypted == null ? 'Not reported' : d.isEncrypted ? 'Encrypted' : 'Not encrypted')}
+        ${check('root', 'Root check', d.isRooted == null ? null : !d.isRooted, d.isRooted == null ? 'Not reported' : d.isRooted ? `Rooted. ${esc(d.rootReason || '')}` : 'Passed')}
+        ${check('policies', 'Security patch', null, d.securityPatch ? `${esc(d.securityPatch)}${patchDays > 0 ? `, ${patchDays} days old` : ''}` : 'Not reported')}
+        ${check('sim', 'SIM card', d.simInfo || d.simChanged ? !d.simChanged : null, esc(d.simInfo || 'No SIM reported') + (d.simChanged ? '. Changed since enrollment' : ''))}
+      </div></div>
+      <div class="panel" id="violations"><h2>Compliance rules</h2><p class="muted">Loading…</p></div>
+      <div class="grid cols-2">
       <div class="panel"><h2>Device</h2><dl class="kv">
         <dt>Manufacturer</dt><dd>${esc(d.manufacturer || '—')}</dd><dt>Model</dt><dd>${esc(d.model || '—')}</dd>
         <dt>Serial number</dt><dd class="mono">${esc(d.serial || '—')}</dd><dt>IMEI</dt><dd class="mono">${esc(d.imei || '—')}</dd>
-        <dt>Android</dt><dd>${esc(d.androidVersion || '—')} (API ${d.sdkInt || '?'})</dd><dt>Security patch</dt><dd>${esc(d.securityPatch || '—')}</dd>
-        <dt>Mode</dt><dd>${esc(d.managementMode || '—')}</dd><dt>Agent version</dt><dd>${esc(d.agentVersion || '—')}</dd>
-        <dt>Group</dt><dd>${esc(d.group || '—')}</dd><dt>Enrolled</dt><dd>${dt(d.enrolledAt)}</dd>
+        <dt>Android</dt><dd>${esc(d.androidVersion || '—')} (API ${d.sdkInt || '?'})</dd>
+        <dt>Memory</dt><dd>${bytes(d.ramTotal)}</dd><dt>Storage</dt><dd>${storage(d)} of ${bytes(d.storageTotal)}</dd>
+        <dt>Battery</dt><dd>${battery(d)}${batteryHealthBadge(d)}</dd>
+        <dt>IP address</dt><dd class="mono">${esc(d.ipAddress || '—')}</dd>
+      </dl></div>
+      <div class="panel"><h2>Management</h2><dl class="kv">
+        <dt>Policy</dt><dd>${d.policyId ? `<a href="#/policies/${d.policyId}">${esc(d.policyName)}</a> · v${d.appliedPolicyVersion} of v${d.policyVersion} applied` : '—'}</dd>
+        <dt>Group</dt><dd>${esc(d.group || '—')}</dd>
         <dt>Owner</dt><dd>${d.ownerName || d.ownerEmail ? esc(d.ownerName || '') + (d.ownerEmail ? ` <a href="mailto:${esc(d.ownerEmail)}">${esc(d.ownerEmail)}</a>` : '') : '—'}</dd>
         <dt>Tags</dt><dd>${d.tags ? tagChips(d.tags) : '—'}</dd>
         ${d.notes ? `<dt>Notes</dt><dd>${esc(d.notes)}</dd>` : ''}
-      </dl></div>
-      <div class="panel"><h2>Status</h2><dl class="kv">
-        <dt>Battery</dt><dd>${battery(d)}${batteryHealthBadge(d)}</dd><dt>Storage</dt><dd>${storage(d)} of ${bytes(d.storageTotal)}</dd>
-        <dt>Memory</dt><dd>${bytes(d.ramTotal)}</dd><dt>Network</dt><dd>${esc(d.networkType || '—')}${d.wifiSsid ? ` · ${esc(d.wifiSsid)}` : ''}</dd>
-        <dt>IP address</dt><dd class="mono">${esc(d.ipAddress || '—')}</dd>
-        <dt>Screen lock</dt><dd>${d.isDeviceSecure == null ? '—' : d.isDeviceSecure ? '<span class="badge ok">Set</span>' : '<span class="badge warn">None</span>'}</dd>
-        <dt>Encryption</dt><dd>${d.isEncrypted == null ? '—' : d.isEncrypted ? '<span class="badge ok">Encrypted</span>' : '<span class="badge bad">Not encrypted</span>'}</dd>
-        <dt>Policy</dt><dd>${d.policyId ? `<a href="#/policies/${d.policyId}">${esc(d.policyName)}</a> · v${d.appliedPolicyVersion} of v${d.policyVersion} applied` : '—'}</dd>
+        <dt>Mode</dt><dd>${esc(d.managementMode || '—')}</dd><dt>Agent version</dt><dd>${esc(d.agentVersion || '—')}</dd>
+        <dt>Enrolled</dt><dd>${dt(d.enrolledAt)}</dd>
         <dt>Check-in</dt><dd>Every ${d.checkInIntervalSeconds}s · last ${dt(d.lastSeenAt)}</dd>
-        <dt>Push</dt><dd>${d.pushEnabled ? `<span class="badge ok">Registered</span> ${ago(d.fcmTokenAt)} ${isAdmin() ? `<button class="small ghost" id="testpush" data-id="${d.id}">Send test push</button>` : ''}` : '<span class="badge">Not registered</span>'}</dd>
-        <dt>Root check</dt><dd>${d.isRooted == null ? '—' : d.isRooted ? `<span class="badge bad">Rooted</span> ${esc(d.rootReason || '')}` : '<span class="badge ok">Passed</span>'}</dd>
-        <dt>SIM</dt><dd>${esc(d.simInfo || '—')}</dd>
+        <dt>Push</dt><dd>${d.pushEnabled ? `<span class="badge ok">Registered</span> ${ago(d.fcmTokenAt)} ${isAdmin() ? `<button class="small" id="testpush" data-id="${d.id}">Send test push</button>` : ''}` : '<span class="badge">Not registered</span>'}</dd>
       </dl></div></div>
-      <div class="panel" id="violations"><h2>Compliance</h2><p class="muted">Loading…</p></div>
-      <div class="panel"><h2>Last known location</h2>${d.latitude != null
-        ? `<div class="map" id="ov-map"></div><p class="muted">${d.latitude.toFixed(5)}, ${d.longitude.toFixed(5)} · ±${Math.round(d.locationAccuracy || 0)} m · ${dt(d.locationAt)}
-          · <a href="#/devices/${d.id}?tab=location">Live tracking</a>
-          · <a target="_blank" rel="noopener" href="https://www.google.com/maps?q=${d.latitude},${d.longitude}">Open in Google Maps</a></p>`
-        : '<p class="muted">No location reported yet. Use Locate, or turn on location tracking in the policy.</p>'}</div>
+      <div class="grid ${canOperate() ? 'cols-2' : ''}">
       <div class="panel" id="battery-trend"><h2>Battery health</h2><p class="muted">Loading…</p></div>
-      ${canOperate() ? '<div class="panel" id="selfservice"><h2>Self-service portal</h2><p class="muted">Loading…</p></div>' : ''}`;
+      ${canOperate() ? '<div class="panel" id="selfservice"><h2>Self-service portal</h2><p class="muted">Loading…</p></div>' : ''}</div>`;
     if (d.latitude != null && $('#ov-map')) makeMap($('#ov-map'), [{ latitude: d.latitude, longitude: d.longitude, accuracy: d.locationAccuracy, at: d.locationAt }]);
     loadBatteryTrend(d);
     if (canOperate() && $('#selfservice')) renderSelfService(d);
@@ -1074,7 +1239,7 @@ const TABS = {
     });
     const vs = await api(`/api/devices/${d.id}/violations`);
     const openV = vs.filter(v => !v.resolvedAt);
-    $('#violations').innerHTML = `<h2>Compliance</h2>
+    $('#violations').innerHTML = `<h2>Compliance rules</h2>
       ${!d.policyApplied ? `<p><span class="badge warn">Policy</span> ${d.policyError ? esc(d.policyError) : 'The latest policy version has not been applied yet.'}</p>` : ''}
       ${openV.length ? `<table><thead><tr><th>Rule</th><th>Problem</th><th>Since</th><th>Action</th></tr></thead><tbody>${openV.map(v =>
         `<tr><td><b>${esc(v.ruleName)}</b></td><td>${esc(v.details)}</td><td>${ago(v.detectedAt)}</td><td>${v.actionTakenAt ? `Taken ${ago(v.actionTakenAt)}` : 'Pending'}</td></tr>`).join('')}</tbody></table>`
@@ -1212,7 +1377,7 @@ const TABS = {
     el.innerHTML = `<div class="panel">
         <div class="notice"><b>Remote screen view is transparent.</b> When you start a session the phone asks its user to allow screen sharing, and Android shows a recording indicator the whole time. Nothing is captured silently, and no video is stored — this is a live view only.</div>
         <div class="toolbar">
-          <button class="small solid" id="rv-start">Request screen view</button>
+          <button class="small primary" id="rv-start">Request screen view</button>
           <button class="small danger" id="rv-stop" style="display:none">Stop viewing</button>
           <span class="muted" id="rv-info">Not connected.</span>
         </div>
@@ -1265,7 +1430,7 @@ const TABS = {
 on('/policies', async view => {
   const list = await api('/api/policies');
   view.innerHTML = `<div class="page-head"><div><h1>Policies</h1><div class="sub">Rules every device on a policy must follow. Changes reach devices at their next check-in.</div></div>
-    ${adminOnly('<a class="btn" href="#/policies/new">+ New policy</a>')}</div>
+    ${adminOnly('<a class="btn primary" href="#/policies/new">+ New policy</a>')}</div>
     <div class="panel flush"><table class="cardtable"><thead><tr><th>Name</th><th>Devices</th><th>Version</th><th>Highlights</th><th>Updated</th></tr></thead><tbody>
     ${list.map(p => {
       const s = p.settings, h = [];
@@ -1280,25 +1445,30 @@ on('/policies', async view => {
   $$('tr.click', view).forEach(tr => tr.addEventListener('click', () => go('/policies/' + tr.dataset.id)));
 });
 
-const RESTRICTIONS = [
-  ['cameraDisabled', 'Block camera', 'Disables all cameras.'],
-  ['screenCaptureDisabled', 'Block screenshots and screen recording', ''],
-  ['usbFileTransferDisabled', 'Block USB file transfer', 'Charging still works.'],
-  ['factoryResetDisabled', 'Block factory reset from Settings', 'Recommended, so users cannot remove management.'],
-  ['safeBootDisabled', 'Block safe mode boot', 'Safe mode would bypass the agent.'],
-  ['debuggingDisabled', 'Block developer options and USB debugging', ''],
-  ['installUnknownSourcesDisabled', 'Block installing apps from unknown sources', ''],
-  ['uninstallAppsDisabled', 'Block uninstalling apps', ''],
-  ['appsControlDisabled', 'Block changing app settings (force stop, clear data)', ''],
-  ['addUserDisabled', 'Block adding users', ''],
-  ['modifyAccountsDisabled', 'Block adding or removing accounts', ''],
-  ['configWifiDisabled', 'Block changing Wi-Fi settings', ''],
-  ['bluetoothDisabled', 'Block Bluetooth', ''],
-  ['mountPhysicalMediaDisabled', 'Block SD cards and USB storage', ''],
-  ['outgoingCallsDisabled', 'Block outgoing calls', ''],
-  ['smsDisabled', 'Block SMS', ''],
-  ['statusBarDisabled', 'Disable the status bar and notification shade', 'Common for kiosk devices.']
+const RESTRICTION_GROUPS = [
+  ['Device security', [
+    ['factoryResetDisabled', 'Block factory reset from Settings', 'Recommended, so users cannot remove management.'],
+    ['safeBootDisabled', 'Block safe mode boot', 'Safe mode would bypass the agent.'],
+    ['debuggingDisabled', 'Block developer options and USB debugging', ''],
+    ['addUserDisabled', 'Block adding users', ''],
+    ['modifyAccountsDisabled', 'Block adding or removing accounts', ''],
+    ['statusBarDisabled', 'Disable the status bar and notification shade', 'Common for kiosk devices.']]],
+  ['Data protection', [
+    ['cameraDisabled', 'Block camera', 'Disables all cameras.'],
+    ['screenCaptureDisabled', 'Block screenshots and screen recording', ''],
+    ['usbFileTransferDisabled', 'Block USB file transfer', 'Charging still works.'],
+    ['mountPhysicalMediaDisabled', 'Block SD cards and USB storage', '']]],
+  ['Apps', [
+    ['installUnknownSourcesDisabled', 'Block installing apps from unknown sources', ''],
+    ['uninstallAppsDisabled', 'Block uninstalling apps', ''],
+    ['appsControlDisabled', 'Block changing app settings', 'Force stop and clear data.']]],
+  ['Connectivity and calls', [
+    ['configWifiDisabled', 'Block changing Wi-Fi settings', ''],
+    ['bluetoothDisabled', 'Block Bluetooth', ''],
+    ['outgoingCallsDisabled', 'Block outgoing calls', ''],
+    ['smsDisabled', 'Block SMS', '']]]
 ];
+const RESTRICTIONS = RESTRICTION_GROUPS.flatMap(g => g[1]);
 
 on('/policies/(new|\\d+)', async (view, params, id) => {
   const isNew = id === 'new';
@@ -1308,20 +1478,21 @@ on('/policies/(new|\\d+)', async (view, params, id) => {
   ]);
   const s = policy.settings, ro = isAdmin() ? '' : 'disabled';
   const num = (k, label, help, min, max) => `<label class="field"><span>${label}</span><input type="number" name="${k}" value="${s[k]}" min="${min}" max="${max}" ${ro}>${help ? `<small>${help}</small>` : ''}</label>`;
+  const title = isNew ? 'New policy' : policy.name;
+  setCrumbs(['Policies', '#/policies'], title);
   view.innerHTML = `
-    <div class="crumb"><a href="#/policies">Policies</a> /</div>
-    <div class="page-head"><div><h1>${isNew ? 'New policy' : esc(policy.name)}</h1>${isNew ? '' : `<div class="sub">Version ${policy.version} · ${policy.deviceCount} devices</div>`}</div>
-      <div class="btn-row">${adminOnly(`${!isNew && !policy.isDefault ? '<button class="danger" id="del">Delete</button>' : ''}<button class="primary" id="save">Save policy</button>`)}</div></div>
-    <form id="pf">
-    <div class="grid cols-2">
-      <div>
-        <div class="panel"><h2>General</h2>
+    <div class="crumb"><a href="#/policies">‹ Policies</a></div>
+    ${pageHead(esc(title), isNew ? 'Name it, choose the rules, then save.' : `Version ${policy.version} · ${policy.deviceCount} device${policy.deviceCount === 1 ? '' : 's'}`, adminOnly(!isNew && !policy.isDefault ? '<button class="danger" id="del">Delete</button>' : ''))}
+    <form id="pf" class="split">
+    <div class="sec-nav" role="group" aria-label="Policy sections"></div>
+    <div class="sec-body">
+        <div class="panel" data-sec="general"><h2>General</h2>
           <label class="field"><span>Name</span><input name="name" value="${esc(policy.name)}" required ${ro}></label>
           <label class="field"><span>Description</span><input name="description" value="${esc(policy.description || '')}" ${ro}></label>
           <label class="check"><input type="checkbox" name="isDefault" ${policy.isDefault ? 'checked' : ''} ${ro}><span>Default policy<small>Used for devices enrolled without a specific policy.</small></span></label>
           <label class="field"><span>Lock screen message</span><input name="lockScreenMessage" value="${esc(s.lockScreenMessage || '')}" placeholder="Property of ${esc(state.org)}. If found call …" ${ro}></label>
         </div>
-        <div class="panel"><h2>Passcode</h2>
+        <div class="panel" data-sec="passcode"><h2>Passcode</h2>
           <label class="field"><span>Required screen lock</span><select name="passwordComplexity" ${ro}>
             ${[['none', 'Not required'], ['low', 'Low: pattern or simple PIN'], ['medium', 'Medium: PIN without repeats (4+), or password'], ['high', 'High: PIN 8+ or password 6+']]
               .map(([v, l]) => `<option value="${v}" ${s.passwordComplexity === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
@@ -1330,7 +1501,7 @@ on('/policies/(new|\\d+)', async (view, params, id) => {
           ${num('screenLockTimeoutSeconds', 'Auto-lock after (seconds)', '0 lets the user choose.', 0, 86400)}
           <label class="field"><span>Agent app open PIN</span><input name="agentPasscode" value="${esc(s.agentPasscode || '')}" placeholder="Leave blank for no lock" ${ro}><small>If set, the holder must enter this PIN to open the Device Management app's screen. The app stays visible and managed; this just protects its controls.</small></label>
         </div>
-        <div class="panel"><h2>Apps</h2>
+        <div class="panel" data-sec="apps"><h2>Apps and kiosk</h2>
           <label class="field"><span>Required apps</span>
             ${apps.length ? apps.map(a => `<label class="check"><input type="checkbox" name="req" value="${a.id}" ${s.requiredAppIds.includes(a.id) ? 'checked' : ''} ${ro}><span>${esc(a.name)} <small class="mono">${esc(a.packageName)}</small></span></label>`).join('')
               : '<small>Upload APKs on the <a href="#/apps">Apps</a> page to require them here.</small>'}
@@ -1338,24 +1509,23 @@ on('/policies/(new|\\d+)', async (view, params, id) => {
           <label class="field"><span>Blocked apps</span><textarea name="blockedPackages" rows="3" placeholder="com.facebook.katana" ${ro}>${esc(s.blockedPackages.join('\n'))}</textarea><small>One package name per line. These apps are hidden.</small></label>
           <label class="field"><span>Kiosk apps</span><textarea name="kioskPackages" rows="3" placeholder="com.example.pos&#10;com.android.chrome" ${ro}>${esc((s.kioskPackages && s.kioskPackages.length ? s.kioskPackages : (s.kioskPackage ? [s.kioskPackage] : [])).join('\n'))}</textarea><small>One package name per line. The device is locked to these apps — the first is the primary (home) app. Leave empty for normal use.</small></label>
         </div>
-      </div>
-      <div>
-        <div class="panel"><h2>Restrictions</h2>${RESTRICTIONS.map(([k, l, h]) => `<label class="check"><input type="checkbox" name="${k}" ${s[k] ? 'checked' : ''} ${ro}><span>${l}${h ? `<small>${h}</small>` : ''}</span></label>`).join('')}</div>
-        <div class="panel"><h2>System updates</h2>
+        <div class="grid cols-2" data-sec="restrictions">${RESTRICTION_GROUPS.map(([g, items]) => `<div class="panel"><h2>${g}</h2>${items.map(([k, l, h]) =>
+          `<label class="switch-row"><span><b>${l}</b>${h ? `<small>${h}</small>` : ''}</span><input type="checkbox" class="switch" name="${k}" ${s[k] ? 'checked' : ''} ${ro}></label>`).join('')}</div>`).join('')}</div>
+        <div class="panel" data-sec="updates"><h2>System updates</h2>
           <label class="field"><span>OS update policy</span><select name="systemUpdatePolicy" ${ro}>
             ${[['default', 'Device default'], ['automatic', 'Install automatically'], ['windowed', 'Install during a maintenance window'], ['postpone', 'Postpone for 30 days']]
               .map(([v, l]) => `<option value="${v}" ${s.systemUpdatePolicy === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
           <div class="grid cols-2">${num('systemUpdateWindowStartMinutes', 'Window start (minutes after midnight)', '', 0, 1439)}${num('systemUpdateWindowEndMinutes', 'Window end', '', 0, 1439)}</div>
         </div>
-        <div class="panel"><h2>Reporting</h2>
+        <div class="panel" data-sec="reporting"><h2>Reporting</h2>
           ${num('checkInIntervalSeconds', 'Check-in every (seconds)', 'How fast commands reach the device. 60 is a good balance with battery.', 15, 3600)}
           <label class="check"><input type="checkbox" name="locationTracking" ${s.locationTracking ? 'checked' : ''} ${ro}><span>Track location<small>The device reports its location and Location is forced on.</small></span></label>
           ${num('locationIntervalMinutes', 'Location every (minutes)', '', 1, 1440)}
         </div>
-        <div class="panel"><h2>Wi-Fi networks</h2>
+        <div class="panel" data-sec="wifi"><h2>Wi-Fi networks</h2>
           <div id="wifi"></div>${adminOnly('<button type="button" class="small" id="addwifi">+ Add network</button>')}
         </div>
-        <div class="panel"><h2>Certificates &amp; VPN</h2>
+        <div class="panel" data-sec="certs"><h2>Certificates and VPN</h2>
           <label class="field"><span>Trusted CA certificates</span><small>Paste PEM certificates to install as trusted roots on the device.</small></label>
           <div id="certs"></div>${adminOnly('<button type="button" class="small" id="addcert">+ Add certificate</button>')}
           <div class="grid cols-2" style="margin-top:14px">
@@ -1363,41 +1533,59 @@ on('/policies/(new|\\d+)', async (view, params, id) => {
             <label class="check" style="align-self:center"><input type="checkbox" name="alwaysOnVpnLockdown" ${s.alwaysOnVpnLockdown ? 'checked' : ''} ${ro}><span>Lockdown<small>Block all traffic when the VPN is disconnected.</small></span></label>
           </div>
         </div>
-        <div class="panel"><h2>Web filtering</h2>
+        <div class="panel" data-sec="web"><h2>Web filtering</h2>
           <label class="field"><span>Mode</span><select name="webFilterMode" ${ro}>
             ${[['off', 'Off — no filtering'], ['allowlist', 'Allowlist — only these URLs load'], ['blocklist', 'Blocklist — these URLs are blocked']]
               .map(([v, l]) => `<option value="${v}" ${(s.webFilterMode || 'off') === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
             <small>Applied to Chrome on the device via managed configuration.</small></label>
           <label class="field"><span>URLs</span><textarea name="webFilterUrls" rows="4" placeholder="example.com&#10;https://*.company.com" ${ro}>${esc((s.webFilterUrls || []).join('\n'))}</textarea><small>One per line. Supports Chrome's allowlist/blocklist patterns (e.g. <code>example.com</code>, <code>https://*</code>).</small></label>
         </div>
-      </div>
+        ${adminOnly(`<div class="save-bar" id="savebar" ${isNew ? '' : 'hidden'}><span><b id="dirty">${isNew ? 'New policy' : ''}</b><span class="lg-only"> · reaches devices at their next check-in</span></span>
+          <div class="btn-row"><button type="button" id="discard">${isNew ? 'Cancel' : 'Discard'}</button><button type="button" class="primary" id="save">Save policy</button></div></div>`)}
     </div></form>`;
-  const wifi = [...s.wifiNetworks];
+  const sections = sectionNav(view, [['general', 'General', ICONS.settings], ['passcode', 'Passcode', ICONS.lock], ['restrictions', 'Restrictions', ICONS.policies], ['apps', 'Apps and kiosk', ICONS.apps],
+    ['updates', 'System updates', ICONS.sync], ['reporting', 'Reporting', ICONS.geofence], ['wifi', 'Wi-Fi networks', ICONS.wifi], ['certs', 'Certificates and VPN', ICONS.key], ['web', 'Web filtering', ICONS.globe]],
+    params.get('s') || 'general', '/policies/' + id);
+  const wifi = s.wifiNetworks.map(w => ({ ...w }));
   const drawWifi = () => {
     $('#wifi').innerHTML = wifi.map((w, i) => `<div class="btn-row" style="margin-bottom:8px">
       <input data-i="${i}" data-k="ssid" placeholder="SSID" value="${esc(w.ssid)}" style="flex:2" ${ro}>
       <select data-i="${i}" data-k="security" style="flex:1" ${ro}>${['WPA', 'WEP', 'NONE'].map(v => `<option ${w.security === v ? 'selected' : ''}>${v}</option>`).join('')}</select>
       <input data-i="${i}" data-k="password" type="password" placeholder="Password" value="${esc(w.password || '')}" style="flex:2" ${ro}>
       ${adminOnly(`<button type="button" class="small ghost" data-rm="${i}">✕</button>`)}</div>`).join('') || '<p class="muted">No networks pushed.</p>';
-    $$('#wifi [data-k]').forEach(inp => inp.addEventListener('input', () => { wifi[+inp.dataset.i][inp.dataset.k] = inp.value; }));
-    $$('#wifi [data-rm]').forEach(b => b.addEventListener('click', () => { wifi.splice(+b.dataset.rm, 1); drawWifi(); }));
+    $$('#wifi [data-k]').forEach(inp => inp.addEventListener('input', () => { wifi[+inp.dataset.i][inp.dataset.k] = inp.value; checkDirty(); }));
+    $$('#wifi [data-rm]').forEach(b => b.addEventListener('click', () => { wifi.splice(+b.dataset.rm, 1); drawWifi(); checkDirty(); }));
   };
   drawWifi();
-  $('#addwifi') && $('#addwifi').addEventListener('click', () => { wifi.push({ ssid: '', security: 'WPA', password: '', hidden: false }); drawWifi(); });
+  $('#addwifi') && $('#addwifi').addEventListener('click', () => { wifi.push({ ssid: '', security: 'WPA', password: '', hidden: false }); drawWifi(); checkDirty(); });
 
-  const certs = [...(s.caCertificates || [])];
+  const certs = (s.caCertificates || []).map(c => ({ ...c }));
   const drawCerts = () => {
     $('#certs').innerHTML = certs.map((c, i) => `<div style="margin-bottom:10px">
       <div class="btn-row"><input data-i="${i}" data-k="name" placeholder="Name (e.g. Corp Root CA)" value="${esc(c.name)}" style="flex:1" ${ro}>
       ${adminOnly(`<button type="button" class="small ghost" data-crm="${i}">✕</button>`)}</div>
       <textarea data-i="${i}" data-k="pem" rows="3" placeholder="-----BEGIN CERTIFICATE-----" style="width:100%;margin-top:6px;font-family:monospace;font-size:12px" ${ro}>${esc(c.pem)}</textarea></div>`).join('') || '<p class="muted">No certificates pushed.</p>';
-    $$('#certs [data-k]').forEach(inp => inp.addEventListener('input', () => { certs[+inp.dataset.i][inp.dataset.k] = inp.value; }));
-    $$('#certs [data-crm]').forEach(b => b.addEventListener('click', () => { certs.splice(+b.dataset.crm, 1); drawCerts(); }));
+    $$('#certs [data-k]').forEach(inp => inp.addEventListener('input', () => { certs[+inp.dataset.i][inp.dataset.k] = inp.value; checkDirty(); }));
+    $$('#certs [data-crm]').forEach(b => b.addEventListener('click', () => { certs.splice(+b.dataset.crm, 1); drawCerts(); checkDirty(); }));
   };
   drawCerts();
-  $('#addcert') && $('#addcert').addEventListener('click', () => { certs.push({ name: '', pem: '' }); drawCerts(); });
+  $('#addcert') && $('#addcert').addEventListener('click', () => { certs.push({ name: '', pem: '' }); drawCerts(); checkDirty(); });
+
+  // Unsaved changes: compare every field with how the page loaded.
+  const snapshot = () => [...$$('#pf [name]').map(el => el.type === 'checkbox' ? el.checked : el.value), JSON.stringify(wifi), JSON.stringify(certs)];
+  const saved0 = snapshot();
+  function checkDirty() {
+    const n = snapshot().filter((v, i) => v !== saved0[i]).length;
+    sections.setBadge('restrictions', `${RESTRICTIONS.filter(([k]) => $('#pf').elements[k].checked).length || 'None'} on`);
+    if (!isNew && $('#savebar')) { $('#savebar').hidden = !n; $('#dirty').textContent = `${n} unsaved change${n === 1 ? '' : 's'}`; }
+  }
+  checkDirty();
+  $('#pf').addEventListener('input', checkDirty);
+  $('#pf').addEventListener('submit', e => e.preventDefault());
+  $('#discard') && $('#discard').addEventListener('click', () => isNew ? go('/policies') : route());
 
   $('#save') && $('#save').addEventListener('click', async () => {
+    if (!$('#pf').elements.name.value.trim()) { sections.show('general'); $('#pf').elements.name.focus(); toast('Give the policy a name', true); return; }
     const f = $('#pf'), val = n => f.elements[n].value, chk = n => f.elements[n].checked;
     const settings = { ...s };
     RESTRICTIONS.forEach(([k]) => settings[k] = chk(k));
@@ -1525,26 +1713,34 @@ on('/content', async view => {
 on('/enrollment', async view => {
   const [tokens, policies, settings] = await Promise.all([api('/api/enrollment/tokens'), api('/api/policies'), api('/api/settings')]);
   const pName = id => (policies.find(p => p.id === id) || {}).name || 'Default policy';
-  view.innerHTML = `<div class="page-head"><div><h1>Enrollment</h1><div class="sub">Create a QR code, then scan it on a new or factory-reset phone.</div></div>
-    ${adminOnly('<button class="primary" id="new">+ New enrollment QR</button>')}</div>
-    ${settings.agent.uploaded ? '' : `<div class="notice">Upload the agent APK in <a href="#/settings">Settings</a> before enrolling. The QR code tells the phone where to download it.</div>`}
-    <div class="panel" style="margin-bottom:16px"><h2>How to enroll a phone</h2><ol class="steps">
-      <li>Factory reset the phone (or take a new one out of the box). Android 9 or newer.</li>
-      <li>On the first <b>Welcome</b> screen, tap the same spot 6 times. A QR scanner opens (on Android 9 it first asks to install a reader over Wi-Fi).</li>
-      <li>Scan the QR code below. The phone connects to Wi-Fi, downloads the agent and makes it the device owner.</li>
-      <li>Finish setup. The phone appears under <a href="#/devices">Devices</a> within a minute.</li></ol>
-      <p class="muted" style="margin-bottom:0">Testing on a phone you can't reset? Install the agent APK and run <code>adb shell dpm set-device-owner ${esc(settings.agent.adminComponent)}</code> (no accounts may be on the phone), then open the agent and enter the server URL and an enrollment code.</p></div>
-    <div class="panel flush"><table class="cardtable"><thead><tr><th>Name</th><th>Policy</th><th>Group</th><th>Used</th><th>Expires</th><th>Status</th><th></th></tr></thead><tbody>
-    ${tokens.map(t => `<tr data-id="${t.id}"><td><b>${esc(t.name)}</b><div class="sub mono">${esc(t.token)}</div></td><td>${esc(pName(t.policyId))}</td><td>${esc(t.group || '—')}</td>
-      <td>${t.uses}${t.maxUses ? ` / ${t.maxUses}` : ''}</td><td>${t.expiresAt ? dt(t.expiresAt) : 'Never'}</td>
-      <td>${t.usable ? '<span class="badge ok">Active</span>' : t.revoked ? '<span class="badge bad">Revoked</span>' : '<span class="badge">Expired</span>'}</td>
-      <td class="btn-row" style="justify-content:flex-end">${t.usable ? '<button class="small primary" data-act="qr">Show QR</button>' : ''}
-        ${adminOnly(t.usable ? '<button class="small" data-act="revoke">Revoke</button>' : '<button class="small danger" data-act="del">Delete</button>')}</td></tr>`).join('')
-      || '<tr><td colspan="7" class="empty">No enrollment codes yet.</td></tr>'}</tbody></table></div>`;
+  // The script targets this server unless told otherwise, so only add -Server when the address differs.
+  const base = settings.effectiveBaseUrl || location.origin;
+  const command = token => `powershell -ExecutionPolicy Bypass -File .\\enroll-device.ps1 -Token "${token}"${base.replace(/\/$/, '') === 'https://mdm.primefixel.com' ? '' : ` -Server ${base}`}`;
+  view.innerHTML = `${pageHead('Enrollment', `Add company phones to ${esc(brandName())}`, adminOnly('<button class="primary" id="new">+ New token</button>'))}
+    ${settings.agent.uploaded ? '' : `<div class="notice">Upload the agent APK in <a href="#/settings?s=agent">Settings</a> before enrolling with a QR code. The code tells the phone where to download it.</div>`}
+    <div class="grid cols-main">
+      <div class="panel"><div class="panel-head"><h2>Enroll a phone by cable</h2><span class="badge ok">Recommended</span></div>
+        <ol class="stepper">
+          <li><b>Factory reset the phone</b><small>Skip adding any Google account during setup.</small></li>
+          <li><b>Turn on USB debugging and connect the cable</b><small>Settings, About phone, tap Build number 7 times. Then Developer options, USB debugging.</small></li>
+          <li><b>Run the enrollment script on your PC</b><small>In the platform-tools folder. Copy the command with its token from the list${adminOnly('. First time? See <a href="#/support">Support</a>')}.</small><pre class="code">${esc(command('<TOKEN>'))}</pre></li>
+          <li><b>Check that the phone appears in <a href="#/devices">Devices</a></b><small>It checks in within about a minute.</small></li>
+        </ol>
+        <details class="more"><summary>Enroll with a QR code instead</summary><ol class="steps">
+          <li>Factory reset the phone (or take a new one out of the box). Android 9 or newer.</li>
+          <li>On the first <b>Welcome</b> screen, tap the same spot 6 times. A QR scanner opens.</li>
+          <li>Choose <b>Show QR</b> on a token and scan it. The phone downloads the agent and makes it the device owner.</li>
+          <li>Finish setup. Some newer phones, including Android 15, block this method. Use the cable for those.</li></ol></details></div>
+      <div class="panel list"><div class="panel-head"><h2>Tokens</h2></div>
+        ${tokens.map(t => `<div class="list-row top" data-id="${t.id}"><span class="ic ${t.usable ? 'ok' : 'none'}">${ICONS.key}</span><span class="lr-main"><b>${esc(t.name)}</b> ${t.usable ? '<span class="badge ok">Active</span>' : t.revoked ? '<span class="badge bad">Revoked</span>' : '<span class="badge">Expired</span>'}
+          <small class="mono">${esc(t.token)}</small><small>${esc(pName(t.policyId))}${t.group ? ` · ${esc(t.group)}` : ''} · ${t.uses}${t.maxUses ? ` of ${t.maxUses}` : ''} used · ${t.expiresAt ? `${t.usable ? 'expires' : 'expired'} ${new Date(t.expiresAt).toLocaleDateString()}` : 'never expires'}</small>
+          <span class="btn-row">${t.usable ? '<button class="small" data-act="copy">Copy command</button><button class="small" data-act="qr">Show QR</button>' : ''}${adminOnly(t.usable ? '<button class="small danger" data-act="revoke">Revoke</button>' : '<button class="small danger" data-act="del">Delete</button>')}</span></span></div>`).join('')
+          || '<p class="empty">No enrollment tokens yet.</p>'}</div>
+    </div>`;
 
   $('#new') && $('#new').addEventListener('click', async () => {
     const ok = await modal({
-      title: 'New enrollment QR code',
+      title: 'New enrollment token',
       body: `<form id="tf"><label class="field"><span>Name</span><input name="name" required placeholder="Warehouse phones"></label>
         <label class="field"><span>Policy</span><select name="policyId">${policies.map(p => `<option value="${p.id}" ${p.isDefault ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>
         <label class="field"><span>Group</span><input name="group" placeholder="Optional"></label>
@@ -1561,11 +1757,12 @@ on('/enrollment', async view => {
         } });
       } }]
     });
-    if (ok) { await route(); showQr(ok, settings); }
+    if (ok) { toast('Token created'); route(); }
   });
   $$('[data-act]', view).forEach(b => b.addEventListener('click', async () => {
-    const id = +b.closest('tr').dataset.id, t = tokens.find(x => x.id === id);
+    const id = +b.closest('[data-id]').dataset.id, t = tokens.find(x => x.id === id);
     try {
+      if (b.dataset.act === 'copy') { await navigator.clipboard.writeText(command(t.token)); return toast('Command copied. Paste it in PowerShell.'); }
       if (b.dataset.act === 'qr') return showQr(t, settings);
       if (b.dataset.act === 'revoke') { if (await confirmDialog('Revoke', `Stop new phones from enrolling with "${esc(t.name)}"? Enrolled phones are not affected.`, 'Revoke', true)) { await api(`/api/enrollment/tokens/${id}/revoke`, { method: 'POST' }); route(); } }
       if (b.dataset.act === 'del') { await api(`/api/enrollment/tokens/${id}`, { method: 'DELETE' }); route(); }
@@ -1608,46 +1805,64 @@ on('/audit', async (view, params) => {
 
 // ---------- alerts ----------
 on('/alerts', async (view, params) => {
-  const all = params.get('all') === '1';
+  let tab = params.get('all') === '1' ? 'ack' : 'open';
+  const dayName = iso => {
+    const d = new Date(iso), today = new Date(), yest = new Date(); yest.setDate(yest.getDate() - 1);
+    return d.toDateString() === today.toDateString() ? 'Today' : d.toDateString() === yest.toDateString() ? 'Yesterday'
+      : d.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: d.getFullYear() === today.getFullYear() ? undefined : 'numeric' });
+  };
   const draw = async () => {
-    const [list, ad] = await Promise.all([api('/api/alerts' + (all ? '?all=true' : '')), isAdmin() ? api('/api/alerts/digest') : Promise.resolve(null)]);
-    view.innerHTML = `<div class="page-head"><div><h1>Alerts</h1><div class="sub">Compliance problems, automatic actions and enrollments. ${adminOnly('Forward them to Teams or Slack in <a href="#/settings">Settings</a>.')}</div></div>
-      <div class="btn-row"><a class="btn" href="#/alerts${all ? '' : '?all=1'}">${all ? 'Show open only' : 'Show acknowledged too'}</a>
-      ${operatorOnly(list.some(a => !a.acknowledged) ? '<button class="primary" id="ackall">Acknowledge all</button>' : '')}</div></div>
-      <div class="panel flush"><table class="cardtable"><thead><tr><th>When</th><th>Severity</th><th>Alert</th><th>Device</th><th></th></tr></thead><tbody>
-      ${list.map(a => `<tr><td>${dt(a.at)}</td><td>${sevBadge(a.severity)}</td><td><b>${esc(a.title)}</b>${a.details ? `<div class="sub">${esc(a.details)}</div>` : ''}</td>
-        <td>${a.deviceId ? `<a href="#/devices/${a.deviceId}">${esc(a.deviceName || 'Device')}</a>` : '—'}</td>
-        <td>${a.acknowledged ? `<span class="sub">Ack by ${esc(a.acknowledgedBy || '')}</span>` : operatorOnly(`<button class="small" data-ack="${a.id}">Acknowledge</button>`)}</td></tr>`).join('')
-        || '<tr><td colspan="5" class="empty">No open alerts. 🎉</td></tr>'}</tbody></table></div>
-      ${ad ? `<div class="panel" id="digest-panel"><h2>Daily alert digest</h2>
-        <p class="muted" style="margin-top:0">Email a summary of the open alerts once a day. Uses the SMTP settings in Settings → Email alerts.${ad.smtpConfigured ? '' : ' <span class="badge warn">Set up SMTP first</span>'}${ad.lastSentAt ? `<br><small>Last sent ${ago(ad.lastSentAt)}.</small>` : ''}</p>
-        <form id="adf">
-          <label class="check"><input type="checkbox" name="enabled" ${ad.enabled ? 'checked' : ''}><span>Email a daily alert digest</span></label>
-          <label class="field"><span>Send to</span><input name="to" value="${esc(ad.to || '')}" placeholder="ops@yourcompany.com"></label>
-          <div class="grid cols-2">
-            <label class="field"><span>Hour (UTC)</span><select name="hour">${Array.from({ length: 24 }, (_, i) => `<option value="${i}" ${i === ad.hour ? 'selected' : ''}>${String(i).padStart(2, '0')}:00</option>`).join('')}</select></label>
-            <label class="field"><span>Include</span><select name="minSeverity">${[['info', 'All alerts'], ['warning', 'Warning and critical'], ['critical', 'Critical only']].map(([v, l]) => `<option value="${v}" ${v === ad.minSeverity ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
-          </div>
-          <label class="check"><input type="checkbox" name="skipEmpty" ${ad.skipEmpty ? 'checked' : ''}><span>Don't send on days with no open alerts</span></label>
-          <div class="btn-row"><button class="primary">Save</button><button type="button" id="ad-test">Send now</button></div>
-        </form></div>` : ''}`;
+    const [open, all] = await Promise.all([api('/api/alerts'), tab === 'ack' ? api('/api/alerts?all=true') : Promise.resolve([])]);
+    const n = sev => open.filter(a => a.severity === sev).length;
+    const tabs = [['open', 'Open', open.length], ['critical', 'Critical', n('critical')], ['warning', 'Warning', n('warning')], ['info', 'Info', n('info')], ['ack', 'Acknowledged']];
+    const list = tab === 'ack' ? all.filter(a => a.acknowledged) : tab === 'open' ? open : open.filter(a => a.severity === tab);
+    let day = '';
+    view.innerHTML = `${pageHead('Alerts', `Compliance problems, automatic actions and enrollments. ${adminOnly('Forward them to Teams or Slack in <a href="#/settings?s=notify">Settings</a>.')}`,
+        `${adminOnly('<button id="digest">Daily digest</button>')}${operatorOnly(open.length ? '<button class="primary" id="ackall">Acknowledge all</button>' : '')}`)}
+      <div class="panel list">
+        <div class="tabs in-panel" role="group" aria-label="Filter alerts">${tabs.map(([k, l, c]) => `<button type="button" data-tab="${k}" class="${k === tab ? 'active' : ''}" aria-pressed="${k === tab}">${l}${c != null ? `<span>${c}</span>` : ''}</button>`).join('')}</div>
+        ${list.map(a => { const g = dayName(a.at), head = g !== day ? `<div class="list-day">${g}</div>` : ''; day = g;
+          return `${head}<div class="list-row top"><span class="ic ${ALERT_TONE[a.severity] || ''}">${alertIcon(a)}</span>
+            <span class="lr-main"><b>${esc(a.title)}</b> ${sevBadge(a.severity)}${a.details ? `<small>${esc(a.details)}</small>` : ''}
+              <small>${a.deviceId ? `<a href="#/devices/${a.deviceId}">${esc(a.deviceName || 'Device')}</a> · ` : ''}<span title="${dt(a.at)}">${ago(a.at)}</span></small></span>
+            ${a.acknowledged ? `<small class="muted">By ${esc(a.acknowledgedBy || 'unknown')}</small>` : operatorOnly(`<button class="small" data-ack="${a.id}">Acknowledge</button>`)}</div>`; }).join('')
+          || `<p class="empty">${tab === 'ack' ? 'Nothing acknowledged yet.' : tab === 'open' ? 'No open alerts.' : `No open ${tab} alerts.`}</p>`}
+      </div>`;
     const ack = async ids => { try { await api('/api/alerts/ack', { method: 'POST', body: ids }); refreshAlertCount(); draw(); } catch (e) { fail(e); } };
+    $$('[data-tab]', view).forEach(b => b.addEventListener('click', () => { tab = b.dataset.tab; draw().catch(fail); }));
     $$('[data-ack]', view).forEach(b => b.addEventListener('click', () => ack([+b.dataset.ack])));
-    $('#ackall') && $('#ackall').addEventListener('click', () => ack(list.filter(a => !a.acknowledged).map(a => a.id)));
-    const adf = $('#adf');
-    if (adf) {
-      const body = () => ({ enabled: adf.enabled.checked, to: adf.to.value, hour: +adf.hour.value, minSeverity: adf.minSeverity.value, skipEmpty: adf.skipEmpty.checked });
-      adf.addEventListener('submit', async e => { e.preventDefault(); try { await api('/api/alerts/digest', { method: 'PUT', body: body() }); toast('Saved'); draw(); } catch (err) { fail(err); } });
-      $('#ad-test').addEventListener('click', async () => {
-        try { await api('/api/alerts/digest', { method: 'PUT', body: body() }); await api('/api/alerts/digest/test', { method: 'POST' }); toast('Digest emailed'); }
-        catch (err) { fail(err); }
-      });
-    }
+    $('#ackall') && $('#ackall').addEventListener('click', () => ack(open.map(a => a.id)));
+    $('#digest') && $('#digest').addEventListener('click', () => editDigest().catch(fail));
   };
   await draw();
   autoRefresh(draw, 60000, () => false);
   state.liveRefresh = draw; state.liveFilter = () => false; // alert events still refresh via kick(true)
 });
+
+async function editDigest() {
+  const ad = await api('/api/alerts/digest');
+  const save = m => { const f = $('#adf', m); return api('/api/alerts/digest', { method: 'PUT', body: { enabled: f.enabled.checked, to: f.to.value, hour: +f.hour.value, minSeverity: f.minSeverity.value, skipEmpty: f.skipEmpty.checked } }); };
+  const ok = await modal({
+    title: 'Daily alert digest',
+    body: `<p class="muted" style="margin-top:0">Email a summary of the open alerts once a day. Uses the SMTP settings in <a href="#/settings?s=email">Settings</a>.${ad.smtpConfigured ? '' : ' <span class="badge warn">Set up SMTP first</span>'}${ad.lastSentAt ? ` Last sent ${ago(ad.lastSentAt)}.` : ''}</p>
+      <form id="adf">
+        <label class="check"><input type="checkbox" name="enabled" ${ad.enabled ? 'checked' : ''}><span>Email a daily alert digest</span></label>
+        <label class="field"><span>Send to</span><input name="to" value="${esc(ad.to || '')}" placeholder="ops@yourcompany.com"></label>
+        <div class="grid cols-2">
+          <label class="field"><span>Hour (UTC)</span><select name="hour">${Array.from({ length: 24 }, (_, i) => `<option value="${i}" ${i === ad.hour ? 'selected' : ''}>${String(i).padStart(2, '0')}:00</option>`).join('')}</select></label>
+          <label class="field"><span>Include</span><select name="minSeverity">${[['info', 'All alerts'], ['warning', 'Warning and critical'], ['critical', 'Critical only']].map(([v, l]) => `<option value="${v}" ${v === ad.minSeverity ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+        </div>
+        <label class="check"><input type="checkbox" name="skipEmpty" ${ad.skipEmpty ? 'checked' : ''}><span>Don't send on days with no open alerts</span></label>
+      </form>`,
+    onOpen: m => {
+      $('#adf', m).addEventListener('submit', e => { e.preventDefault(); $('footer .primary', m).click(); });
+      $('.body a', m).addEventListener('click', () => { $('#modal-root').innerHTML = ''; });
+    },
+    actions: [{ label: 'Cancel' }, { label: 'Send now', handler: async m => { await save(m); await api('/api/alerts/digest/test', { method: 'POST' }); toast('Digest emailed'); return false; } },
+      { label: 'Save', cls: 'primary', handler: save }]
+  });
+  if (ok) toast('Saved');
+}
 
 // ---------- compliance ----------
 const CONDITIONS = {
@@ -1870,7 +2085,7 @@ async function viewDiagnostics(id) {
           ${openV.length ? `<h3>Open issues</h3><ul class="dr-steps">${openV.slice(0, 6).map(v => `<li>${esc(v.rule)} — ${esc(v.details)}</li>`).join('')}</ul>` : ''}
         </div>
       </div>`,
-    actions: [{ label: 'Close' }, { label: '⬇ Download full JSON', cls: 'primary', value: 'dl' }]
+    actions: [{ label: 'Close' }, { label: 'Download full JSON', cls: 'primary', value: 'dl' }]
   }).then(v => { if (v === 'dl') window.location.href = `/api/devices/${id}/diagnostics.json`; });
 }
 
@@ -2090,7 +2305,7 @@ on('/dr', async view => {
           <p class="muted" style="margin-top:0">A package holds a database snapshot, all uploaded files (agent APK, Firebase keys), the server config, <b>and the deploy scripts + guide</b> — everything needed to rebuild the console on another server. Safe to run while live.</p>
           <div class="btn-row"><button class="primary" id="bknow">Create backup now</button>
             <button class="btn" id="bkfull" title="Also bundles the app binary so it deploys with no internet to GitHub">Complete deployable package</button>
-            ${latest ? `<a class="btn ghost" href="/api/dr/backup/${encodeURIComponent(latest.name)}" download>⬇ Download latest</a>` : ''}</div>
+            ${latest ? `<a class="btn ghost" href="/api/dr/backup/${encodeURIComponent(latest.name)}" download>Download latest</a>` : ''}</div>
           <p class="muted" style="margin:10px 0 0">The <b>Complete deployable package</b> also bundles the app itself, so it can be deployed on a fresh server with no access to GitHub (larger file).</p>
           <p class="notice" style="margin-bottom:0">A package holds your database and secrets. Keep it private, and download a copy off this server.</p>
         </div>
@@ -2153,7 +2368,7 @@ on('/dr', async view => {
       catch (err) { fail(err); }
     });
     $('#rt-run').addEventListener('click', async e => {
-      if (!await confirmDialog('Prune old history', `Remove location, battery, app-activity, app-usage and geofence history, and command records older than ${$('select[name=days]', view).value} days? This cannot be undone.`, 'Prune now', true)) return;
+      if (!await confirmDialog('Prune old history', `Remove location, battery, app-activity, app-usage and geofence history, and command records older than ${$('input[name=days]', view).value} days? This cannot be undone.`, 'Prune now', true)) return;
       e.target.disabled = true; e.target.textContent = 'Pruning…';
       try { const r = await api('/api/dr/retention/run', { method: 'POST' }); toast(`Pruned ${r.total} old rows`); draw(); }
       catch (err) { fail(err); e.target.disabled = false; e.target.textContent = 'Prune now'; }
@@ -2264,7 +2479,7 @@ on('/reports', async view => {
     const DOW = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
     view.innerHTML = `<div class="page-head"><div><h1>Reports</h1><div class="sub">Fleet summary and data export. Generated ${dt(s.generatedAt)}.</div></div>
       <button class="btn" id="print">Print / Save as PDF</button></div>
-      <div id="report-body">
+      <div id="report-body" style="margin-bottom:16px">
       <div class="tiles">
         <div class="tile"><div class="label">Managed devices</div><div class="value">${s.total}</div></div>
         <div class="tile ok"><div class="label">Online</div><div class="value">${s.online}</div></div>
@@ -2282,11 +2497,11 @@ on('/reports', async view => {
       <div class="panel no-print"><h2>Export data (CSV)</h2>
         <p class="muted" style="margin-top:0">Download spreadsheet-ready exports. CSV opens in Excel, Google Sheets or Numbers.</p>
         <div class="btn-row" style="flex-wrap:wrap;gap:8px">
-          <a class="btn" href="/api/reports/devices.csv">⬇ Device inventory</a>
-          <a class="btn" href="/api/reports/compliance.csv">⬇ Compliance</a>
-          <a class="btn" href="/api/reports/alerts.csv">⬇ Alerts history</a>
-          <a class="btn" href="/api/reports/apps.csv">⬇ App inventory</a>
-          ${isAdmin() ? '<a class="btn" href="/api/reports/audit.csv">⬇ Audit log</a>' : ''}
+          <a class="btn" href="/api/reports/devices.csv">Device inventory</a>
+          <a class="btn" href="/api/reports/compliance.csv">Compliance</a>
+          <a class="btn" href="/api/reports/alerts.csv">Alerts history</a>
+          <a class="btn" href="/api/reports/apps.csv">App inventory</a>
+          ${isAdmin() ? '<a class="btn" href="/api/reports/audit.csv">Audit log</a>' : ''}
         </div>
         <p class="muted" style="margin-bottom:0">For a PDF, use <b>Print / Save as PDF</b> above and choose “Save as PDF” as the printer.</p>
       </div>
@@ -2347,30 +2562,38 @@ on('/app-events', async (view, params) => {
 });
 
 // ---------- settings ----------
-on('/settings', async view => {
+on('/settings', async (view, params) => {
   const [s, users, groups, he, apiKeys] = await Promise.all([api('/api/settings'), isAdmin() ? api('/api/users') : Promise.resolve([]), api('/api/devices/groups'), isAdmin() ? api('/api/health-report/settings') : Promise.resolve(null), isAdmin() ? api('/api/api-keys') : Promise.resolve(null)]);
   const ro = isAdmin() ? '' : 'disabled';
   const fb = s.firebase;
-  view.innerHTML = `<div class="page-head"><div><h1>Settings</h1></div></div>
-    <div class="grid cols-2"><div>
-      <div class="panel"><h2>Organization</h2><form id="sf">
+  const themeCard = (key, label, ic) => `<button type="button" class="theme-card" data-theme-set="${key}"><i class="pv ${key}"><i></i><i></i></i><span>${ic}${label}</span></button>`;
+  view.innerHTML = `${pageHead('Settings', 'Console, notifications and access')}
+    <div class="split"><div class="sec-nav" role="group" aria-label="Settings sections"></div><div class="sec-body">
+      <div class="panel" data-sec="appearance"><h2>Theme</h2><p class="muted" style="margin-top:0">Applies to this browser. You can also change it from the top bar at any time.</p>
+        <div class="theme-cards">${themeCard('light', 'Light', ICONS.sun)}${themeCard('dark', 'Dark', ICONS.moon)}${themeCard('system', 'System', ICONS.system)}</div></div>
+      <div class="panel" data-sec="${isAdmin() ? 'appearance org notify email' : 'org'}"><form id="sf">
+        <div data-sec="org"><h2>Organization</h2>
         <label class="field"><span>Organization name</span><input name="organizationName" value="${esc(s.organizationName || '')}" ${ro}><small>Shown on devices as "Managed by …".</small></label>
         <label class="field"><span>Public server URL</span><input name="publicBaseUrl" value="${esc(s.publicBaseUrl || '')}" placeholder="https://mdm.yourcompany.com" ${ro}>
           <small>The address phones use to reach this server. Must be HTTPS with a valid certificate for QR enrollment. Now: <code>${esc(s.effectiveBaseUrl)}</code></small></label>
-        ${adminOnly(`<h3>Branding</h3>
+        </div>
+        ${adminOnly(`<div data-sec="appearance"><h2>Branding</h2><p class="muted" style="margin-top:0">Shown in the sidebar, on the sign-in page and in emails. The logo is under <a href="#/settings?s=company">Company</a>.</p>
         <div class="grid cols-2">
           <label class="field"><span>Console name</span><input name="brandName" value="${esc(s.brandName || '')}" placeholder="Prime Shield"><small>Shown in the sidebar and on the sign-in page.</small></label>
           <label class="field"><span>Accent colour</span><input name="brandAccent" type="color" value="${esc(s.brandAccent || '#2563eb')}"><small>Buttons, links and highlights.</small></label>
-        </div>`)}
-        ${adminOnly(`<h3>Alerts &amp; notifications</h3>`)}
-        ${adminOnly(`
+        </div></div>`)}
+        ${adminOnly(`<div data-sec="notify"><h2>Notifications</h2>
         <label class="field"><span>Webhook URL</span><input name="webhookUrl" value="${esc(s.webhookUrl || '')}" placeholder="https://… Slack or Teams incoming webhook">
           <small>An incoming webhook for Slack or Microsoft Teams, or any HTTPS endpoint.</small></label>
         <div class="grid cols-2">
           <label class="field"><span>Webhook format</span><select name="webhookType">${[['generic', 'Generic JSON'], ['slack', 'Slack'], ['teams', 'Microsoft Teams']].map(([v, l]) => `<option value="${v}" ${v === s.webhookType ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
           <label class="field"><span>Notify for</span><select name="alertMinSeverity">${[['info', 'Info and above'], ['warning', 'Warning and above'], ['critical', 'Critical only']].map(([v, l]) => `<option value="${v}" ${v === s.alertMinSeverity ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
         </div>
-        <h3>Email alerts (SMTP)</h3>
+        <h3>Audit forwarding (SIEM)</h3>
+        <label class="field"><span>SIEM endpoint URL</span><input name="siemWebhookUrl" value="${esc(s.siemWebhookUrl || '')}" placeholder="https://… collector that accepts NDJSON">
+          <small>Audit-log events are POSTed here as newline-delimited JSON (one event per line) within ~30 s, for Splunk HEC, Elastic, Datadog or any HTTPS collector. Leave blank to turn off.</small></label>
+        </div>
+        <div data-sec="email"><h2>Email and SMTP</h2><p class="muted" style="margin-top:0">Used for alerts, digests, health emails and reports.</p>
         <div class="grid cols-2">
           <label class="field"><span>SMTP host</span><input name="smtpHost" value="${esc(s.smtp && s.smtp.host || '')}" placeholder="smtp.gmail.com"></label>
           <label class="field"><span>Port</span><input name="smtpPort" value="${esc(s.smtp && s.smtp.port || '')}" placeholder="587"></label>
@@ -2385,11 +2608,9 @@ on('/settings', async view => {
         </div>
         <label class="check"><input type="checkbox" name="smtpUseSsl" ${s.smtp && s.smtp.useSsl ? 'checked' : ''}><span>Force TLS (ports 587 and 465 already use TLS automatically — only tick this for a non-standard port)</span></label>
         <small class="muted">For Gmail: host <code>smtp.gmail.com</code>, port <code>587</code>, username your Gmail address, and a <b>Google App Password</b> (not your normal password).</small>
-        <h3>Audit forwarding (SIEM)</h3>
-        <label class="field"><span>SIEM endpoint URL</span><input name="siemWebhookUrl" value="${esc(s.siemWebhookUrl || '')}" placeholder="https://… collector that accepts NDJSON">
-          <small>Audit-log events are POSTed here as newline-delimited JSON (one event per line) within ~30 s, for Splunk HEC, Elastic, Datadog or any HTTPS collector. Leave blank to turn off.</small></label>
-        <div class="btn-row"><button class="primary">Save</button><button type="button" id="testhook">Test webhook</button><button type="button" id="testemail">Test email</button><button type="button" id="testsiem">Test SIEM</button></div>`)}</form></div>
-      <div class="panel"><h2>Instant push (Firebase Cloud Messaging)</h2>
+        </div>
+        <div class="btn-row"><button class="primary">Save</button><button type="button" id="testhook" data-sec="notify">Test webhook</button><button type="button" id="testsiem" data-sec="notify">Test SIEM</button><button type="button" id="testemail" data-sec="email">Test email</button></div>`)}</form></div>
+      <div class="panel" data-sec="push"><h2>Instant push (Firebase Cloud Messaging)</h2>
         <p>${fb.clientConfigured && fb.canSend ? `<span class="badge ok">On</span> Project <code>${esc(fb.projectId)}</code>. Commands reach phones within seconds.`
           : '<span class="badge">Off</span> Phones pick up commands at their next check-in (default every 60 s).'}</p>
         <dl class="kv"><dt>App config</dt><dd>${fb.clientConfigured ? '<span class="badge ok">google-services.json uploaded</span>' : 'Not uploaded'}</dd>
@@ -2399,7 +2620,7 @@ on('/settings', async view => {
           <label class="field"><span>Service account key (.json)</span><input type="file" name="serviceAccount" accept=".json"><small>Project settings → Service accounts → Generate new private key. Stored only on this server.</small></label>
           <div class="btn-row"><button class="primary">Upload</button>${fb.clientConfigured || fb.canSend ? '<button type="button" class="danger" id="fbdel">Turn off push</button>' : ''}</div></form>`)}
       </div>
-      <div class="panel"><h2>Android agent</h2>
+      <div class="panel" data-sec="agent"><h2>Android agent</h2>
         ${s.agent.uploaded ? `<dl class="kv"><dt>Status</dt><dd><span class="badge ok">Uploaded</span></dd><dt>Version</dt><dd>${esc(s.agent.version || '—')}</dd>
           <dt>Uploaded</dt><dd>${dt(s.agent.uploadedAt)}</dd><dt>Checksum</dt><dd class="mono" style="font-size:11px">${esc(s.agent.sha256)}</dd>
           <dt>Download</dt><dd><a href="/agent/agent.apk">agent.apk</a></dd></dl>` : '<div class="notice">No agent uploaded yet. Enrollment needs it.</div>'}
@@ -2407,7 +2628,7 @@ on('/settings', async view => {
         <p class="muted">Uploading a new APK rolls it out <strong>over the air</strong>: every managed device self-updates to it on its next check-in (never downgrades). Package <code>${esc(s.agent.packageName)}</code>. Get the signed APK from the GitHub Actions build of the <code>android</code> folder.</p>
         ${adminOnly(`<form id="af" class="btn-row"><input type="file" name="file" accept=".apk" required style="flex:2"><input name="version" placeholder="Version, e.g. 1.0.0" style="flex:1"><button class="primary">Upload</button></form>`)}
       </div>
-      ${adminOnly(`<div class="panel"><h2>Company</h2>
+      ${adminOnly(`<div class="panel" data-sec="company"><h2>Company</h2>
         <p class="muted" style="margin-top:0">Your company details and logo. The logo appears in the sidebar, on the sign-in page and at the top of health emails.</p>
         <form id="cf">
           <label class="field"><span>Company name</span><input name="name" value="${esc((s.company && s.company.name) || '')}" placeholder="Prime Fixel"><small>Shown as the brand name on email templates.</small></label>
@@ -2424,8 +2645,8 @@ on('/settings', async view => {
         ${s.brandHasLogo ? `<div class="logo-preview"><img src="/brand/logo?v=${Date.now()}" alt="Current logo"></div>` : ''}
         <form id="logof" class="btn-row"><input type="file" name="file" accept="image/*" required style="flex:2"><button class="primary">Upload</button>${s.brandHasLogo ? '<button type="button" class="danger" id="logodel">Remove</button>' : ''}</form>
       </div>`)}
-      ${he ? `<div class="panel"><h2>System health email</h2>
-        <p class="muted" style="margin-top:0">A scheduled status report (app, server, storage, database, backups, certificate) sent by email. Uses the SMTP settings above to send.${he.smtpConfigured ? '' : ' <span class="badge warn">Set up SMTP first</span>'} ${he.lastSentAt ? `<br><small>Last sent ${ago(he.lastSentAt)}.</small>` : ''}</p>
+      ${he ? `<div class="panel" data-sec="health"><h2>System health email</h2>
+        <p class="muted" style="margin-top:0">A scheduled status report (app, server, storage, database, backups, certificate) sent by email. Uses the <a href="#/settings?s=email">SMTP settings</a> to send.${he.smtpConfigured ? '' : ' <span class="badge warn">Set up SMTP first</span>'} ${he.lastSentAt ? `<br><small>Last sent ${ago(he.lastSentAt)}.</small>` : ''}</p>
         <form id="hef">
           <label class="check"><input type="checkbox" name="enabled" ${he.enabled ? 'checked' : ''}><span>Send the health report automatically</span></label>
           <div class="grid cols-2">
@@ -2445,34 +2666,36 @@ on('/settings', async view => {
           <div class="btn-row"><button class="primary">Save</button><button type="button" id="he-preview">Preview</button><button type="button" id="he-test">Send test now</button></div>
         </form>
       </div>` : ''}
-      </div>
-    <div>
-      <div class="panel"><h2>Your account</h2>
+      <div class="panel" data-sec="account"><h2>Your account</h2>
         <dl class="kv"><dt>Signed in as</dt><dd>${esc(state.me.username)} (${esc(state.me.role)})</dd>
           <dt>Two-factor sign-in</dt><dd>${state.me.twoFactor ? '<span class="badge ok">On</span> <button class="small" id="tfa-off">Turn off</button>' : '<span class="badge warn">Off</span> <button class="small primary" id="tfa-on">Set up</button>'}</dd></dl>
         <h3>Change password</h3><form id="pwf">
         <label class="field"><span>Current password</span><input type="password" name="currentPassword" autocomplete="current-password" required></label>
         <label class="field"><span>New password</span><input type="password" name="newPassword" autocomplete="new-password" minlength="10" required></label>
         <button class="primary">Change password</button></form></div>
-      ${adminOnly(`<div class="panel"><h2>Single sign-on</h2>
+      ${adminOnly(`<div class="panel" data-sec="sso"><h2>Single sign-on</h2>
         <p>${s.sso.enabled ? `<span class="badge ok">On</span> Microsoft Entra ID tenant <code>${esc(s.sso.tenantId)}</code>. ${s.sso.autoProvisionRole ? `New users get the ${esc(s.sso.autoProvisionRole)} role.` : 'Only users added below (matched by email) can sign in.'}`
           : '<span class="badge">Off</span> Set <code>Mdm:EntraId</code> in appsettings.json to let staff sign in with their Microsoft work account. See docs/DEPLOY-IIS.md.'}</p></div>
-      <div class="panel"><h2>Console users</h2><table class="cardtable"><thead><tr><th>User</th><th>Role</th><th>Devices</th><th>2FA</th><th>Last sign-in</th><th></th></tr></thead><tbody>
+      <div class="panel" data-sec="users"><h2>Console users</h2><table class="cardtable"><thead><tr><th>User</th><th>Role</th><th>Devices</th><th>2FA</th><th>Last sign-in</th><th></th></tr></thead><tbody>
         ${users.map(u => `<tr><td><b>${esc(u.displayName)}</b><div class="sub">${esc(u.username)}${u.email && u.email !== u.username ? ` · ${esc(u.email)}` : ''}</div></td>
           <td><span class="badge ${u.role === 'Admin' ? 'info' : ''}">${esc(u.role)}</span></td><td class="sub">${esc(u.allowedGroups || 'All')}</td>
           <td>${u.twoFactor ? '<span class="badge ok">On</span>' : '<span class="sub">Off</span>'}</td>
           <td>${ago(u.lastLoginAt)}</td><td class="btn-row" style="justify-content:flex-end"><button class="small" data-edit="${u.id}">Edit</button>${u.username === state.me.username ? '' : `<button class="small danger" data-del="${u.id}">Remove</button>`}</td></tr>`).join('')}</tbody></table>
         <p><button class="small" id="adduser">+ Add user</button></p>
         <p class="muted">Admin: everything. Helpdesk: lock, locate, ring, message, passcode reset, reboot, lost mode. Viewer: read-only. Limit any user to certain device groups.</p></div>`)}
-      ${apiKeys ? `<div class="panel"><h2>API keys</h2>
+      ${apiKeys ? `<div class="panel" data-sec="api"><h2>API keys</h2>
         <p class="muted" style="margin-top:0">Read-only keys so other systems can pull device and alert data over HTTP (<code>GET /api/v1/devices</code>, <code>/alerts</code>, <code>/summary</code>). Send the key as an <code>Authorization: Bearer …</code> or <code>X-Api-Key</code> header. Keys can read but never change anything.</p>
-        <table><thead><tr><th>Name</th><th>Key</th><th>Last used</th><th>Created</th><th></th></tr></thead><tbody id="apikey-rows">
+        <table class="cardtable"><thead><tr><th>Name</th><th>Key</th><th>Last used</th><th>Created</th><th></th></tr></thead><tbody id="apikey-rows">
         ${apiKeys.map(k => `<tr${k.revoked ? ' class="muted"' : ''}><td><b>${esc(k.name)}</b>${k.revoked ? ' <span class="badge">Revoked</span>' : ''}</td>
           <td class="mono">${esc(k.prefix)}…</td><td>${k.lastUsedAt ? ago(k.lastUsedAt) : '<span class="sub">never</span>'}</td><td>${dt(k.createdAt)}</td>
           <td class="btn-row" style="justify-content:flex-end">${k.revoked ? '' : `<button class="small danger" data-revoke="${k.id}">Revoke</button>`}</td></tr>`).join('')
           || '<tr><td colspan="5" class="empty">No API keys yet.</td></tr>'}</tbody></table>
         <p><button class="small" id="addkey">+ Create API key</button></p></div>` : ''}
     </div></div>`;
+  sectionNav(view, [['appearance', 'Appearance', ICONS.sun], ['org', 'Organization', ICONS.overview], ['company', 'Company', ICONS.content, 1], ['notify', 'Notifications', ICONS.alerts, 1], ['email', 'Email and SMTP', ICONS.mail, 1],
+    ['health', 'Health email', ICONS.report, 1], ['push', 'Instant push', ICONS.bolt], ['agent', 'Android agent', ICONS.devices], ['account', 'Your account', ICONS.user], ['users', 'Console users', ICONS.users, 1],
+    ['sso', 'Single sign-on', ICONS.lock, 1], ['api', 'API keys', ICONS.key, 1]].filter(x => !x[3] || isAdmin()), params.get('s') || 'appearance', '/settings');
+  applyTheme();
 
   $('#sf').addEventListener('submit', async e => {
     e.preventDefault();
@@ -2644,7 +2867,7 @@ on('/settings', async view => {
 
 // ---------- guided tour ----------
 const TOUR_STEPS = [
-  { title: 'Welcome to Prime Shield', text: 'A quick one-minute tour of what you can do here. You can replay it anytime from “Take a tour” on the Overview.' },
+  { title: 'Welcome to Prime Shield', text: 'A quick one-minute tour of what you can do here. You can replay it anytime from your account menu, or “Take a tour” on the Overview.' },
   { nav: 'overview', title: 'Overview', text: 'Fleet health at a glance — device counts, alerts and recent activity. Tap any tile to drill in.' },
   { nav: 'devices', title: 'Devices', text: 'Every enrolled phone. Open one for live details, location and installed apps, and to send commands — lock, wipe, ring, message and more. Assign an owner and tags to each device, then filter the list by tag. Each device can also issue a self-service code so its holder can locate, ring, lock or report it lost from a public page, with no login.' },
   { nav: 'map', title: 'Fleet map', text: 'See every device that has reported a location on one live map, colour-coded by status — online, offline, not compliant or lost. Tap a pin to open that device.' },
@@ -2660,12 +2883,13 @@ const TOUR_STEPS = [
   { nav: 'reports', title: 'Reports', text: 'Fleet summaries, breakdowns, and CSV / PDF export — including a full audit-log download. You can also email the fleet report automatically on a daily or weekly schedule.' },
   { nav: 'dr', title: 'Disaster recovery', text: 'Back up the whole console into a portable package and redeploy it on another server. Turn on automatic backups — and data retention, which trims old history so the database stays lean — here.' },
   { nav: 'settings', title: 'Settings', text: 'Notifications (email, Slack, Teams), audit forwarding to your SIEM, instant push, the agent APK, console users, and read-only API keys for other systems to pull device and alert data.' },
-  { sel: '#theme-btn', title: 'Dark mode', text: 'Switch the console between light and dark here. Your choice is remembered on this device.' },
+  { sel: '#theme-btn', title: 'Light and dark theme', text: 'Choose light, dark, or follow your computer’s setting here. Your choice is remembered on this device.' },
+  { sel: '#search-btn', title: 'Search', text: 'Jump to any device or page. Press Ctrl+K anywhere to open it.' },
   { title: "You're all set", text: 'That’s the tour. Explore freely — and replay it anytime from “Take a tour”.' }
 ];
 
 function startTour(steps = TOUR_STEPS) {
-  steps = steps.filter(s => (!s.nav || $(`.nav a[data-nav="${s.nav}"]`)) && (!s.sel || $(s.sel)));
+  steps = steps.filter(s => (!s.nav || $(`.nav a[data-nav="${s.nav}"]`)) && (!s.sel || ($(s.sel) && $(s.sel).offsetWidth)));
   if (!steps.length) return;
   let i = 0;
   const mobile = window.innerWidth <= 820;
@@ -2673,7 +2897,6 @@ function startTour(steps = TOUR_STEPS) {
   root.className = 'tour';
   root.innerHTML = `<div class="tour-scrim"></div><div class="tour-ring" hidden></div><div class="tour-pop"></div>`;
   document.body.appendChild(root);
-  if (mobile) document.body.classList.add('drawer-open');
   const ring = $('.tour-ring', root), pop = $('.tour-pop', root), scrim = $('.tour-scrim', root);
   const onKey = e => { if (e.key === 'Escape') end(); if (e.key === 'ArrowRight') next(); };
   const end = () => { root.remove(); if (mobile) document.body.classList.remove('drawer-open'); window.removeEventListener('keydown', onKey); try { localStorage.setItem('mdm.tourDone', '1'); } catch { } };
@@ -2681,6 +2904,7 @@ function startTour(steps = TOUR_STEPS) {
   const show = () => {
     const s = steps[i];
     const target = s.nav ? $(`.nav a[data-nav="${s.nav}"]`) : s.sel ? $(s.sel) : null;
+    if (mobile) document.body.classList.toggle('drawer-open', !!s.nav); // menu items live in the drawer on phones
     if (target) { target.scrollIntoView({ block: 'nearest' }); const r = target.getBoundingClientRect(); ring.hidden = false; scrim.hidden = true; Object.assign(ring.style, { top: r.top - 4 + 'px', left: r.left - 4 + 'px', width: r.width + 8 + 'px', height: r.height + 8 + 'px' }); }
     else { ring.hidden = true; scrim.hidden = false; }
     pop.innerHTML = `<h3>${esc(s.title)}</h3><p>${esc(s.text)}</p>
@@ -2688,8 +2912,15 @@ function startTour(steps = TOUR_STEPS) {
       <span class="btn-row">${i > 0 ? '<button class="small" data-t="back">Back</button>' : ''}<button class="small" data-t="skip">Skip</button><button class="small primary" data-t="next">${i === steps.length - 1 ? 'Done' : 'Next'}</button></span></div>`;
     const pw = Math.min(300, window.innerWidth - 24);
     pop.style.width = pw + 'px';
-    if (target && !mobile) { const r = target.getBoundingClientRect(); pop.style.left = Math.min(r.right + 16, window.innerWidth - pw - 12) + 'px'; pop.style.top = Math.max(12, Math.min(r.top - 8, window.innerHeight - 190)) + 'px'; }
-    else { pop.style.left = Math.max(12, (window.innerWidth - pw) / 2) + 'px'; pop.style.top = (mobile ? window.innerHeight - 220 : window.innerHeight / 2 - 90) + 'px'; }
+    const ph = pop.offsetHeight, vh = window.innerHeight, r = target && target.getBoundingClientRect();
+    if (r && !mobile) {
+      pop.style.left = Math.min(r.right + 16, window.innerWidth - pw - 12) + 'px';
+      // A target at the right edge has no room beside it, so the card goes below.
+      pop.style.top = Math.max(12, Math.min(r.right + 16 + pw + 12 > window.innerWidth ? r.bottom + 14 : r.top - 8, vh - ph - 12)) + 'px';
+    } else {
+      pop.style.left = Math.max(12, (window.innerWidth - pw) / 2) + 'px';
+      pop.style.top = (!mobile ? (vh - ph) / 2 : r && r.top > vh / 2 ? 16 : vh - ph - 16) + 'px';
+    }
     $('[data-t=next]', pop).onclick = next;
     const back = $('[data-t=back]', pop); if (back) back.onclick = () => { i--; show(); };
     $('[data-t=skip]', pop).onclick = end;
