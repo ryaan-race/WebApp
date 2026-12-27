@@ -678,6 +678,8 @@ adb shell settings put secure user_setup_complete 1</pre></li>
 // ---------- device-use policy (admin only): staff policy reference, printable ----------
 on('/devicepolicy', async view => {
   if (!isAdmin()) { view.innerHTML = '<div class="panel empty">The device-use policy is available to admins only.</div>'; return; }
+  const it = (await api('/api/settings')).itContact || {};
+  const contact = [it.name, it.phone, it.email].filter(Boolean).map(esc).join(', ');
   view.innerHTML = `<div class="page-head"><div><h1>Device-use policy</h1><div class="sub">Company device-use policy for staff — print or save as PDF to hand out</div></div>
       <button class="primary" id="printpol">Print / Save as PDF</button></div>
     <div class="panel">
@@ -715,7 +717,7 @@ on('/devicepolicy', async view => {
       </ul>
 
       <h2>Lost or stolen device</h2>
-      <p>Report a lost or stolen device to <b>[IT contact — name / email / phone]</b> <b>immediately</b>. The sooner it is reported, the sooner it can be protected.</p>
+      <p>Report a lost or stolen device to <b>${contact || 'your IT team'}</b> <b>immediately</b>.${contact ? '' : ' <a class="no-print" href="#/settings?s=company">Add the IT contact</a>'} The sooner it is reported, the sooner it can be protected.</p>
       <p>IT may lock the device, put it in lost mode with an on-screen message and location tracking, or wipe it to protect company data. A wipe erases everything on the device, including anything personal, so keep personal data backed up elsewhere.</p>
 
       <h2>Leaving the company or returning a device</h2>
@@ -2640,6 +2642,16 @@ on('/settings', async (view, params) => {
           <label class="field"><span>Website</span><input name="website" value="${esc((s.company && s.company.website) || '')}" placeholder="https://primefixel.com"></label>
           <button class="primary">Save company details</button>
         </form>
+        <h3>IT contact for staff</h3>
+        <p class="muted" style="margin-top:0">Shown on the <a href="#/devicepolicy">Device-use policy</a> as the person to call when a phone is lost or stolen.</p>
+        <form id="itf">
+          <div class="grid cols-2">
+            <label class="field"><span>Contact name</span><input name="contact" value="${esc((s.itContact && s.itContact.name) || '')}" placeholder="Full name"></label>
+            <label class="field"><span>Phone</span><input name="phone" type="tel" value="${esc((s.itContact && s.itContact.phone) || '')}" placeholder="+91 …"></label>
+          </div>
+          <label class="field"><span>Email</span><input name="email" value="${esc((s.itContact && s.itContact.email) || '')}" placeholder="support@yourcompany.com"><small>For more than one address, separate them with commas.</small></label>
+          <button class="primary">Save IT contact</button>
+        </form>
         <h3>Company logo</h3>
         <p class="muted" style="margin-top:0">PNG, JPG or SVG, under 2 MB. Square works best.</p>
         ${s.brandHasLogo ? `<div class="logo-preview"><img src="/brand/logo?v=${Date.now()}" alt="Current logo"></div>` : ''}
@@ -2745,6 +2757,12 @@ on('/settings', async (view, params) => {
     const f = e.target;
     const body = { name: f.name.value, address: f.address.value, phone: f.phone.value, email: f.email.value, website: f.website.value };
     try { await api('/api/settings/company', { method: 'PUT', body }); toast('Company details saved'); } catch (err) { fail(err); }
+  });
+  $('#itf') && $('#itf').addEventListener('submit', async e => {
+    e.preventDefault();
+    const f = e.target;
+    const body = { name: f.contact.value, phone: f.phone.value, email: f.email.value };
+    try { await api('/api/settings/it-contact', { method: 'PUT', body }); toast('IT contact saved'); } catch (err) { fail(err); }
   });
   $('#fbf') && $('#fbf').addEventListener('submit', async e => {
     e.preventDefault();
