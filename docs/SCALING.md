@@ -7,7 +7,7 @@ live server, and you can upgrade later without re-enrolling any phone.**
 ## Current server
 
 - **GCP e2-micro (always-free)**: shared vCPU (burst to 2), **1 GB RAM**, 30 GB disk.
-- Stack: ASP.NET Core 8 (Kestrel) + **SQLite** + nginx + Let's Encrypt, on `/opt/mdm`.
+- Stack: ASP.NET Core 10 (Kestrel) + **SQLite** + nginx + Let's Encrypt, on `/opt/mdm`.
 - A check-in is a small JSON POST every 60 s (+ a ~5-min heartbeat), with a few
   small DB writes.
 

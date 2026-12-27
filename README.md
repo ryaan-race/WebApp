@@ -4,7 +4,7 @@ A self-hosted mobile device management system for company-owned Android phones.
 
 | Part | Folder | What it is |
 |---|---|---|
-| **Server + admin dashboard** | `server/MdmServer` | ASP.NET Core 8 app (runs on IIS). REST API, SQLite (or PostgreSQL) database and the web console. |
+| **Server + admin dashboard** | `server/MdmServer` | ASP.NET Core 10 app (runs on IIS). REST API, SQLite (or PostgreSQL) database and the web console. |
 | **Android agent** | `android` | Kotlin app that becomes the phone's **Device Owner** through QR enrollment and enforces what the console sets. |
 
 ## What admins can do

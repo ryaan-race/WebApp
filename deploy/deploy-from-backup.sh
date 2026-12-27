@@ -52,10 +52,10 @@ if [[ ! -f /swapfile ]]; then
   grep -q '/swapfile' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
 fi
 
-echo "==> [3/9] .NET 8 ASP.NET Core runtime"
-if [[ ! -x "$DOTNET/dotnet" ]]; then
+echo "==> [3/9] .NET 10 ASP.NET Core runtime"
+if ! "$DOTNET/dotnet" --list-runtimes 2>/dev/null | grep '^Microsoft.AspNetCore.App 10\.' >/dev/null; then
   curl -fsSL https://dot.net/v1/dotnet-install.sh -o /tmp/dotnet-install.sh
-  bash /tmp/dotnet-install.sh --channel 8.0 --runtime aspnetcore --install-dir "$DOTNET"
+  bash /tmp/dotnet-install.sh --channel 10.0 --runtime aspnetcore --install-dir "$DOTNET"
   rm -f /tmp/dotnet-install.sh
 fi
 ln -sf "$DOTNET/dotnet" /usr/local/bin/dotnet
