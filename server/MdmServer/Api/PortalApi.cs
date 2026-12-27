@@ -38,7 +38,7 @@ public static class PortalApi
             audit.Log("device.portal_code_issued", d.Name);
             await db.SaveChangesAsync();
             return Results.Ok(new { portalCode = d.PortalCode });
-        }).RequireAuthorization(DevicesApi.OperatorPolicy);
+        }).RequireAuthorization(Permissions.Portal);
 
         g.MapDelete("/devices/{id:guid}/portal-code", async (Guid id, MdmDb db, Audit audit, ClaimsPrincipal user) =>
         {
@@ -48,7 +48,7 @@ public static class PortalApi
             audit.Log("device.portal_code_revoked", d.Name);
             await db.SaveChangesAsync();
             return Results.Ok(new { portalCode = (string?)null });
-        }).RequireAuthorization(DevicesApi.OperatorPolicy);
+        }).RequireAuthorization(Permissions.Portal);
 
         // ---- Public self-service side: no auth, code is the bearer secret ----
         var p = app.MapGroup("/api/portal").RequireRateLimiting("portal");

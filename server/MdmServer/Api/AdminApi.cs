@@ -8,8 +8,10 @@ namespace MdmServer.Api;
 
 public static class AdminApi
 {
-    public record CreateUserRequest(string Username, string? DisplayName, string Password, string Role, string? Email, string? AllowedGroups);
-    public record UpdateUserRequest(string? DisplayName, string Role, string? Email, string? AllowedGroups, bool ResetTwoFactor = false, string? NewPassword = null);
+    public record CreateUserRequest(string Username, string? DisplayName, string Password, string? Role, string? Email, string? AllowedGroups,
+        int? AccessPlanId = null, List<string>? Allow = null, List<string>? Block = null, bool Disabled = false);
+    public record UpdateUserRequest(string? DisplayName, string? Role, string? Email, string? AllowedGroups, bool ResetTwoFactor = false, string? NewPassword = null,
+        int? AccessPlanId = null, List<string>? Allow = null, List<string>? Block = null, bool Disabled = false);
     public record SettingsRequest(string? OrganizationName, string? PublicBaseUrl, string? WebhookUrl,
         string? WebhookType, string? AlertMinSeverity,
         string? SmtpHost, string? SmtpPort, string? SmtpUser, string? SmtpPassword, string? SmtpFrom, string? SmtpTo, bool? SmtpUseSsl,
@@ -20,6 +22,34 @@ public static class AdminApi
 
     static string? CleanGroups(string? g) =>
         string.IsNullOrWhiteSpace(g) ? null : string.Join(",", g.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct());
+
+    /// <summary>Puts a user on a built-in or custom plan with their own allow and block lists. Returns an error, or null.</summary>
+    static async Task<string?> SetAccess(AdminUser u, MdmDb db, string? role, int? planId, List<string>? allow, List<string>? block, string? groups, bool disabled)
+    {
+        if (planId != null)
+        {
+            if (!await db.AccessPlans.AnyAsync(p => p.Id == planId)) return "That access plan no longer exists.";
+            u.Role = Roles.Viewer;
+        }
+        else
+        {
+            if (role == null || !Roles.All.Contains(role)) return "Choose an access plan.";
+            u.Role = role;
+        }
+        u.AccessPlanId = planId;
+        // Admins can always do everything, so personal rules would only mislead.
+        var admin = u.Role == Roles.Admin;
+        u.BlockPermissions = admin ? null : Permissions.Join(block);
+        u.AllowPermissions = admin ? null : Permissions.Join((allow ?? []).Except(block ?? []));
+        u.AllowedGroups = CleanGroups(groups);
+        u.Disabled = disabled;
+        return null;
+    }
+
+    static async Task<string> DescribeAccess(AdminUser u, MdmDb db) =>
+        $"plan {(u.AccessPlanId == null ? u.Role : (await db.AccessPlans.FindAsync(u.AccessPlanId))?.Name)}, groups {u.AllowedGroups ?? "all"}" +
+        (u.AllowPermissions == null ? "" : $", allowed: {u.AllowPermissions}") + (u.BlockPermissions == null ? "" : $", blocked: {u.BlockPermissions}") +
+        (u.Disabled ? ", sign-in off" : "");
 
     public static void Map(WebApplication app)
     {
@@ -49,7 +79,7 @@ public static class AdminApi
             }
             var p = Math.Max(1, page ?? 1);
             return Results.Ok(new { total = await q.CountAsync(), items = await q.OrderByDescending(a => a.Id).Skip((p - 1) * 50).Take(50).ToListAsync() });
-        });
+        }).RequireAuthorization(Permissions.AuditLog);
 
         // ---- Users ----
         g.MapGet("/users", async (MdmDb db) => (await db.Users.OrderBy(u => u.Username).ToListAsync()).Select(AuthApi.ToDto))
@@ -60,42 +90,42 @@ public static class AdminApi
             var username = (req.Username ?? "").Trim().ToLowerInvariant();
             if (username.Length < 3) return Results.BadRequest(new { error = "Username must be at least 3 characters." });
             if (!AuthApi.IsStrongPassword(req.Password)) return Results.BadRequest(new { error = "Password must be at least 10 characters." });
-            if (!Roles.All.Contains(req.Role)) return Results.BadRequest(new { error = "Role must be Admin, Helpdesk or Viewer." });
             if (await db.Users.AnyAsync(u => u.Username == username)) return Results.Conflict(new { error = "That username is taken." });
             var u = new AdminUser
             {
                 Username = username, DisplayName = string.IsNullOrWhiteSpace(req.DisplayName) ? username : req.DisplayName.Trim(),
-                PasswordHash = Security.HashPassword(req.Password), Role = req.Role,
-                Email = string.IsNullOrWhiteSpace(req.Email) ? null : req.Email.Trim().ToLowerInvariant(),
-                AllowedGroups = CleanGroups(req.AllowedGroups)
+                PasswordHash = Security.HashPassword(req.Password),
+                Email = string.IsNullOrWhiteSpace(req.Email) ? null : req.Email.Trim().ToLowerInvariant()
             };
+            if (await SetAccess(u, db, req.Role, req.AccessPlanId, req.Allow, req.Block, req.AllowedGroups, req.Disabled) is { } error)
+                return Results.BadRequest(new { error });
             db.Users.Add(u);
-            audit.Log("user.created", username, req.Role);
+            audit.Log("user.created", username, await DescribeAccess(u, db));
             await db.SaveChangesAsync();
             return Results.Ok(AuthApi.ToDto(u));
         }).RequireAuthorization(Roles.Admin);
 
-        g.MapPut("/users/{id:int}", async (int id, UpdateUserRequest req, MdmDb db, Audit audit, ClaimsPrincipal me) =>
+        g.MapPut("/users/{id:int}", async (int id, UpdateUserRequest req, MdmDb db, Audit audit, ClaimsPrincipal me, LiveHub live) =>
         {
             var u = await db.Users.FindAsync(id);
             if (u == null) return Results.NotFound();
-            if (!Roles.All.Contains(req.Role)) return Results.BadRequest(new { error = "Role must be Admin, Helpdesk or Viewer." });
-            if (u.Username == me.UserName() && (req.Role != Roles.Admin || CleanGroups(req.AllowedGroups) != null))
+            if (u.Username == me.UserName() && (req.Role != Roles.Admin || req.AccessPlanId != null || req.Disabled || CleanGroups(req.AllowedGroups) != null))
                 return Results.BadRequest(new { error = "You cannot remove your own admin rights." });
             if (!string.IsNullOrEmpty(req.NewPassword) && !AuthApi.IsStrongPassword(req.NewPassword))
                 return Results.BadRequest(new { error = "Password must be at least 10 characters." });
             u.DisplayName = string.IsNullOrWhiteSpace(req.DisplayName) ? u.DisplayName : req.DisplayName.Trim();
-            u.Role = req.Role;
+            if (await SetAccess(u, db, req.Role, req.AccessPlanId, req.Allow, req.Block, req.AllowedGroups, req.Disabled) is { } error)
+                return Results.BadRequest(new { error });
             u.Email = string.IsNullOrWhiteSpace(req.Email) ? null : req.Email.Trim().ToLowerInvariant();
-            u.AllowedGroups = CleanGroups(req.AllowedGroups);
             if (req.ResetTwoFactor) { u.TotpEnabled = false; u.TotpSecret = null; }
             if (!string.IsNullOrEmpty(req.NewPassword)) u.PasswordHash = Security.HashPassword(req.NewPassword);
-            audit.Log("user.updated", u.Username, $"role {u.Role}, groups {u.AllowedGroups ?? "all"}{(req.ResetTwoFactor ? ", 2FA reset" : "")}{(string.IsNullOrEmpty(req.NewPassword) ? "" : ", password reset")}");
+            audit.Log("user.updated", u.Username, $"{await DescribeAccess(u, db)}{(req.ResetTwoFactor ? ", 2FA reset" : "")}{(string.IsNullOrEmpty(req.NewPassword) ? "" : ", password reset")}");
             await db.SaveChangesAsync();
+            live.AccessChanged();
             return Results.Ok(AuthApi.ToDto(u));
         }).RequireAuthorization(Roles.Admin);
 
-        g.MapDelete("/users/{id:int}", async (int id, MdmDb db, Audit audit, ClaimsPrincipal me) =>
+        g.MapDelete("/users/{id:int}", async (int id, MdmDb db, Audit audit, ClaimsPrincipal me, LiveHub live) =>
         {
             var u = await db.Users.FindAsync(id);
             if (u == null) return Results.NotFound();
@@ -103,6 +133,7 @@ public static class AdminApi
             db.Users.Remove(u);
             audit.Log("user.deleted", u.Username);
             await db.SaveChangesAsync();
+            live.AccessChanged();
             return Results.Ok();
         }).RequireAuthorization(Roles.Admin);
 

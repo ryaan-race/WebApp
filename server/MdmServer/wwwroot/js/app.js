@@ -91,11 +91,19 @@ function bytes(n) {
   return `${n.toFixed(i > 1 ? 1 : 0)} ${u[i]}`;
 }
 const isAdmin = () => state.me && state.me.role === 'Admin';
-const canOperate = () => state.me && (state.me.role === 'Admin' || state.me.role === 'Helpdesk');
-const HELPDESK_COMMANDS = ['SYNC', 'LOCK', 'RING', 'LOCATE', 'MESSAGE', 'RESET_PASSWORD', 'REBOOT', 'LOST_MODE_ON', 'LOST_MODE_OFF'];
-const maySend = type => isAdmin() || (canOperate() && HELPDESK_COMMANDS.includes(type));
 const adminOnly = html => isAdmin() ? html : '';
-const operatorOnly = html => canOperate() ? html : '';
+/** What the signed-in user may do. The server checks every request too; this only decides what to show. */
+const can = p => isAdmin() || !!(state.perms && state.perms.has(p));
+const allow = (p, html) => can(p) ? html : '';
+const allowAny = (ps, html) => ps.some(can) ? html : '';
+const bulkOnly = html => allowAny(['broadcast.send', 'policies.assign'], html);
+// Mirrors Permissions.ForCommand on the server.
+const COMMAND_PERM = { SYNC: 'cmd.basic', LOCK: 'cmd.basic', RING: 'cmd.basic', MESSAGE: 'cmd.basic', LOCATE: 'cmd.locate', RESET_PASSWORD: 'cmd.passcode', REBOOT: 'cmd.reboot',
+  LOST_MODE_ON: 'cmd.lost', LOST_MODE_OFF: 'cmd.lost', REMOTE_VIEW_ON: 'cmd.screen', REMOTE_VIEW_OFF: 'cmd.screen', INSTALL_APP: 'cmd.apps', UNINSTALL_APP: 'cmd.apps', HIDE_APP: 'cmd.apps',
+  UNHIDE_APP: 'cmd.apps', CLEAR_APP_DATA: 'cmd.apps', PUSH_FILE: 'cmd.apps', KIOSK_ON: 'cmd.kiosk', KIOSK_OFF: 'cmd.kiosk', WIPE: 'cmd.wipe', RETIRE: 'cmd.wipe' };
+const maySend = type => can(COMMAND_PERM[type]);
+const SENDABLE = Object.keys(COMMAND_PERM);
+const deviceTabOpen = k => ({ overview: true, commands: true, apps: can('activity.view'), usage: can('activity.view'), history: can('activity.view'), location: can('location.view'), screen: can('cmd.screen') })[k];
 
 function onlineBadge(d) {
   if (d.status && d.status !== 'Active') return `<span class="badge">${esc(d.status)}</span>`;
@@ -234,9 +242,9 @@ const ICONS = {
 const NAV_GROUPS = [
   ['Monitor', [['overview', 'Overview'], ['devices', 'Devices'], ['map', 'Fleet map'], ['alerts', 'Alerts'], ['compliance', 'Compliance'], ['geofences', 'Geofences']]],
   ['Manage', [['policies', 'Policies'], ['smart-groups', 'Smart groups'], ['broadcast', 'Broadcast'], ['apps', 'Apps'], ['content', 'Content'], ['app-events', 'App activity'], ['schedules', 'Scheduled tasks'], ['enrollment', 'Enrollment']]],
-  ['System', [['reports', 'Reports'], ['audit', 'Audit log'], ['dr', 'Disaster recovery'], ['devicepolicy', 'Device-use policy'], ['support', 'Support'], ['settings', 'Settings']]]
+  ['System', [['reports', 'Reports'], ['audit', 'Audit log'], ['dr', 'Disaster recovery'], ['devicepolicy', 'Device-use policy'], ['support', 'Support'], ['access', 'Users and access'], ['settings', 'Settings']]]
 ];
-const navIcon = { overview: 'overview', devices: 'devices', map: 'map', alerts: 'alerts', compliance: 'compliance', geofences: 'geofence', policies: 'policies', 'smart-groups': 'groups', broadcast: 'broadcast', apps: 'apps', content: 'content', 'app-events': 'activity', schedules: 'schedule', enrollment: 'enroll', reports: 'report', audit: 'audit', dr: 'backup', settings: 'settings', support: 'support', devicepolicy: 'policydoc' };
+const navIcon = { overview: 'overview', devices: 'devices', map: 'map', alerts: 'alerts', compliance: 'compliance', geofences: 'geofence', policies: 'policies', 'smart-groups': 'groups', broadcast: 'broadcast', apps: 'apps', content: 'content', 'app-events': 'activity', schedules: 'schedule', enrollment: 'enroll', reports: 'report', audit: 'audit', dr: 'backup', settings: 'settings', support: 'support', devicepolicy: 'policydoc', access: 'users' };
 
 // ---------- auth screens ----------
 async function renderLogin() {
@@ -244,7 +252,7 @@ async function renderLogin() {
   let needsSetup = false, sso = null;
   await loadBranding();
   try { const st = await api('/api/auth/setup-status'); needsSetup = st.needsSetup; sso = st.ssoEnabled ? st.ssoLabel : null; } catch { }
-  const ssoError = { failed: 'Microsoft sign-in did not complete.', noemail: 'Your Microsoft account has no email address.', notallowed: 'Your Microsoft account has no access to this console. Ask an admin to add your email.' }[new URLSearchParams(location.hash.split('?')[1] || '').get('sso')];
+  const ssoError = { failed: 'Microsoft sign-in did not complete.', noemail: 'Your Microsoft account has no email address.', disabled: 'This account is turned off. Ask an admin to turn it on.', notallowed: 'Your Microsoft account has no access to this console. Ask an admin to add your email.' }[new URLSearchParams(location.hash.split('?')[1] || '').get('sso')];
   const bname = brandName();
   const phone = state.brand.hasLogo
     ? `<img class="brand-img" src="/brand/logo?v=${encodeURIComponent(state.brand.logoVersion || '')}" alt="">`
@@ -375,10 +383,24 @@ darkQuery.addEventListener('change', applyTheme);
 document.addEventListener('click', e => { const b = e.target.closest('[data-theme-set]'); if (b) setTheme(b.dataset.themeSet); });
 applyTheme();
 
+function setMe(me) {
+  state.me = { ...me.user, planName: me.planName }; state.org = me.organizationName; state.perms = new Set(me.permissions);
+}
+/** An admin changed someone's access: read ours again and redraw if it is different. */
+async function refreshAccess() {
+  try {
+    const me = await api('/api/auth/me');
+    const before = JSON.stringify([state.me, [...state.perms]]);
+    setMe(me);
+    if (before === JSON.stringify([state.me, [...state.perms]])) return;
+    if (isBusy()) { toast('Your access was changed by an admin.'); return; }
+    renderShell(); route(); toast('Your access was changed by an admin.');
+  } catch { stopLive(); state.me = null; renderLogin(); }
+}
 async function boot() {
   try {
     const me = await api('/api/auth/me');
-    state.me = me.user; state.org = me.organizationName;
+    setMe(me);
     await loadBranding();
   } catch { return renderLogin(); }
   if (location.hash.startsWith('#/login')) history.replaceState(null, '', '/#/overview');
@@ -386,7 +408,10 @@ async function boot() {
   route();
 }
 
-const navVisible = k => (k !== 'audit' || !state.me.allowedGroups) && (!['dr', 'support', 'devicepolicy'].includes(k) || isAdmin()) && (k !== 'broadcast' || canOperate());
+// The permission each page needs. 'admin' pages cannot be granted to anyone else.
+const PAGE_PERM = { map: 'location.view', geofences: 'location.view', alerts: 'alerts.view', compliance: 'compliance.view', policies: 'policies.view', broadcast: 'broadcast.send', apps: 'library.view',
+  content: 'library.view', 'app-events': 'activity.view', schedules: 'schedules.view', enrollment: 'enrollment.view', reports: 'reports.view', audit: 'audit.view', dr: 'admin', support: 'admin', devicepolicy: 'admin', access: 'admin' };
+const navVisible = k => !PAGE_PERM[k] || (PAGE_PERM[k] === 'admin' ? isAdmin() : can(PAGE_PERM[k]) && (k !== 'audit' || !state.me.allowedGroups));
 const navGroups = () => NAV_GROUPS.map(([g, items]) => [g, items.filter(([k]) => navVisible(k))]).filter(([, items]) => items.length);
 
 function renderShell() {
@@ -411,17 +436,17 @@ function renderShell() {
         <span class="live" id="live" title="Live updates"><i></i><span class="live-lbl">Connecting…</span></span>
         ${popMenu(`<button class="icon-btn" id="theme-btn" data-pop aria-expanded="false" title="Theme" aria-label="Theme"><span class="sun-ic">${ICONS.sun}</span><span class="moon-ic">${ICONS.moon}</span></button>`,
           `<div class="pop-title">Theme</div>${themeItem('light', 'Light', ICONS.sun)}${themeItem('dark', 'Dark', ICONS.moon)}${themeItem('system', 'Use system setting', ICONS.system)}`)}
-        <a class="icon-btn" href="#/alerts" title="Alerts" aria-label="Alerts">${ICONS.alerts}${alertCount}</a>
+        ${allow('alerts.view', `<a class="icon-btn" href="#/alerts" title="Alerts" aria-label="Alerts">${ICONS.alerts}${alertCount}</a>`)}
         <span class="topbar-sep"></span>
-        ${popMenu(`<button class="user-btn" id="user-btn" data-pop aria-expanded="false" aria-label="Your account"><span class="avatar" aria-hidden="true">${initial}</span><span class="user-meta"><b>${esc(state.me.displayName)}</b><small>${esc(state.me.role)}</small></span>${ICONS.down}</button>`,
-          `<div class="pop-user"><b>${esc(state.me.displayName)}</b><small>${esc(state.me.role)}${state.me.allowedGroups ? ` · ${esc(state.me.allowedGroups)}` : ''}</small></div>
+        ${popMenu(`<button class="user-btn" id="user-btn" data-pop aria-expanded="false" aria-label="Your account"><span class="avatar" aria-hidden="true">${initial}</span><span class="user-meta"><b>${esc(state.me.displayName)}</b><small>${esc(state.me.planName)}</small></span>${ICONS.down}</button>`,
+          `<div class="pop-user"><b>${esc(state.me.displayName)}</b><small>${esc(state.me.planName)}${state.me.allowedGroups ? ` · ${esc(state.me.allowedGroups)}` : ''}</small></div>
           <a href="#/settings?s=account">${ICONS.user}<span>Your account</span></a>
           <button type="button" id="user-tour">${ICONS.support}<span>Take a tour</span></button>
           <button type="button" id="logout">${ICONS.logout}<span>Sign out</span></button>`)}
       </header>
       <main class="main" id="view"></main>
     </div>
-    <nav class="tabbar" aria-label="Shortcuts">${[['overview', 'Overview'], ['devices', 'Devices'], ['map', 'Map'], ['alerts', 'Alerts']].map(([k, l]) =>
+    <nav class="tabbar" aria-label="Shortcuts">${[['overview', 'Overview'], ['devices', 'Devices'], ['map', 'Map'], ['alerts', 'Alerts']].filter(([k]) => navVisible(k)).map(([k, l]) =>
       `<a href="#/${k}" data-tab="${k}">${ICONS[navIcon[k]]}<span>${l}</span>${k === 'alerts' ? alertCount : ''}</a>`).join('')}<button type="button" id="tab-more">${ICONS.more}<span>More</span></button></nav>
   </div>`;
   $('#menu-btn').addEventListener('click', () => setDrawer(true));
@@ -535,6 +560,7 @@ function startLive() {
     const data = JSON.parse(ev.data || '{}');
     if (!state.liveFilter || state.liveFilter(t, data)) kick(false);
   }));
+  es.addEventListener('access', () => refreshAccess());
   es.addEventListener('alert', ev => {
     const a = JSON.parse(ev.data || '{}');
     if (a.severity !== 'info') toast(`Alert: ${a.title}`, a.severity === 'critical');
@@ -543,6 +569,7 @@ function startLive() {
 }
 function stopLive() { if (state.live) { state.live.close(); state.live = null; } }
 async function refreshAlertCount() {
+  if (!can('alerts.view')) return;
   try {
     const list = await api('/api/alerts');
     const n = list.filter(a => a.severity !== 'info').length;
@@ -566,6 +593,7 @@ async function route() {
   const tabs = $$('.tabbar a'); tabs.forEach(a => a.classList.toggle('active', a.dataset.tab === section));
   $('#tab-more') && $('#tab-more').classList.toggle('active', !tabs.some(a => a.classList.contains('active')));
   for (const [g, items] of NAV_GROUPS) for (const [k, l] of items) if (k === section) setCrumbs([g], l);
+  if (!navVisible(section)) { $('#view').innerHTML = '<div class="panel empty">You do not have access to this page. Ask an admin if you need it.</div>'; return; }
   for (const [re, fn] of routes) {
     const m = path.match(re);
     if (m) {
@@ -760,7 +788,7 @@ on('/overview', async view => {
     const detail = !total ? 'Enroll your first phone to see its health here.'
       : `${s.online} of ${total} phone${total === 1 ? ' is' : 's are'} online. ${issues.length ? `${issues.length} kind${issues.length === 1 ? '' : 's'} of problem need${issues.length === 1 ? 's' : ''} your attention.` : 'Nothing needs your attention.'}`;
     view.innerHTML = `
-      ${pageHead('Overview', `${esc(state.org)} fleet status, right now`, `<button id="take-tour">Take a tour</button>${adminOnly('<a class="btn primary" href="#/enrollment">+ Enroll a device</a>')}`)}
+      ${pageHead('Overview', `${esc(state.org)} fleet status, right now`, `<button id="take-tour">Take a tour</button>${allow('enrollment.manage', '<a class="btn primary" href="#/enrollment">+ Enroll a device</a>')}`)}
       <div class="hero">
         <div class="ring" style="background:conic-gradient(#39d79b 0 ${pct}%, rgba(255,255,255,.16) ${pct}% 100%)"><div class="in"><b>${total ? pct + '%' : '—'}</b><small>online</small></div></div>
         <div class="hero-txt"><h2>${headline}</h2><p>${detail}</p></div>
@@ -772,18 +800,18 @@ on('/overview', async view => {
       </div>
       <div class="kpis">
         ${kpi({ icon: ICONS.devices, value: total, label: `Managed devices${s.enrolledLast24h ? `, ${s.enrolledLast24h} new today` : ''}`, href: '#/devices' })}
-        ${kpi({ icon: ICONS.compliance, tone: s.nonCompliant ? 'warn' : 'ok', value: total - s.nonCompliant, of: total, label: 'Compliant', href: s.nonCompliant ? '#/devices?status=noncompliant' : '#/compliance' })}
-        ${kpi({ icon: ICONS.alerts, tone: s.openAlerts ? 'warn' : 'ok', value: s.openAlerts, label: 'Open alerts', href: '#/alerts' })}
+        ${kpi({ icon: ICONS.compliance, tone: s.nonCompliant ? 'warn' : 'ok', value: total - s.nonCompliant, of: total, label: 'Compliant', href: s.nonCompliant || !can('compliance.view') ? '#/devices?status=noncompliant' : '#/compliance' })}
+        ${allow('alerts.view', kpi({ icon: ICONS.alerts, tone: s.openAlerts ? 'warn' : 'ok', value: s.openAlerts, label: 'Open alerts', href: '#/alerts' }))}
         ${kpi({ icon: ICONS.sync, value: s.pendingCommands, label: 'Pending commands' })}
       </div>
-      <div class="grid cols-main">
+      <div class="grid ${can('alerts.view') ? 'cols-main' : ''}">
         <div class="panel list"><div class="panel-head"><h2>Needs attention</h2><a href="#/devices">View devices</a></div>
           ${issues.map(x => listRow({ icon: ICONS[x.ic], tone: x.tone, title: x.title, sub: esc(names(x.hits)),
             right: `<span class="lr-num">${x.hits.length}</span>${ICONS.right}`, href: x.hits.length === 1 ? `#/devices/${x.hits[0].id}` : `#/devices?status=${x.key}` })).join('')
             || `<p class="empty">${total ? 'All clear. No device needs attention.' : 'Nothing to show until a phone is enrolled.'}</p>`}</div>
-        <div class="panel list"><div class="panel-head"><h2>Recent alerts</h2><a href="#/alerts">All alerts</a></div>
+        ${can('alerts.view') ? `<div class="panel list"><div class="panel-head"><h2>Recent alerts</h2><a href="#/alerts">All alerts</a></div>
           ${s.recentAlerts.slice(0, 5).map(a => { const d = devices.find(x => x.id === a.deviceId); return listRow({ icon: alertIcon(a), tone: ALERT_TONE[a.severity] || '', title: esc(a.title), sub: esc(d ? d.name : a.severity),
-            right: `<time>${ago(a.at)}</time>`, href: d ? `#/devices/${d.id}` : '#/alerts' }); }).join('') || '<p class="empty">No alerts.</p>'}</div>
+            right: `<time>${ago(a.at)}</time>`, href: d ? `#/devices/${d.id}` : '#/alerts' }); }).join('') || '<p class="empty">No alerts.</p>'}</div>` : ''}
       </div>
       <div class="grid ${s.recentActivity.length ? 'cols-3' : 'cols-2'}">
         <div class="panel"><h2>Android versions</h2><div class="bars">${bars(s.byAndroidVersion, 'version', 'Android ')}</div></div>
@@ -799,12 +827,12 @@ on('/overview', async view => {
 
 // ---------- devices ----------
 on('/devices', async (view, params) => {
-  const [groups, policies, tags] = await Promise.all([api('/api/devices/groups'), api('/api/policies'), api('/api/devices/tags')]);
+  const [groups, policies, tags] = await Promise.all([api('/api/devices/groups'), can('policies.assign') ? api('/api/policies') : [], api('/api/devices/tags')]);
   let status = params.get('status') || '';
   const FILTERS = [['', 'All', () => true], ['online', 'Online', d => d.online], ['offline', 'Offline', d => !d.online],
     ...ATTENTION.map(([k, , , , test]) => [k, { lost: 'Lost mode', rooted: 'Rooted', noncompliant: 'Not compliant', lowbattery: 'Low battery', lowstorage: 'Low storage' }[k], test])];
   view.innerHTML = `
-    ${pageHead('Devices', '<span id="dev-count">Loading…</span>', `${adminOnly('<button class="ghost" id="clear-demo" hidden>Remove demo devices</button><button id="add-demo" title="Add a realistic sample device to explore the console">+ Demo device</button><a class="btn primary" href="#/enrollment">+ Enroll a device</a>')}`)}
+    ${pageHead('Devices', '<span id="dev-count">Loading…</span>', `${adminOnly('<button class="ghost" id="clear-demo" hidden>Remove demo devices</button><button id="add-demo" title="Add a realistic sample device to explore the console">+ Demo device</button>')}${allow('enrollment.manage', '<a class="btn primary" href="#/enrollment">+ Enroll a device</a>')}`)}
     <div class="panel flush">
       <div class="tabs in-panel" id="status" role="group" aria-label="Filter by status"></div>
       <div class="toolbar">
@@ -813,8 +841,8 @@ on('/devices', async (view, params) => {
         ${tags.length ? `<select id="tag" aria-label="Tag"><option value="">All tags</option>${tags.map(t => `<option>${esc(t)}</option>`).join('')}</select>` : ''}
       </div>
       <div class="bulkbar" id="bulk" hidden></div>
-      <div class="table-wrap"><table class="cardtable devtable"><thead><tr>${operatorOnly('<th style="width:30px"><input type="checkbox" id="all" aria-label="Select all devices"></th>')}<th>Device</th><th>Status</th><th>Battery</th><th class="c-storage">Storage</th><th class="c-policy">Policy</th><th class="c-android">Android</th><th>Last seen</th></tr></thead>
-      <tbody id="rows">${skelRows(operatorOnly('x') ? 8 : 7, 6)}</tbody></table></div>
+      <div class="table-wrap"><table class="cardtable devtable"><thead><tr>${bulkOnly('<th style="width:30px"><input type="checkbox" id="all" aria-label="Select all devices"></th>')}<th>Device</th><th>Status</th><th>Battery</th><th class="c-storage">Storage</th><th class="c-policy">Policy</th><th class="c-android">Android</th><th>Last seen</th></tr></thead>
+      <tbody id="rows">${skelRows(bulkOnly('x') ? 8 : 7, 6)}</tbody></table></div>
     </div>`;
   const selected = new Set();
   let devices = [];
@@ -831,12 +859,12 @@ on('/devices', async (view, params) => {
       `<button type="button" data-status="${k}" class="${k === status ? 'active' : ''}" aria-pressed="${k === status}">${l}${c != null ? `<span>${c}</span>` : ''}</button>`).join('');
     $('#dev-count').textContent = `${devices.length} device${devices.length === 1 ? '' : 's'}`;
     $('#rows').innerHTML = devices.map(d => `<tr class="click" data-id="${d.id}">
-      ${operatorOnly(`<td class="selcell"><input type="checkbox" class="sel" value="${d.id}" aria-label="Select ${esc(d.name)}" ${selected.has(d.id) ? 'checked' : ''}></td>`)}
+      ${bulkOnly(`<td class="selcell"><input type="checkbox" class="sel" value="${d.id}" aria-label="Select ${esc(d.name)}" ${selected.has(d.id) ? 'checked' : ''}></td>`)}
       <td class="primary"><div class="dev"><span class="ic">${ICONS.devices}</span><div><b>${esc(d.name)}</b> ${d.isDemo ? '<span class="badge" title="Sample device, not a real phone">Demo</span>' : ''}<div class="sub">${esc([d.manufacturer, d.model].filter(Boolean).join(' '))}${d.group ? ' · ' + esc(d.group) : ''}${d.ownerName ? ' · ' + esc(d.ownerName) : ''}</div>${tagChips(d.tags)}</div></div></td>
       <td><div class="badges">${onlineBadge(d)} ${d.status === 'Active' && !d.compliant ? '<span class="badge warn">Not compliant</span>' : ''} ${d.kioskPackage ? '<span class="badge info">Kiosk</span>' : ''} ${riskBadges(d)}</div></td>
       <td>${battery(d)}</td><td class="c-storage">${storage(d)}</td><td class="c-policy">${esc(d.policyName || '—')}</td>
       <td class="c-android">${esc(d.androidVersion || '—')}</td><td>${ago(d.lastSeenAt)}</td></tr>`).join('')
-      || `<tr><td colspan="8" class="empty">No devices match. ${adminOnly('<a href="#/enrollment">Enroll your first device</a>.')}</td></tr>`;
+      || `<tr><td colspan="8" class="empty">No devices match. ${allow('enrollment.manage', '<a href="#/enrollment">Enroll your first device</a>.')}</td></tr>`;
     $$('#rows tr.click').forEach(tr => tr.addEventListener('click', e => { if (!e.target.classList.contains('sel')) go('/devices/' + tr.dataset.id); }));
     $$('#rows .sel').forEach(cb => cb.addEventListener('change', () => { cb.checked ? selected.add(cb.value) : selected.delete(cb.value); drawBulk(); }));
     const clr = $('#clear-demo'); if (clr) clr.hidden = !devices.some(d => d.isDemo);
@@ -856,8 +884,8 @@ on('/devices', async (view, params) => {
     bar.hidden = selected.size === 0;
     bar.innerHTML = `<b>${selected.size} selected</b>
       ${[['SYNC', 'Sync'], ['LOCK', 'Lock'], ['RING', 'Ring'], ['LOCATE', 'Locate'], ['MESSAGE', 'Message…'], ['REBOOT', 'Reboot'], ['INSTALL_APP', 'Install app…']]
-        .filter(([c]) => maySend(c)).map(([c, l]) => `<button class="small" data-c="${c}">${l}</button>`).join('')}
-      ${adminOnly('<button class="small" data-c="POLICY">Assign policy…</button>')}
+        .filter(([c]) => can('broadcast.send') && maySend(c)).map(([c, l]) => `<button class="small" data-c="${c}">${l}</button>`).join('')}
+      ${allow('policies.assign', '<button class="small" data-c="POLICY">Assign policy…</button>')}
       <button class="small ghost" data-c="CLEAR">Clear</button>`;
     $$('button', bar).forEach(b => b.addEventListener('click', () => bulk(b.dataset.c)));
   };
@@ -1020,16 +1048,16 @@ const COMMAND_LABELS = {
 const statusBadge = s => `<span class="badge ${{ Succeeded: 'ok', Failed: 'bad', Pending: 'info', Sent: 'info' }[s] || ''}">${esc(s)}</span>`;
 
 on('/devices/([0-9a-f-]+)', async (view, params, id) => {
-  const tab = params.get('tab') || 'overview';
-  const policies = await api('/api/policies');
+  const tab = deviceTabOpen(params.get('tab')) ? params.get('tab') : 'overview';
+  const policies = can('policies.assign') ? await api('/api/policies') : [];
   const draw = async () => {
     const d = await api('/api/devices/' + id);
     const active = d.status === 'Active';
     setCrumbs(['Devices', '#/devices'], d.name);
     const cmd = (c, ic, label, cls = '') => maySend(c) ? `<button class="${cls}" data-cmd="${c}">${ICONS[ic]}<span>${label}</span></button>` : '';
     const more = `${cmd('MESSAGE', 'message', 'Send message', 'mid-only')}${cmd('INSTALL_APP', 'apps', 'Install app', 'mid-only')}${cmd('RESET_PASSWORD', 'key', 'Reset passcode')}${cmd('REBOOT', 'sync', 'Reboot')}
-      ${isAdmin() ? (d.kioskPackage ? cmd('KIOSK_OFF', 'system', 'Exit kiosk') : cmd('KIOSK_ON', 'system', 'Kiosk mode…')) : ''}
-      ${d.lostMode ? '' : cmd('LOST_MODE_ON', 'geofence', 'Lost mode…', 'danger sm-only')}${adminOnly(`${cmd('RETIRE', 'close', 'Remove management', 'danger sm-only')}${cmd('WIPE', 'root', 'Factory reset', 'danger sm-only')}`)}`;
+      ${(d.kioskPackage ? cmd('KIOSK_OFF', 'system', 'Exit kiosk') : cmd('KIOSK_ON', 'system', 'Kiosk mode…'))}
+      ${d.lostMode ? '' : cmd('LOST_MODE_ON', 'geofence', 'Lost mode…', 'danger sm-only')}${(`${cmd('RETIRE', 'close', 'Remove management', 'danger sm-only')}${cmd('WIPE', 'root', 'Factory reset', 'danger sm-only')}`)}`;
     view.innerHTML = `
       <div class="crumb"><a href="#/devices">‹ Devices</a></div>
       <div class="panel dev-head">
@@ -1038,21 +1066,21 @@ on('/devices/([0-9a-f-]+)', async (view, params, id) => {
             <div class="sub">${esc([[d.manufacturer, d.model].filter(Boolean).join(' '), d.group, `last seen ${ago(d.lastSeenAt).toLowerCase()}`].filter(Boolean).join(' · '))}</div>
             <div class="badges">${onlineBadge(d)}${active ? complianceBadge(d) : ''}${d.kioskPackage ? `<span class="badge info">Kiosk: ${esc(d.kioskPackage)}</span>` : ''}${riskBadges(d)}${d.pushEnabled ? '<span class="badge info" title="Commands arrive within seconds">Instant push</span>' : ''}</div></div>
           <div class="btn-row dev-tools">${popMenu(`<button data-pop aria-expanded="false">Diagnostics${ICONS.down}</button>`, `<button type="button" id="diagview">${ICONS.search}<span>View diagnostics</span></button><a href="/api/devices/${id}/diagnostics.json" download title="Download a full support snapshot">${ICONS.report}<span>Download file</span></a>`)}
-            ${adminOnly('<button id="rename">Edit</button>')}</div></div>
-        ${active && canOperate() ? `<div class="dev-acts">${cmd('SYNC', 'sync', 'Sync', 'primary')}${cmd('LOCK', 'lock', 'Lock')}${cmd('RING', 'alerts', 'Ring')}${cmd('LOCATE', 'geofence', 'Locate')}${cmd('MESSAGE', 'message', 'Message', 'wide-only')}${cmd('INSTALL_APP', 'apps', 'Install app', 'wide-only')}
-          ${popMenu(`<button data-pop aria-expanded="false">${ICONS.more}<span>More</span></button>`, more)}
+            ${allowAny(['devices.edit', 'policies.assign'], '<button id="rename">Edit</button>')}</div></div>
+        ${active && SENDABLE.some(maySend) ? `<div class="dev-acts">${cmd('SYNC', 'sync', 'Sync', 'primary')}${cmd('LOCK', 'lock', 'Lock')}${cmd('RING', 'alerts', 'Ring')}${cmd('LOCATE', 'geofence', 'Locate')}${cmd('MESSAGE', 'message', 'Message', 'wide-only')}${cmd('INSTALL_APP', 'apps', 'Install app', 'wide-only')}
+          ${more.includes('<button') ? popMenu(`<button data-pop aria-expanded="false">${ICONS.more}<span>More</span></button>`, more, more.includes('class=""') ? '' : more.includes('mid-only') ? 'mid-only' : 'sm-only') : ''}
           <span class="spacer"></span>
           ${d.lostMode ? '' : cmd('LOST_MODE_ON', 'geofence', 'Lost mode', 'danger lg-only')}
-          ${adminOnly(popMenu(`<button class="danger" data-pop aria-expanded="false">Remove or reset${ICONS.down}</button>`, `${cmd('RETIRE', 'close', 'Remove management', 'danger')}${cmd('WIPE', 'root', 'Factory reset', 'danger')}`, 'lg-only end'))}
+          ${allow('cmd.wipe', popMenu(`<button class="danger" data-pop aria-expanded="false">Remove or reset${ICONS.down}</button>`, `${cmd('RETIRE', 'close', 'Remove management', 'danger')}${cmd('WIPE', 'root', 'Factory reset', 'danger')}`, 'lg-only end'))}
         </div>` : ''}
       </div>
       ${d.lostMode ? `<div class="notice bad"><b>Lost mode is on</b> since ${dt(d.lostModeSince)}. ${esc(d.lostModeMessage || '')}${d.lostModePhone ? ` · ${esc(d.lostModePhone)}` : ''}
         The phone reports its location every minute; see the Location tab. ${maySend('LOST_MODE_OFF') ? '<button class="small" data-cmd="LOST_MODE_OFF">Turn off lost mode</button>' : ''}</div>` : ''}
-      ${d.simChanged ? `<div class="notice">The SIM card changed. Now: ${esc(d.simInfo || 'no SIM')}. ${adminOnly('<button class="small" id="accept-sim">Accept this SIM</button>')}</div>` : ''}
-      ${d.isDemo && isAdmin() ? `<div class="notice">This is a <b>demo</b> device — sample data, not a real phone. <button class="small danger" id="delete">Delete demo device</button></div>` : ''}
-      ${!d.isDemo && !active && isAdmin() ? `<div class="notice">This device is ${esc(d.status.toLowerCase())} and no longer checks in. <button class="small danger" id="delete">Delete record</button></div>` : ''}
+      ${d.simChanged ? `<div class="notice">The SIM card changed. Now: ${esc(d.simInfo || 'no SIM')}. ${allow('devices.edit', '<button class="small" id="accept-sim">Accept this SIM</button>')}</div>` : ''}
+      ${d.isDemo && can('devices.delete') ? `<div class="notice">This is a <b>demo</b> device — sample data, not a real phone. <button class="small danger" id="delete">Delete demo device</button></div>` : ''}
+      ${!d.isDemo && !active && can('devices.delete') ? `<div class="notice">This device is ${esc(d.status.toLowerCase())} and no longer checks in. <button class="small danger" id="delete">Delete record</button></div>` : ''}
       ${d.policyError ? `<div class="notice">The device reported a policy problem: ${esc(d.policyError)}</div>` : ''}
-      <div class="tabs">${[['overview', 'Overview'], ['apps', `Apps${d.installedApps ? `<span>${d.installedApps.filter(a => !a.system).length}</span>` : ''}`], ['usage', 'Usage'], ['history', 'App history'], ['commands', 'Commands'], ['location', 'Location'], ...(maySend('REMOTE_VIEW_ON') ? [['screen', 'Screen']] : [])]
+      <div class="tabs">${[['overview', 'Overview'], ['apps', `Apps${d.installedApps ? `<span>${d.installedApps.filter(a => !a.system).length}</span>` : ''}`], ['usage', 'Usage'], ['history', 'App history'], ['commands', 'Commands'], ['location', 'Location'], ['screen', 'Screen']].filter(([k]) => deviceTabOpen(k))
         .map(([k, l]) => `<a href="#/devices/${id}?tab=${k}" class="${k === tab ? 'active' : ''}">${l}</a>`).join('')}</div>
       <div id="tab"></div>`;
     $$('[data-cmd]', view).forEach(b => b.addEventListener('click', () => sendCommand(d, b.dataset.cmd, draw)));
@@ -1099,20 +1127,22 @@ async function sendCommand(d, type, after, payloadOverride) {
 }
 
 async function editDevice(d, policies, after) {
+  const edit = can('devices.edit'), assign = can('policies.assign');
   const ok = await modal({
     title: 'Edit device',
-    body: `<label class="field"><span>Name</span><input id="n" value="${esc(d.name)}"></label>
+    body: `${edit ? `<label class="field"><span>Name</span><input id="n" value="${esc(d.name)}"></label>
       <label class="field"><span>Group</span><input id="g" value="${esc(d.group || '')}" placeholder="e.g. Warehouse, Sales"></label>
       <div class="grid cols-2">
         <label class="field"><span>Owner</span><input id="on" value="${esc(d.ownerName || '')}" placeholder="Person's name"></label>
         <label class="field"><span>Owner email</span><input id="oe" type="email" value="${esc(d.ownerEmail || '')}" placeholder="name@company.com"></label>
       </div>
       <label class="field"><span>Tags</span><input id="tg" value="${esc(d.tags || '')}" placeholder="Comma-separated, e.g. VIP, warehouse, loaner"></label>
-      <label class="field"><span>Policy</span><select id="p">${policies.map(p => `<option value="${p.id}" ${p.id === d.policyId ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>
-      <label class="field"><span>Notes</span><textarea id="no" rows="3">${esc(d.notes || '')}</textarea></label>`,
+` : ''}
+      ${assign ? `<label class="field"><span>Policy</span><select id="p">${policies.map(p => `<option value="${p.id}" ${p.id === d.policyId ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>` : ''}
+      ${edit ? `<label class="field"><span>Notes</span><textarea id="no" rows="3">${esc(d.notes || '')}</textarea></label>` : ''}`,
     actions: [{ label: 'Cancel' }, { label: 'Save', cls: 'primary', handler: m => api('/api/devices/' + d.id, {
-      method: 'PATCH', body: { name: $('#n', m).value, group: $('#g', m).value, notes: $('#no', m).value, policyId: +$('#p', m).value,
-        ownerName: $('#on', m).value, ownerEmail: $('#oe', m).value, tags: $('#tg', m).value }
+      method: 'PATCH', body: { ...(assign ? { policyId: +$('#p', m).value } : {}), ...(edit ? { name: $('#n', m).value, group: $('#g', m).value, notes: $('#no', m).value,
+        ownerName: $('#on', m).value, ownerEmail: $('#oe', m).value, tags: $('#tg', m).value } : {}) }
     }) }]
   });
   if (ok) { toast('Saved'); after(); }
@@ -1194,11 +1224,11 @@ const TABS = {
         ${kpi({ icon: ICONS.wifi, value: esc({ WIFI: 'Wi-Fi', MOBILE: 'Mobile' }[d.networkType] || d.networkType || '—'), label: esc(d.wifiSsid || 'Network') })}
         ${kpi({ icon: ICONS.policies, tone: applied ? 'ok' : 'warn', value: d.policyId ? `v${d.appliedPolicyVersion ?? 0}` : 'None', label: d.policyId ? (applied ? 'Policy applied' : `Policy v${d.policyVersion} pending`) : 'Policy' })}
       </div>
-      <div class="grid cols-main">
-      <div class="panel"><div class="panel-head"><h2>Last known location</h2>${d.latitude != null ? `<a href="#/devices/${d.id}?tab=location">Live tracking</a>` : ''}</div>${d.latitude != null
+      <div class="grid ${can('location.view') ? 'cols-main' : ''}">
+      ${can('location.view') ? `<div class="panel"><div class="panel-head"><h2>Last known location</h2>${d.latitude != null ? `<a href="#/devices/${d.id}?tab=location">Live tracking</a>` : ''}</div>${d.latitude != null
         ? `<div class="map" id="ov-map"></div><p class="muted">${d.latitude.toFixed(5)}, ${d.longitude.toFixed(5)} · ±${Math.round(d.locationAccuracy || 0)} m · ${ago(d.locationAt).toLowerCase()}
           · <a target="_blank" rel="noopener" href="https://www.google.com/maps?q=${d.latitude},${d.longitude}">Open in Google Maps</a></p>`
-        : '<p class="muted">No location reported yet. Use Locate, or turn on location tracking in the policy.</p>'}</div>
+        : '<p class="muted">No location reported yet. Use Locate, or turn on location tracking in the policy.</p>'}</div>` : ''}
       <div class="panel list"><div class="panel-head"><h2>Security checks</h2>${complianceBadge(d)}</div>
         ${check('lock', 'Screen lock', d.isDeviceSecure, d.isDeviceSecure == null ? 'Not reported' : d.isDeviceSecure ? 'Set' : 'Not set')}
         ${check('key', 'Storage encryption', d.isEncrypted, d.isEncrypted == null ? 'Not reported' : d.isEncrypted ? 'Encrypted' : 'Not encrypted')}
@@ -1206,7 +1236,7 @@ const TABS = {
         ${check('policies', 'Security patch', null, d.securityPatch ? `${esc(d.securityPatch)}${patchDays > 0 ? `, ${patchDays} days old` : ''}` : 'Not reported')}
         ${check('sim', 'SIM card', d.simInfo || d.simChanged ? !d.simChanged : null, esc(d.simInfo || 'No SIM reported') + (d.simChanged ? '. Changed since enrollment' : ''))}
       </div></div>
-      <div class="panel" id="violations"><h2>Compliance rules</h2><p class="muted">Loading…</p></div>
+      ${allow('compliance.view', '<div class="panel" id="violations"><h2>Compliance rules</h2><p class="muted">Loading…</p></div>')}
       <div class="grid cols-2">
       <div class="panel"><h2>Device</h2><dl class="kv">
         <dt>Manufacturer</dt><dd>${esc(d.manufacturer || '—')}</dd><dt>Model</dt><dd>${esc(d.model || '—')}</dd>
@@ -1217,7 +1247,7 @@ const TABS = {
         <dt>IP address</dt><dd class="mono">${esc(d.ipAddress || '—')}</dd>
       </dl></div>
       <div class="panel"><h2>Management</h2><dl class="kv">
-        <dt>Policy</dt><dd>${d.policyId ? `<a href="#/policies/${d.policyId}">${esc(d.policyName)}</a> · v${d.appliedPolicyVersion} of v${d.policyVersion} applied` : '—'}</dd>
+        <dt>Policy</dt><dd>${d.policyId ? `${can('policies.view') ? `<a href="#/policies/${d.policyId}">${esc(d.policyName)}</a>` : esc(d.policyName)} · v${d.appliedPolicyVersion} of v${d.policyVersion} applied` : '—'}</dd>
         <dt>Group</dt><dd>${esc(d.group || '—')}</dd>
         <dt>Owner</dt><dd>${d.ownerName || d.ownerEmail ? esc(d.ownerName || '') + (d.ownerEmail ? ` <a href="mailto:${esc(d.ownerEmail)}">${esc(d.ownerEmail)}</a>` : '') : '—'}</dd>
         <dt>Tags</dt><dd>${d.tags ? tagChips(d.tags) : '—'}</dd>
@@ -1227,18 +1257,19 @@ const TABS = {
         <dt>Check-in</dt><dd>Every ${d.checkInIntervalSeconds}s · last ${dt(d.lastSeenAt)}</dd>
         <dt>Push</dt><dd>${d.pushEnabled ? `<span class="badge ok">Registered</span> ${ago(d.fcmTokenAt)} ${isAdmin() ? `<button class="small" id="testpush" data-id="${d.id}">Send test push</button>` : ''}` : '<span class="badge">Not registered</span>'}</dd>
       </dl></div></div>
-      <div class="grid ${canOperate() ? 'cols-2' : ''}">
+      <div class="grid ${can('portal.manage') ? 'cols-2' : ''}">
       <div class="panel" id="battery-trend"><h2>Battery health</h2><p class="muted">Loading…</p></div>
-      ${canOperate() ? '<div class="panel" id="selfservice"><h2>Self-service portal</h2><p class="muted">Loading…</p></div>' : ''}</div>`;
+      ${can('portal.manage') ? '<div class="panel" id="selfservice"><h2>Self-service portal</h2><p class="muted">Loading…</p></div>' : ''}</div>`;
     if (d.latitude != null && $('#ov-map')) makeMap($('#ov-map'), [{ latitude: d.latitude, longitude: d.longitude, accuracy: d.locationAccuracy, at: d.locationAt }]);
     loadBatteryTrend(d);
-    if (canOperate() && $('#selfservice')) renderSelfService(d);
+    if (can('portal.manage') && $('#selfservice')) renderSelfService(d);
     const tp = $('#testpush');
     if (tp) tp.addEventListener('click', async () => {
       tp.disabled = true; tp.textContent = 'Sending…';
       try { await api('/api/settings/firebase/test/' + tp.dataset.id, { method: 'POST' }); toast('Test push sent — the device should check in within seconds.'); }
       catch (e) { fail(e); } finally { tp.disabled = false; tp.textContent = 'Send test push'; }
     });
+    if (!can('compliance.view')) return;
     const vs = await api(`/api/devices/${d.id}/violations`);
     const openV = vs.filter(v => !v.resolvedAt);
     $('#violations').innerHTML = `<h2>Compliance rules</h2>
@@ -1257,15 +1288,15 @@ const TABS = {
       el.innerHTML = `<div class="panel flush"><div class="toolbar"><input type="search" id="aq" placeholder="Search apps">
         <label class="check"><input type="checkbox" id="sys" ${showSystem ? 'checked' : ''}><span>Show system apps</span></label>
         <span class="muted">${list.length} apps</span></div>
-        <table><thead><tr><th>App</th><th>Version</th><th>State</th>${adminOnly('<th></th>')}</tr></thead><tbody>
+        <table><thead><tr><th>App</th><th>Version</th><th>State</th>${allowAny(['cmd.apps', 'cmd.kiosk'], '<th></th>')}</tr></thead><tbody>
         ${list.map(a => `<tr data-p="${esc(a.packageName)}" data-l="${esc((a.label || '').toLowerCase())}"><td><b>${esc(a.label || a.packageName)}</b><div class="sub mono">${esc(a.packageName)}</div></td>
           <td>${esc(a.versionName || '')} <span class="sub">(${a.versionCode})</span></td>
           <td>${a.hidden ? '<span class="badge warn">Hidden</span>' : ''} ${a.system ? '<span class="badge">System</span>' : ''}</td>
-          ${adminOnly(`<td class="btn-row" style="justify-content:flex-end">${a.packageName === 'com.webapp.mdmagent' ? '<span class="badge info">MDM agent</span>' : `
-            <button class="small" data-a="${a.hidden ? 'UNHIDE_APP' : 'HIDE_APP'}">${a.hidden ? 'Unhide' : 'Hide'}</button>
-            <button class="small" data-a="CLEAR_APP_DATA">Clear data</button>
-            <button class="small" data-a="KIOSK_ON">Kiosk</button>
-            ${a.system ? '' : '<button class="small danger" data-a="UNINSTALL_APP">Uninstall</button>'}`}</td>`)}
+          ${allowAny(['cmd.apps', 'cmd.kiosk'], `<td class="btn-row" style="justify-content:flex-end">${a.packageName === 'com.webapp.mdmagent' ? '<span class="badge info">MDM agent</span>' : `
+            ${allow('cmd.apps', `<button class="small" data-a="${a.hidden ? 'UNHIDE_APP' : 'HIDE_APP'}">${a.hidden ? 'Unhide' : 'Hide'}</button>`)}
+            ${allow('cmd.apps', '<button class="small" data-a="CLEAR_APP_DATA">Clear data</button>')}
+            ${allow('cmd.kiosk', '<button class="small" data-a="KIOSK_ON">Kiosk</button>')}
+            ${a.system || !can('cmd.apps') ? '' : '<button class="small danger" data-a="UNINSTALL_APP">Uninstall</button>'}`}</td>`)}
           </tr>`).join('') || `<tr><td colspan="4" class="empty">${d.installedApps ? 'No apps.' : 'The device has not reported its apps yet.'}</td></tr>`}
         </tbody></table></div>`;
       $('#sys').addEventListener('change', e => { showSystem = e.target.checked; draw(); });
@@ -1374,7 +1405,7 @@ const TABS = {
   },
 
   async screen(el, d) {
-    if (!maySend('REMOTE_VIEW_ON')) { el.innerHTML = '<div class="panel"><div class="empty">Your role cannot view device screens.</div></div>'; return; }
+    if (!maySend('REMOTE_VIEW_ON')) { el.innerHTML = '<div class="panel"><div class="empty">You are not allowed to view device screens.</div></div>'; return; }
     let on = false, timer = null, lastUrl = null, misses = 0;
     el.innerHTML = `<div class="panel">
         <div class="notice"><b>Remote screen view is transparent.</b> When you start a session the phone asks its user to allow screen sharing, and Android shows a recording indicator the whole time. Nothing is captured silently, and no video is stored — this is a live view only.</div>
@@ -1432,7 +1463,7 @@ const TABS = {
 on('/policies', async view => {
   const list = await api('/api/policies');
   view.innerHTML = `<div class="page-head"><div><h1>Policies</h1><div class="sub">Rules every device on a policy must follow. Changes reach devices at their next check-in.</div></div>
-    ${adminOnly('<a class="btn primary" href="#/policies/new">+ New policy</a>')}</div>
+    ${allow('policies.manage', '<a class="btn primary" href="#/policies/new">+ New policy</a>')}</div>
     <div class="panel flush"><table class="cardtable"><thead><tr><th>Name</th><th>Devices</th><th>Version</th><th>Highlights</th><th>Updated</th></tr></thead><tbody>
     ${list.map(p => {
       const s = p.settings, h = [];
@@ -1476,15 +1507,15 @@ on('/policies/(new|\\d+)', async (view, params, id) => {
   const isNew = id === 'new';
   const [policy, apps] = await Promise.all([
     isNew ? api('/api/policies/defaults').then(settings => ({ name: '', description: '', isDefault: false, settings })) : api('/api/policies/' + id),
-    api('/api/apps')
+    can('library.view') ? api('/api/apps') : []
   ]);
-  const s = policy.settings, ro = isAdmin() ? '' : 'disabled';
+  const s = policy.settings, ro = can('policies.manage') ? '' : 'disabled';
   const num = (k, label, help, min, max) => `<label class="field"><span>${label}</span><input type="number" name="${k}" value="${s[k]}" min="${min}" max="${max}" ${ro}>${help ? `<small>${help}</small>` : ''}</label>`;
   const title = isNew ? 'New policy' : policy.name;
   setCrumbs(['Policies', '#/policies'], title);
   view.innerHTML = `
     <div class="crumb"><a href="#/policies">‹ Policies</a></div>
-    ${pageHead(esc(title), isNew ? 'Name it, choose the rules, then save.' : `Version ${policy.version} · ${policy.deviceCount} device${policy.deviceCount === 1 ? '' : 's'}`, adminOnly(!isNew && !policy.isDefault ? '<button class="danger" id="del">Delete</button>' : ''))}
+    ${pageHead(esc(title), isNew ? 'Name it, choose the rules, then save.' : `Version ${policy.version} · ${policy.deviceCount} device${policy.deviceCount === 1 ? '' : 's'}`, allow('policies.manage', !isNew && !policy.isDefault ? '<button class="danger" id="del">Delete</button>' : ''))}
     <form id="pf" class="split">
     <div class="sec-nav" role="group" aria-label="Policy sections"></div>
     <div class="sec-body">
@@ -1525,11 +1556,11 @@ on('/policies/(new|\\d+)', async (view, params, id) => {
           ${num('locationIntervalMinutes', 'Location every (minutes)', '', 1, 1440)}
         </div>
         <div class="panel" data-sec="wifi"><h2>Wi-Fi networks</h2>
-          <div id="wifi"></div>${adminOnly('<button type="button" class="small" id="addwifi">+ Add network</button>')}
+          <div id="wifi"></div>${allow('policies.manage', '<button type="button" class="small" id="addwifi">+ Add network</button>')}
         </div>
         <div class="panel" data-sec="certs"><h2>Certificates and VPN</h2>
           <label class="field"><span>Trusted CA certificates</span><small>Paste PEM certificates to install as trusted roots on the device.</small></label>
-          <div id="certs"></div>${adminOnly('<button type="button" class="small" id="addcert">+ Add certificate</button>')}
+          <div id="certs"></div>${allow('policies.manage', '<button type="button" class="small" id="addcert">+ Add certificate</button>')}
           <div class="grid cols-2" style="margin-top:14px">
             <label class="field"><span>Always-on VPN app</span><input name="alwaysOnVpnPackage" value="${esc(s.alwaysOnVpnPackage || '')}" placeholder="com.vendor.vpn" ${ro}><small>Package name of a VPN app already installed on the device. Leave blank for none.</small></label>
             <label class="check" style="align-self:center"><input type="checkbox" name="alwaysOnVpnLockdown" ${s.alwaysOnVpnLockdown ? 'checked' : ''} ${ro}><span>Lockdown<small>Block all traffic when the VPN is disconnected.</small></span></label>
@@ -1542,7 +1573,7 @@ on('/policies/(new|\\d+)', async (view, params, id) => {
             <small>Applied to Chrome on the device via managed configuration.</small></label>
           <label class="field"><span>URLs</span><textarea name="webFilterUrls" rows="4" placeholder="example.com&#10;https://*.company.com" ${ro}>${esc((s.webFilterUrls || []).join('\n'))}</textarea><small>One per line. Supports Chrome's allowlist/blocklist patterns (e.g. <code>example.com</code>, <code>https://*</code>).</small></label>
         </div>
-        ${adminOnly(`<div class="save-bar" id="savebar" ${isNew ? '' : 'hidden'}><span><b id="dirty">${isNew ? 'New policy' : ''}</b><span class="lg-only"> · reaches devices at their next check-in</span></span>
+        ${allow('policies.manage', `<div class="save-bar" id="savebar" ${isNew ? '' : 'hidden'}><span><b id="dirty">${isNew ? 'New policy' : ''}</b><span class="lg-only"> · reaches devices at their next check-in</span></span>
           <div class="btn-row"><button type="button" id="discard">${isNew ? 'Cancel' : 'Discard'}</button><button type="button" class="primary" id="save">Save policy</button></div></div>`)}
     </div></form>`;
   const sections = sectionNav(view, [['general', 'General', ICONS.settings], ['passcode', 'Passcode', ICONS.lock], ['restrictions', 'Restrictions', ICONS.policies], ['apps', 'Apps and kiosk', ICONS.apps],
@@ -1554,7 +1585,7 @@ on('/policies/(new|\\d+)', async (view, params, id) => {
       <input data-i="${i}" data-k="ssid" placeholder="SSID" value="${esc(w.ssid)}" style="flex:2" ${ro}>
       <select data-i="${i}" data-k="security" style="flex:1" ${ro}>${['WPA', 'WEP', 'NONE'].map(v => `<option ${w.security === v ? 'selected' : ''}>${v}</option>`).join('')}</select>
       <input data-i="${i}" data-k="password" type="password" placeholder="Password" value="${esc(w.password || '')}" style="flex:2" ${ro}>
-      ${adminOnly(`<button type="button" class="small ghost" data-rm="${i}">✕</button>`)}</div>`).join('') || '<p class="muted">No networks pushed.</p>';
+      ${allow('policies.manage', `<button type="button" class="small ghost" data-rm="${i}">✕</button>`)}</div>`).join('') || '<p class="muted">No networks pushed.</p>';
     $$('#wifi [data-k]').forEach(inp => inp.addEventListener('input', () => { wifi[+inp.dataset.i][inp.dataset.k] = inp.value; checkDirty(); }));
     $$('#wifi [data-rm]').forEach(b => b.addEventListener('click', () => { wifi.splice(+b.dataset.rm, 1); drawWifi(); checkDirty(); }));
   };
@@ -1565,7 +1596,7 @@ on('/policies/(new|\\d+)', async (view, params, id) => {
   const drawCerts = () => {
     $('#certs').innerHTML = certs.map((c, i) => `<div style="margin-bottom:10px">
       <div class="btn-row"><input data-i="${i}" data-k="name" placeholder="Name (e.g. Corp Root CA)" value="${esc(c.name)}" style="flex:1" ${ro}>
-      ${adminOnly(`<button type="button" class="small ghost" data-crm="${i}">✕</button>`)}</div>
+      ${allow('policies.manage', `<button type="button" class="small ghost" data-crm="${i}">✕</button>`)}</div>
       <textarea data-i="${i}" data-k="pem" rows="3" placeholder="-----BEGIN CERTIFICATE-----" style="width:100%;margin-top:6px;font-family:monospace;font-size:12px" ${ro}>${esc(c.pem)}</textarea></div>`).join('') || '<p class="muted">No certificates pushed.</p>';
     $$('#certs [data-k]').forEach(inp => inp.addEventListener('input', () => { certs[+inp.dataset.i][inp.dataset.k] = inp.value; checkDirty(); }));
     $$('#certs [data-crm]').forEach(b => b.addEventListener('click', () => { certs.splice(+b.dataset.crm, 1); drawCerts(); checkDirty(); }));
@@ -1626,11 +1657,11 @@ on('/policies/(new|\\d+)', async (view, params, id) => {
 on('/apps', async view => {
   const apps = await api('/api/apps');
   view.innerHTML = `<div class="page-head"><div><h1>Apps</h1><div class="sub">Your private app catalog. Install apps silently on devices, or require them in a policy.</div></div>
-    ${adminOnly('<button class="primary" id="up">Upload APK</button>')}</div>
-    <div class="panel flush"><table class="cardtable"><thead><tr><th>App</th><th>Version</th><th>Size</th><th>Uploaded</th>${adminOnly('<th></th>')}</tr></thead><tbody>
+    ${allow('library.manage', '<button class="primary" id="up">Upload APK</button>')}</div>
+    <div class="panel flush"><table class="cardtable"><thead><tr><th>App</th><th>Version</th><th>Size</th><th>Uploaded</th>${'<th></th>'}</tr></thead><tbody>
     ${apps.map(a => `<tr data-id="${a.id}"><td><b>${esc(a.name)}</b><div class="sub mono">${esc(a.packageName)}</div></td>
       <td>${esc(a.versionName || '—')}${a.versionCode ? ` <span class="sub">(${a.versionCode})</span>` : ''}</td><td>${bytes(a.sizeBytes)}</td><td>${dt(a.uploadedAt)}</td>
-      ${adminOnly(`<td class="btn-row" style="justify-content:flex-end"><button class="small" data-act="install">Install on…</button><a class="btn small" href="/api/apps/${a.id}/download">Download</a><button class="small danger" data-act="del">Delete</button></td>`)}</tr>`).join('')
+      ${(`<td class="btn-row" style="justify-content:flex-end">${can('cmd.apps') && can('broadcast.send') ? '<button class="small" data-act="install">Install on…</button>' : ''}<a class="btn small" href="/api/apps/${a.id}/download">Download</a>${allow('library.manage', '<button class="small danger" data-act="del">Delete</button>')}</td>`)}</tr>`).join('')
       || '<tr><td colspan="5" class="empty">No apps uploaded yet.</td></tr>'}</tbody></table></div>`;
   $('#up') && $('#up').addEventListener('click', async () => {
     const ok = await modal({
@@ -1671,11 +1702,11 @@ on('/apps', async view => {
 on('/content', async view => {
   const files = await api('/api/content');
   view.innerHTML = `<div class="page-head"><div><h1>Content</h1><div class="sub">Push documents, PDFs and images to devices. Each file is saved to the device's Downloads and the user is notified — nothing is delivered silently.</div></div>
-    ${adminOnly('<button class="primary" id="up">Upload file</button>')}</div>
-    <div class="panel flush"><table class="cardtable"><thead><tr><th>File</th><th>Type</th><th>Size</th><th>Uploaded</th>${adminOnly('<th></th>')}</tr></thead><tbody>
+    ${allow('library.manage', '<button class="primary" id="up">Upload file</button>')}</div>
+    <div class="panel flush"><table class="cardtable"><thead><tr><th>File</th><th>Type</th><th>Size</th><th>Uploaded</th>${'<th></th>'}</tr></thead><tbody>
     ${files.map(f => `<tr data-id="${f.id}"><td><b>${esc(f.name)}</b>${f.description ? `<div class="sub">${esc(f.description)}</div>` : ''}<div class="sub mono">${esc(f.fileName)}</div></td>
       <td class="sub">${esc(f.contentType)}</td><td>${bytes(f.sizeBytes)}</td><td>${dt(f.uploadedAt)}</td>
-      ${adminOnly(`<td class="btn-row" style="justify-content:flex-end"><button class="small" data-act="push">Push to…</button><a class="btn small" href="/api/content/${f.id}/download">Download</a><button class="small danger" data-act="del">Delete</button></td>`)}</tr>`).join('')
+      ${(`<td class="btn-row" style="justify-content:flex-end">${can('cmd.apps') && can('broadcast.send') ? '<button class="small" data-act="push">Push to…</button>' : ''}<a class="btn small" href="/api/content/${f.id}/download">Download</a>${allow('library.manage', '<button class="small danger" data-act="del">Delete</button>')}</td>`)}</tr>`).join('')
       || '<tr><td colspan="5" class="empty">No files uploaded yet.</td></tr>'}</tbody></table></div>`;
   $('#up') && $('#up').addEventListener('click', async () => {
     const ok = await modal({
@@ -1713,12 +1744,12 @@ on('/content', async view => {
 
 // ---------- enrollment ----------
 on('/enrollment', async view => {
-  const [tokens, policies, settings] = await Promise.all([api('/api/enrollment/tokens'), api('/api/policies'), api('/api/settings')]);
-  const pName = id => (policies.find(p => p.id === id) || {}).name || 'Default policy';
+  const [tokens, policies, settings] = await Promise.all([api('/api/enrollment/tokens'), can('policies.view') ? api('/api/policies') : [], api('/api/settings')]);
+  const pName = id => (policies.find(p => p.id === id) || {}).name || (id && !policies.length ? 'Assigned policy' : 'Default policy');
   // The script targets this server unless told otherwise, so only add -Server when the address differs.
   const base = settings.effectiveBaseUrl || location.origin;
   const command = token => `powershell -ExecutionPolicy Bypass -File .\\enroll-device.ps1 -Token "${token}"${base.replace(/\/$/, '') === 'https://mdm.primefixel.com' ? '' : ` -Server ${base}`}`;
-  view.innerHTML = `${pageHead('Enrollment', `Add company phones to ${esc(brandName())}`, adminOnly('<button class="primary" id="new">+ New token</button>'))}
+  view.innerHTML = `${pageHead('Enrollment', `Add company phones to ${esc(brandName())}`, allow('enrollment.manage', '<button class="primary" id="new">+ New token</button>'))}
     ${settings.agent.uploaded ? '' : `<div class="notice">Upload the agent APK in <a href="#/settings?s=agent">Settings</a> before enrolling with a QR code. The code tells the phone where to download it.</div>`}
     <div class="grid cols-main">
       <div class="panel"><div class="panel-head"><h2>Enroll a phone by cable</h2><span class="badge ok">Recommended</span></div>
@@ -1736,7 +1767,7 @@ on('/enrollment', async view => {
       <div class="panel list"><div class="panel-head"><h2>Tokens</h2></div>
         ${tokens.map(t => `<div class="list-row top" data-id="${t.id}"><span class="ic ${t.usable ? 'ok' : 'none'}">${ICONS.key}</span><span class="lr-main"><b>${esc(t.name)}</b> ${t.usable ? '<span class="badge ok">Active</span>' : t.revoked ? '<span class="badge bad">Revoked</span>' : '<span class="badge">Expired</span>'}
           <small class="mono">${esc(t.token)}</small><small>${esc(pName(t.policyId))}${t.group ? ` · ${esc(t.group)}` : ''} · ${t.uses}${t.maxUses ? ` of ${t.maxUses}` : ''} used · ${t.expiresAt ? `${t.usable ? 'expires' : 'expired'} ${new Date(t.expiresAt).toLocaleDateString()}` : 'never expires'}</small>
-          <span class="btn-row">${t.usable ? '<button class="small" data-act="copy">Copy command</button><button class="small" data-act="qr">Show QR</button>' : ''}${adminOnly(t.usable ? '<button class="small danger" data-act="revoke">Revoke</button>' : '<button class="small danger" data-act="del">Delete</button>')}</span></span></div>`).join('')
+          <span class="btn-row">${t.usable ? '<button class="small" data-act="copy">Copy command</button><button class="small" data-act="qr">Show QR</button>' : ''}${allow('enrollment.manage', t.usable ? '<button class="small danger" data-act="revoke">Revoke</button>' : '<button class="small danger" data-act="del">Delete</button>')}</span></span></div>`).join('')
           || '<p class="empty">No enrollment tokens yet.</p>'}</div>
     </div>`;
 
@@ -1820,14 +1851,14 @@ on('/alerts', async (view, params) => {
     const list = tab === 'ack' ? all.filter(a => a.acknowledged) : tab === 'open' ? open : open.filter(a => a.severity === tab);
     let day = '';
     view.innerHTML = `${pageHead('Alerts', `Compliance problems, automatic actions and enrollments. ${adminOnly('Forward them to Teams or Slack in <a href="#/settings?s=notify">Settings</a>.')}`,
-        `${adminOnly('<button id="digest">Daily digest</button>')}${operatorOnly(open.length ? '<button class="primary" id="ackall">Acknowledge all</button>' : '')}`)}
+        `${adminOnly('<button id="digest">Daily digest</button>')}${allow('alerts.ack', open.length ? '<button class="primary" id="ackall">Acknowledge all</button>' : '')}`)}
       <div class="panel list">
         <div class="tabs in-panel" role="group" aria-label="Filter alerts">${tabs.map(([k, l, c]) => `<button type="button" data-tab="${k}" class="${k === tab ? 'active' : ''}" aria-pressed="${k === tab}">${l}${c != null ? `<span>${c}</span>` : ''}</button>`).join('')}</div>
         ${list.map(a => { const g = dayName(a.at), head = g !== day ? `<div class="list-day">${g}</div>` : ''; day = g;
           return `${head}<div class="list-row top"><span class="ic ${ALERT_TONE[a.severity] || ''}">${alertIcon(a)}</span>
             <span class="lr-main"><b>${esc(a.title)}</b> ${sevBadge(a.severity)}${a.details ? `<small>${esc(a.details)}</small>` : ''}
               <small>${a.deviceId ? `<a href="#/devices/${a.deviceId}">${esc(a.deviceName || 'Device')}</a> · ` : ''}<span title="${dt(a.at)}">${ago(a.at)}</span></small></span>
-            ${a.acknowledged ? `<small class="muted">By ${esc(a.acknowledgedBy || 'unknown')}</small>` : operatorOnly(`<button class="small" data-ack="${a.id}">Acknowledge</button>`)}</div>`; }).join('')
+            ${a.acknowledged ? `<small class="muted">By ${esc(a.acknowledgedBy || 'unknown')}</small>` : allow('alerts.ack', `<button class="small" data-ack="${a.id}">Acknowledge</button>`)}</div>`; }).join('')
           || `<p class="empty">${tab === 'ack' ? 'Nothing acknowledged yet.' : tab === 'open' ? 'No open alerts.' : `No open ${tab} alerts.`}</p>`}
       </div>`;
     const ack = async ids => { try { await api('/api/alerts/ack', { method: 'POST', body: ids }); refreshAlertCount(); draw(); } catch (e) { fail(e); } };
@@ -1880,12 +1911,12 @@ on('/compliance', async view => {
   const draw = async () => {
     const [rules, open, groups] = await Promise.all([api('/api/compliance/rules'), api('/api/compliance/violations'), api('/api/devices/groups')]);
     view.innerHTML = `<div class="page-head"><div><h1>Compliance</h1><div class="sub">Rules every device is checked against on each check-in and every 5 minutes. A rule can act on its own after a grace period.</div></div>
-      ${adminOnly('<button class="primary" id="newrule">+ New rule</button>')}</div>
-      <div class="panel flush"><table class="cardtable"><thead><tr><th>Rule</th><th>Condition</th><th>Then</th><th>Applies to</th><th>Failing now</th>${adminOnly('<th></th>')}</tr></thead><tbody>
+      ${allow('compliance.manage', '<button class="primary" id="newrule">+ New rule</button>')}</div>
+      <div class="panel flush"><table class="cardtable"><thead><tr><th>Rule</th><th>Condition</th><th>Then</th><th>Applies to</th><th>Failing now</th>${allow('compliance.manage', '<th></th>')}</tr></thead><tbody>
       ${rules.map(r => `<tr><td><b>${esc(r.name)}</b> ${r.enabled ? '' : '<span class="badge">Off</span>'}</td><td>${esc(condText(r))}</td>
         <td>${esc(ACTIONS[r.action])}${r.action !== 'ALERT' ? `<div class="sub">after ${r.graceMinutes} min</div>` : ''}</td><td>${esc(r.group || 'All devices')}</td>
         <td>${r.openViolations ? `<span class="badge warn">${r.openViolations}</span>` : '<span class="badge ok">0</span>'}</td>
-        ${adminOnly(`<td class="btn-row" style="justify-content:flex-end"><button class="small" data-edit="${r.id}">Edit</button><button class="small danger" data-del="${r.id}">Delete</button></td>`)}</tr>`).join('')
+        ${allow('compliance.manage', `<td class="btn-row" style="justify-content:flex-end"><button class="small" data-edit="${r.id}">Edit</button><button class="small danger" data-del="${r.id}">Delete</button></td>`)}</tr>`).join('')
         || '<tr><td colspan="6" class="empty">No rules.</td></tr>'}</tbody></table></div>
       <h3>Devices failing right now</h3>
       <div class="panel flush"><table class="cardtable"><thead><tr><th>Device</th><th>Rule</th><th>Problem</th><th>Since</th><th>Automatic action</th></tr></thead><tbody>
@@ -1916,7 +1947,7 @@ async function editRule(r, groups, after) {
     body: `<form id="rf"><label class="field"><span>Name</span><input name="name" value="${esc(r.name)}" required></label>
       <div class="grid cols-2"><label class="field"><span>When</span><select name="condition">${Object.entries(CONDITIONS).map(([k, [l]]) => `<option value="${k}" ${k === r.condition ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
       <label class="field" id="thr"><span>Threshold</span><input name="threshold" type="number" min="0" value="${r.threshold}"><small id="thru"></small></label></div>
-      <div class="grid cols-2"><label class="field"><span>Then</span><select name="action">${Object.entries(ACTIONS).map(([k, l]) => `<option value="${k}" ${k === r.action ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+      <div class="grid cols-2"><label class="field"><span>Then</span><select name="action">${Object.entries(ACTIONS).filter(([k]) => k === 'ALERT' || k === r.action || maySend(k === 'LOST_MODE' ? 'LOST_MODE_ON' : k)).map(([k, l]) => `<option value="${k}" ${k === r.action ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
       <label class="field"><span>After (minutes)</span><input name="graceMinutes" type="number" min="0" value="${r.graceMinutes}"><small>Time the user has to fix it first.</small></label></div>
       <label class="field" id="msgf"><span>Message shown on the device</span><input name="actionMessage" value="${esc(r.actionMessage || '')}"></label>
       <label class="field"><span>Applies to group</span><select name="group"><option value="">All devices</option>${groups.map(g => `<option ${g === r.group ? 'selected' : ''}>${esc(g)}</option>`).join('')}</select></label>
@@ -1976,16 +2007,16 @@ on('/geofences', async view => {
       api('/api/geofences'), api('/api/geofences/events?limit=60'), api('/api/devices/groups'), api('/api/devices')]);
     const devs = devices.filter(d => d.latitude != null && d.longitude != null);
     view.innerHTML = `<div class="page-head"><div><h1>Geofences</h1><div class="sub">Circular zones that raise an alert when a device enters or leaves. Checked on every location update.</div></div>
-      ${adminOnly('<button class="primary" id="newgeo">+ New geofence</button>')}</div>
+      ${allow('geofences.manage', '<button class="primary" id="newgeo">+ New geofence</button>')}</div>
       <div class="panel flush"><div id="gmap" class="map tall"></div></div>
-      <div class="panel flush"><table class="cardtable"><thead><tr><th>Zone</th><th>Radius</th><th>Applies to</th><th>Alerts</th><th>Status</th>${adminOnly('<th></th>')}</tr></thead><tbody>
+      <div class="panel flush"><table class="cardtable"><thead><tr><th>Zone</th><th>Radius</th><th>Applies to</th><th>Alerts</th><th>Status</th>${allow('geofences.manage', '<th></th>')}</tr></thead><tbody>
       ${fences.map(f => `<tr><td><b>${esc(f.name)}</b> <span class="dotsev" style="background:${GEO_COLOR[f.severity] || GEO_COLOR.warning}"></span></td>
         <td>${f.radiusMeters >= 1000 ? (f.radiusMeters / 1000).toFixed(f.radiusMeters % 1000 ? 1 : 0) + ' km' : f.radiusMeters + ' m'}</td>
         <td>${esc(f.group || 'All devices')}</td>
         <td class="sub">${[f.alertOnEnter ? 'Enter' : '', f.alertOnExit ? 'Leave' : ''].filter(Boolean).join(' + ') || 'None'}</td>
         <td>${f.enabled ? '<span class="badge ok">On</span>' : '<span class="badge">Off</span>'}</td>
-        ${adminOnly(`<td class="btn-row" style="justify-content:flex-end"><button class="small" data-edit="${f.id}">Edit</button><button class="small danger" data-del="${f.id}">Delete</button></td>`)}</tr>`).join('')
-        || `<tr><td colspan="6" class="empty">No geofences yet.${isAdmin() ? ' Create one to start tracking enter/leave.' : ''}</td></tr>`}</tbody></table></div>
+        ${allow('geofences.manage', `<td class="btn-row" style="justify-content:flex-end"><button class="small" data-edit="${f.id}">Edit</button><button class="small danger" data-del="${f.id}">Delete</button></td>`)}</tr>`).join('')
+        || `<tr><td colspan="6" class="empty">No geofences yet.${can('geofences.manage') ? ' Create one to start tracking enter/leave.' : ''}</td></tr>`}</tbody></table></div>
       <h3>Recent activity</h3>
       <div class="panel flush"><table class="cardtable"><thead><tr><th>Device</th><th>Zone</th><th>Event</th><th>When</th></tr></thead><tbody>
       ${events.map(e => `<tr class="click" data-dev="${e.deviceId}"><td><b>${esc(e.deviceName)}</b></td><td>${esc(e.geofenceName)}</td>
@@ -2094,7 +2125,7 @@ async function viewDiagnostics(id) {
 // ---------- broadcast a command to a group ----------
 const BROADCAST_CMDS = ['SYNC', 'LOCATE', 'MESSAGE', 'LOCK', 'RING', 'REBOOT'];
 on('/broadcast', async view => {
-  if (!canOperate()) { view.innerHTML = '<div class="panel empty">Broadcast is available to operators only.</div>'; return; }
+  if (!can('broadcast.send')) { view.innerHTML = '<div class="panel empty">You are not allowed to broadcast.</div>'; return; }
   const [groups, smart] = await Promise.all([api('/api/devices/groups'), api('/api/smart-groups').catch(() => [])]);
   const cmds = BROADCAST_CMDS.filter(maySend);
   view.innerHTML = `<div class="page-head"><div><h1>Broadcast</h1><div class="sub">Send one command to every device in a group at once. Devices pick it up at their next check-in (instantly where push is on).</div></div></div>
@@ -2169,15 +2200,15 @@ on('/smart-groups', async view => {
     if (!SG_FIELDS) SG_FIELDS = (await api('/api/smart-groups/fields')).fields;
     const [groups, devGroups] = await Promise.all([api('/api/smart-groups'), api('/api/devices/groups')]);
     view.innerHTML = `<div class="page-head"><div><h1>Smart groups</h1><div class="sub">Groups whose members are worked out live from device state — no manual assignment. Membership updates as devices check in.</div></div>
-      ${adminOnly('<button class="primary" id="newsg">+ New smart group</button>')}</div>
+      ${allow('groups.manage', '<button class="primary" id="newsg">+ New smart group</button>')}</div>
       <div class="cards">
       ${groups.map(g => `<div class="panel sg-card"><div class="sg-top"><div><h2 style="margin:0">${esc(g.name)}</h2>
         ${g.description ? `<div class="sub">${esc(g.description)}</div>` : ''}</div>
         <div class="sg-count" title="Devices matching now">${g.memberCount}</div></div>
         <div class="sg-rules">${g.rules.map(r => `<span class="chip">${sgRuleText(r)}</span>`).join(g.match === 'any' ? '<span class="sg-join">or</span>' : '<span class="sg-join">and</span>') || '<span class="muted">No rules</span>'}</div>
         <div class="btn-row" style="margin-top:12px"><button class="small" data-view="${g.id}">View ${g.memberCount} device${g.memberCount === 1 ? '' : 's'}</button>
-          ${adminOnly(`<button class="small" data-edit="${g.id}">Edit</button><button class="small danger" data-del="${g.id}">Delete</button>`)}</div></div>`).join('')
-        || `<div class="panel empty">No smart groups yet.${isAdmin() ? ' Create one to auto-group devices by OS, battery, compliance and more.' : ''}</div>`}
+          ${allow('groups.manage', `<button class="small" data-edit="${g.id}">Edit</button><button class="small danger" data-del="${g.id}">Delete</button>`)}</div></div>`).join('')
+        || `<div class="panel empty">No smart groups yet.${can('groups.manage') ? ' Create one to auto-group devices by OS, battery, compliance and more.' : ''}</div>`}
       </div>`;
     $('#newsg') && $('#newsg').addEventListener('click', () => editSmartGroup(null, devGroups, draw));
     $$('[data-edit]', view).forEach(b => b.addEventListener('click', () => editSmartGroup(groups.find(g => g.id === +b.dataset.edit), devGroups, draw)));
@@ -2401,14 +2432,14 @@ on('/schedules', async view => {
   const draw = async () => {
     const [tasks, groups] = await Promise.all([api('/api/schedules'), api('/api/devices/groups')]);
     view.innerHTML = `<div class="page-head"><div><h1>Scheduled tasks</h1><div class="sub">Run a command automatically on a schedule — e.g. a nightly sync, a reboot every morning, or a reminder message.</div></div>
-      ${adminOnly('<button class="primary" id="newtask">+ New task</button>')}</div>
-      <div class="panel flush"><table class="cardtable"><thead><tr><th>Task</th><th>Action</th><th>Runs on</th><th>Schedule</th><th>Next run</th><th>Last run</th><th>Status</th>${adminOnly('<th></th>')}</tr></thead><tbody>
+      ${allow('schedules.manage', '<button class="primary" id="newtask">+ New task</button>')}</div>
+      <div class="panel flush"><table class="cardtable"><thead><tr><th>Task</th><th>Action</th><th>Runs on</th><th>Schedule</th><th>Next run</th><th>Last run</th><th>Status</th>${allow('schedules.manage', '<th></th>')}</tr></thead><tbody>
       ${tasks.map(t => `<tr><td><b>${esc(t.name)}</b></td><td>${esc(SCHED_CMD[t.commandType] || t.commandType)}</td>
         <td>${esc(t.group || 'All devices')}</td><td>${esc(cadenceText(t))}</td>
         <td>${t.enabled ? (t.nextRunAt ? dt(t.nextRunAt) : '—') : '<span class="sub">paused</span>'}</td>
         <td>${t.lastRunAt ? `${ago(t.lastRunAt)} <span class="sub">(${t.lastRunCount})</span>` : '<span class="sub">never</span>'}</td>
         <td>${t.enabled ? '<span class="badge ok">On</span>' : '<span class="badge">Off</span>'}</td>
-        ${adminOnly(`<td class="btn-row" style="justify-content:flex-end"><button class="small" data-run="${t.id}">Run now</button><button class="small" data-edit="${t.id}">Edit</button><button class="small danger" data-del="${t.id}">Delete</button></td>`)}</tr>`).join('')
+        ${allow('schedules.manage', `<td class="btn-row" style="justify-content:flex-end"><button class="small" data-run="${t.id}">Run now</button><button class="small" data-edit="${t.id}">Edit</button><button class="small danger" data-del="${t.id}">Delete</button></td>`)}</tr>`).join('')
         || `<tr><td colspan="8" class="empty">No scheduled tasks yet.</td></tr>`}</tbody></table></div>`;
     $('#newtask') && $('#newtask').addEventListener('click', () => editSchedule(null, groups, draw));
     $$('[data-edit]', view).forEach(b => b.addEventListener('click', () => editSchedule(tasks.find(t => t.id === +b.dataset.edit), groups, draw)));
@@ -2436,7 +2467,7 @@ async function editSchedule(t, groups, after) {
     body: `<form id="sf">
       <label class="field"><span>Name</span><input name="name" value="${esc(t.name)}" placeholder="e.g. Nightly sync" required></label>
       <div class="grid cols-2">
-        <label class="field"><span>Action</span><select name="commandType">${Object.entries(SCHED_CMD).map(([k, l]) => `<option value="${k}" ${k === t.commandType ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+        <label class="field"><span>Action</span><select name="commandType">${Object.entries(SCHED_CMD).filter(([k]) => k === t.commandType || maySend(k)).map(([k, l]) => `<option value="${k}" ${k === t.commandType ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
         <label class="field"><span>Runs on</span><select name="group"><option value="">All devices</option>${groups.map(g => `<option ${g === t.group ? 'selected' : ''}>${esc(g)}</option>`).join('')}</select></label>
       </div>
       <label class="field" id="msgf" ${t.commandType === 'MESSAGE' ? '' : 'hidden'}><span>Message to show</span><input name="messageText" value="${esc(t.messageText || '')}"></label>
@@ -2500,9 +2531,9 @@ on('/reports', async view => {
         <p class="muted" style="margin-top:0">Download spreadsheet-ready exports. CSV opens in Excel, Google Sheets or Numbers.</p>
         <div class="btn-row" style="flex-wrap:wrap;gap:8px">
           <a class="btn" href="/api/reports/devices.csv">Device inventory</a>
-          <a class="btn" href="/api/reports/compliance.csv">Compliance</a>
-          <a class="btn" href="/api/reports/alerts.csv">Alerts history</a>
-          <a class="btn" href="/api/reports/apps.csv">App inventory</a>
+          ${allow('compliance.view', '<a class="btn" href="/api/reports/compliance.csv">Compliance</a>')}
+          ${allow('alerts.view', '<a class="btn" href="/api/reports/alerts.csv">Alerts history</a>')}
+          ${allow('activity.view', '<a class="btn" href="/api/reports/apps.csv">App inventory</a>')}
           ${isAdmin() ? '<a class="btn" href="/api/reports/audit.csv">Audit log</a>' : ''}
         </div>
         <p class="muted" style="margin-bottom:0">For a PDF, use <b>Print / Save as PDF</b> above and choose “Save as PDF” as the printer.</p>
@@ -2565,7 +2596,8 @@ on('/app-events', async (view, params) => {
 
 // ---------- settings ----------
 on('/settings', async (view, params) => {
-  const [s, users, groups, he, apiKeys] = await Promise.all([api('/api/settings'), isAdmin() ? api('/api/users') : Promise.resolve([]), api('/api/devices/groups'), isAdmin() ? api('/api/health-report/settings') : Promise.resolve(null), isAdmin() ? api('/api/api-keys') : Promise.resolve(null)]);
+  if (params.get('s') === 'users') return go('/access');
+  const [s, he, apiKeys] = await Promise.all([api('/api/settings'), isAdmin() ? api('/api/health-report/settings') : Promise.resolve(null), isAdmin() ? api('/api/api-keys') : Promise.resolve(null)]);
   const ro = isAdmin() ? '' : 'disabled';
   const fb = s.firebase;
   const themeCard = (key, label, ic) => `<button type="button" class="theme-card" data-theme-set="${key}"><i class="pv ${key}"><i></i><i></i></i><span>${ic}${label}</span></button>`;
@@ -2679,22 +2711,15 @@ on('/settings', async (view, params) => {
         </form>
       </div>` : ''}
       <div class="panel" data-sec="account"><h2>Your account</h2>
-        <dl class="kv"><dt>Signed in as</dt><dd>${esc(state.me.username)} (${esc(state.me.role)})</dd>
+        <dl class="kv"><dt>Signed in as</dt><dd>${esc(state.me.username)} (${esc(state.me.planName)})</dd>
           <dt>Two-factor sign-in</dt><dd>${state.me.twoFactor ? '<span class="badge ok">On</span> <button class="small" id="tfa-off">Turn off</button>' : '<span class="badge warn">Off</span> <button class="small primary" id="tfa-on">Set up</button>'}</dd></dl>
         <h3>Change password</h3><form id="pwf">
         <label class="field"><span>Current password</span><input type="password" name="currentPassword" autocomplete="current-password" required></label>
         <label class="field"><span>New password</span><input type="password" name="newPassword" autocomplete="new-password" minlength="10" required></label>
         <button class="primary">Change password</button></form></div>
       ${adminOnly(`<div class="panel" data-sec="sso"><h2>Single sign-on</h2>
-        <p>${s.sso.enabled ? `<span class="badge ok">On</span> Microsoft Entra ID tenant <code>${esc(s.sso.tenantId)}</code>. ${s.sso.autoProvisionRole ? `New users get the ${esc(s.sso.autoProvisionRole)} role.` : 'Only users added below (matched by email) can sign in.'}`
-          : '<span class="badge">Off</span> Set <code>Mdm:EntraId</code> in appsettings.json to let staff sign in with their Microsoft work account. See docs/DEPLOY-IIS.md.'}</p></div>
-      <div class="panel" data-sec="users"><h2>Console users</h2><table class="cardtable"><thead><tr><th>User</th><th>Role</th><th>Devices</th><th>2FA</th><th>Last sign-in</th><th></th></tr></thead><tbody>
-        ${users.map(u => `<tr><td><b>${esc(u.displayName)}</b><div class="sub">${esc(u.username)}${u.email && u.email !== u.username ? ` · ${esc(u.email)}` : ''}</div></td>
-          <td><span class="badge ${u.role === 'Admin' ? 'info' : ''}">${esc(u.role)}</span></td><td class="sub">${esc(u.allowedGroups || 'All')}</td>
-          <td>${u.twoFactor ? '<span class="badge ok">On</span>' : '<span class="sub">Off</span>'}</td>
-          <td>${ago(u.lastLoginAt)}</td><td class="btn-row" style="justify-content:flex-end"><button class="small" data-edit="${u.id}">Edit</button>${u.username === state.me.username ? '' : `<button class="small danger" data-del="${u.id}">Remove</button>`}</td></tr>`).join('')}</tbody></table>
-        <p><button class="small" id="adduser">+ Add user</button></p>
-        <p class="muted">Admin: everything. Helpdesk: lock, locate, ring, message, passcode reset, reboot, lost mode. Viewer: read-only. Limit any user to certain device groups.</p></div>`)}
+        <p>${s.sso.enabled ? `<span class="badge ok">On</span> Microsoft Entra ID tenant <code>${esc(s.sso.tenantId)}</code>. ${s.sso.autoProvisionRole ? `New users get the ${esc(s.sso.autoProvisionRole)} role.` : 'Only people added in <a href="#/access">Users and access</a> (matched by email) can sign in.'}`
+          : '<span class="badge">Off</span> Set <code>Mdm:EntraId</code> in appsettings.json to let staff sign in with their Microsoft work account. See docs/DEPLOY-IIS.md.'}</p></div>`)}
       ${apiKeys ? `<div class="panel" data-sec="api"><h2>API keys</h2>
         <p class="muted" style="margin-top:0">Read-only keys so other systems can pull device and alert data over HTTP (<code>GET /api/v1/devices</code>, <code>/alerts</code>, <code>/summary</code>). Send the key as an <code>Authorization: Bearer …</code> or <code>X-Api-Key</code> header. Keys can read but never change anything.</p>
         <table class="cardtable"><thead><tr><th>Name</th><th>Key</th><th>Last used</th><th>Created</th><th></th></tr></thead><tbody id="apikey-rows">
@@ -2705,7 +2730,7 @@ on('/settings', async (view, params) => {
         <p><button class="small" id="addkey">+ Create API key</button></p></div>` : ''}
     </div></div>`;
   sectionNav(view, [['appearance', 'Appearance', ICONS.sun], ['org', 'Organization', ICONS.overview], ['company', 'Company', ICONS.content, 1], ['notify', 'Notifications', ICONS.alerts, 1], ['email', 'Email and SMTP', ICONS.mail, 1],
-    ['health', 'Health email', ICONS.report, 1], ['push', 'Instant push', ICONS.bolt], ['agent', 'Android agent', ICONS.devices], ['account', 'Your account', ICONS.user], ['users', 'Console users', ICONS.users, 1],
+    ['health', 'Health email', ICONS.report, 1], ['push', 'Instant push', ICONS.bolt], ['agent', 'Android agent', ICONS.devices], ['account', 'Your account', ICONS.user],
     ['sso', 'Single sign-on', ICONS.lock, 1], ['api', 'API keys', ICONS.key, 1]].filter(x => !x[3] || isAdmin()), params.get('s') || 'appearance', '/settings');
   applyTheme();
 
@@ -2824,39 +2849,6 @@ on('/settings', async (view, params) => {
     });
     if (ok) { state.me.twoFactor = false; route(); }
   });
-  const userForm = (u = {}) => `<form id="uf">
-    ${u.id ? '' : '<label class="field"><span>Username</span><input name="username" required></label>'}
-    <label class="field"><span>Display name</span><input name="displayName" value="${esc(u.displayName || '')}"></label>
-    <label class="field"><span>Work email</span><input name="email" type="email" value="${esc(u.email || '')}"><small>Used to match Microsoft sign-in.</small></label>
-    <label class="field"><span>Role</span><select name="role">${[['Admin', 'Admin: full control'], ['Helpdesk', 'Helpdesk: support actions only'], ['Viewer', 'Viewer: read-only']]
-      .map(([v, l]) => `<option value="${v}" ${u.role === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
-    <label class="field"><span>Device groups</span><input name="allowedGroups" value="${esc(u.allowedGroups || '')}" placeholder="All devices" list="grouplist"><datalist id="grouplist">${groups.map(g => `<option>${esc(g)}</option>`).join('')}</datalist>
-      <small>Comma-separated. Leave empty for all devices.</small></label>
-    <label class="field"><span>${u.id ? 'New password (optional)' : 'Temporary password'}</span><input name="${u.id ? 'newPassword' : 'password'}" type="text" minlength="10" ${u.id ? '' : 'required'} autocomplete="off"><small>At least 10 characters.</small></label>
-    ${u.id && u.twoFactor ? '<label class="check"><input type="checkbox" name="resetTwoFactor"><span>Reset two-factor sign-in (lost phone)</span></label>' : ''}</form>`;
-  $('#adduser') && $('#adduser').addEventListener('click', async () => {
-    const ok = await modal({
-      title: 'Add console user', body: userForm(),
-      actions: [{ label: 'Cancel' }, { label: 'Add', cls: 'primary', handler: m => api('/api/users', { method: 'POST', body: Object.fromEntries(new FormData($('#uf', m))) }) }]
-    });
-    if (ok) { toast('User added'); route(); }
-  });
-  $$('[data-edit]', view).forEach(b => b.addEventListener('click', async () => {
-    const u = users.find(x => x.id === +b.dataset.edit);
-    const ok = await modal({
-      title: `Edit ${u.username}`, body: userForm(u),
-      actions: [{ label: 'Cancel' }, { label: 'Save', cls: 'primary', handler: m => {
-        const f = $('#uf', m);
-        return api('/api/users/' + u.id, { method: 'PUT', body: { displayName: f.displayName.value, email: f.email.value, role: f.role.value,
-          allowedGroups: f.allowedGroups.value, newPassword: f.newPassword.value || null, resetTwoFactor: !!(f.resetTwoFactor && f.resetTwoFactor.checked) } });
-      } }]
-    });
-    if (ok) { toast('Saved'); route(); }
-  }));
-  $$('[data-del]', view).forEach(b => b.addEventListener('click', async () => {
-    if (!await confirmDialog('Remove user', 'Remove this user from the console?', 'Remove', true)) return;
-    try { await api('/api/users/' + b.dataset.del, { method: 'DELETE' }); route(); } catch (e) { fail(e); }
-  }));
   $('#addkey') && $('#addkey').addEventListener('click', async () => {
     const name = await modal({
       title: 'Create API key',
@@ -2883,6 +2875,166 @@ on('/settings', async (view, params) => {
   }));
 });
 
+// ---------- users and access ----------
+// The final answer for one user. Mirrors Permissions.Effective on the server, so the editor can show the result before saving.
+function effectiveAccess(cat, planPerms, allowed, blocked, scoped) {
+  const byKey = Object.fromEntries(cat.map(p => [p.key, p]));
+  const set = new Set([...planPerms, ...allowed, ...allowed.flatMap(k => byKey[k].needs)]);
+  blocked.forEach(k => set.delete(k));
+  if (scoped) cat.forEach(p => { if (p.fleetWide) set.delete(p.key); });
+  [...set].forEach(k => { if (byKey[k].needs.some(n => !set.has(n))) set.delete(k); });
+  return set;
+}
+const permGroups = cat => [...new Set(cat.map(p => p.group))].map(g => [g, cat.filter(p => p.group === g)]);
+const planOf = (acc, u) => u.accessPlanId ? acc.plans.find(p => p.id === u.accessPlanId) : acc.builtIn.find(p => p.role === u.role);
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+on('/access', async (view, params) => {
+  const [acc, users] = await Promise.all([api('/api/access'), api('/api/users')]);
+  const total = acc.permissions.length;
+  const planCard = (p, href, actions) => `<div class="panel plan-card"><div class="plan-top"><h2>${esc(p.name)}</h2>${p.role ? '<span class="badge">Built in</span>' : ''}</div>
+      <p class="muted">${esc(p.description || 'No description.')}</p>
+      <div class="plan-meter"><i style="width:${Math.round(p.permissions.length * 100 / total)}%"></i></div>
+      <div class="plan-foot"><span><b>${p.permissions.length}</b> of ${total} permissions · ${plural(p.userCount, 'user')}</span><span class="btn-row"><a class="btn small" href="${href}">${p.role ? 'View' : 'Edit'}</a>${actions}</span></div></div>`;
+  view.innerHTML = `${pageHead('Users and access', 'Who can sign in to this console, and what each person can see and do')}
+    <div class="split"><div class="sec-nav" role="group" aria-label="Sections"></div><div class="sec-body">
+      <div data-sec="users"><div class="panel flush"><div class="panel-head pad"><h2>Console users</h2><a class="btn primary" href="#/access/user/new">+ Add user</a></div>
+        <table class="cardtable"><thead><tr><th>User</th><th>Access plan</th><th>Devices</th><th>Sign-in</th><th>Last sign-in</th><th></th></tr></thead><tbody>
+        ${users.map(u => { const p = planOf(acc, u), extra = [u.allow.length && `${u.allow.length} allowed`, u.block.length && `${u.block.length} blocked`].filter(Boolean).join(', ');
+          return `<tr><td><b>${esc(u.displayName)}</b>${u.username === state.me.username ? ' <span class="badge info">You</span>' : ''}<div class="sub">${esc(u.username)}</div></td>
+          <td>${esc(p ? p.name : 'No plan')}${extra ? `<div class="sub">${extra} for this user</div>` : ''}</td><td>${esc(u.allowedGroups || 'All devices')}</td>
+          <td><div class="badges">${u.disabled ? '<span class="badge bad">Turned off</span>' : '<span class="badge ok">On</span>'}${u.twoFactor ? '<span class="badge ok">Two-factor</span>' : ''}</div></td>
+          <td>${ago(u.lastLoginAt)}</td><td class="btn-row" style="justify-content:flex-end"><a class="btn small" href="#/access/user/${u.id}">Edit</a></td></tr>`; }).join('')}</tbody></table></div></div>
+      <div data-sec="plans"><div class="panel-head"><p class="muted" style="margin:0">A plan is a set of permissions you can give to many users. Changing a plan changes everyone on it at once.</p><a class="btn primary" href="#/access/plan/new">+ New plan</a></div>
+        <div class="cards plan-cards">${acc.builtIn.map(p => planCard(p, `#/access/plan/${p.role}`, p.role === 'Admin' ? '' : `<a class="btn small" href="#/access/plan/new?from=${p.role}">Copy</a>`)).join('')}
+        ${acc.plans.map(p => planCard(p, `#/access/plan/${p.id}`, `<a class="btn small" href="#/access/plan/new?from=${p.id}">Copy</a>`)).join('')}</div></div>
+    </div></div>`;
+  sectionNav(view, [['users', 'Users', ICONS.users], ['plans', 'Access plans', ICONS.compliance]], params.get('s') || 'users', '/access');
+});
+
+on('/access/plan/(new|\\d+|Admin|Helpdesk|Viewer)', async (view, params, id) => {
+  const acc = await api('/api/access'), cat = acc.permissions, isNew = id === 'new';
+  const find = k => acc.plans.find(p => String(p.id) === k) || acc.builtIn.find(p => p.role === k);
+  const from = isNew ? find(params.get('from') || '') : null;
+  const plan = isNew ? { name: from ? `${from.name} copy` : '', description: '', permissions: from ? from.permissions : [] } : find(id);
+  if (!plan) { view.innerHTML = '<div class="panel empty">That plan no longer exists.</div>'; return; }
+  const ro = plan.role ? 'disabled' : '', chosen = new Set(plan.permissions);
+  setCrumbs(['Users and access', '#/access?s=plans'], isNew ? 'New plan' : plan.name);
+  view.innerHTML = `<div class="crumb"><a href="#/access?s=plans">‹ Access plans</a></div>
+    ${pageHead(esc(isNew ? 'New access plan' : plan.name), ro ? 'A built-in plan cannot be changed. Make a copy to adjust it.' : isNew ? 'Name it, tick what it allows, then save.' : `${plural(plan.userCount, 'user')} on this plan. Changes reach them at once.`,
+      plan.role && plan.role !== 'Admin' ? `<a class="btn primary" href="#/access/plan/new?from=${plan.role}">Make a copy</a>` : !isNew && !ro ? '<button class="danger" id="del">Delete</button>' : '')}
+    <form id="planf"><div class="panel"><div class="grid cols-2">
+        <label class="field"><span>Plan name</span><input name="name" required maxlength="60" value="${esc(plan.name)}" placeholder="e.g. Store manager" ${ro}></label>
+        <label class="field"><span>Description</span><input name="description" value="${esc(plan.description || '')}" placeholder="Who is this plan for?" ${ro}></label></div></div>
+      ${permGroups(cat).map(([g, items]) => `<div class="panel list perm-panel"><div class="panel-head"><h2>${esc(g)}</h2>${ro ? '' : `<button type="button" class="small" data-all="${esc(g)}"></button>`}</div>
+        ${items.map(p => `<label class="perm-row"><input type="checkbox" value="${p.key}" ${ro}><span class="lr-main"><b>${esc(p.label)}</b><small>${esc(p.hint)}${p.needs.length ? `. Includes: ${esc(p.needs.map(n => cat.find(x => x.key === n).label.toLowerCase()).join(', '))}` : ''}</small></span></label>`).join('')}</div>`).join('')}
+      <p class="muted">Settings, users, access plans, API keys and disaster recovery always stay with Admins.</p>
+      ${ro ? '' : `<div class="save-bar"><span><b id="count"></b></span><div class="btn-row"><a class="btn" href="#/access?s=plans">Cancel</a><button class="primary">Save plan</button></div></div>`}</form>`;
+  const sync = () => {
+    $$('.perm-row input', view).forEach(i => { i.checked = chosen.has(i.value); });
+    if (ro) return;
+    $('#count').textContent = `${chosen.size} of ${cat.length} permissions`;
+    $$('[data-all]', view).forEach(b => { b.textContent = cat.filter(p => p.group === b.dataset.all).every(p => chosen.has(p.key)) ? 'Clear all' : 'Select all'; });
+  };
+  const set = (p, onOff) => {
+    if (onOff) { chosen.add(p.key); p.needs.forEach(n => chosen.add(n)); }
+    else { chosen.delete(p.key); cat.filter(x => x.needs.includes(p.key)).forEach(x => chosen.delete(x.key)); }
+  };
+  sync();
+  $$('.perm-row input', view).forEach(i => i.addEventListener('change', () => { set(cat.find(p => p.key === i.value), i.checked); sync(); }));
+  $$('[data-all]', view).forEach(b => b.addEventListener('click', () => {
+    const items = cat.filter(p => p.group === b.dataset.all), onOff = !items.every(p => chosen.has(p.key));
+    items.forEach(p => set(p, onOff)); sync();
+  }));
+  $('#planf').addEventListener('submit', async e => {
+    e.preventDefault();
+    if (ro) return;
+    const body = { name: e.target.elements.name.value, description: e.target.elements.description.value, permissions: [...chosen] };
+    try { await api('/api/access/plans' + (isNew ? '' : '/' + id), { method: isNew ? 'POST' : 'PUT', body }); toast('Plan saved'); go('/access?s=plans'); } catch (err) { fail(err); }
+  });
+  $('#del') && $('#del').addEventListener('click', async () => {
+    if (!await confirmDialog('Delete plan', `Delete the plan ${esc(plan.name)}?`, 'Delete', true)) return;
+    try { await api('/api/access/plans/' + id, { method: 'DELETE' }); toast('Plan deleted'); go('/access?s=plans'); } catch (e) { fail(e); }
+  });
+});
+
+on('/access/user/(new|\\d+)', async (view, params, id) => {
+  const [acc, users, groups] = await Promise.all([api('/api/access'), api('/api/users'), api('/api/devices/groups')]);
+  const cat = acc.permissions, isNew = id === 'new';
+  const u = isNew ? { role: 'Viewer', allow: [], block: [] } : users.find(x => x.id === +id);
+  if (!u) { view.innerHTML = '<div class="panel empty">That user no longer exists.</div>'; return; }
+  const me = u.username === state.me.username;
+  // rule[key]: 'allow', 'block', or nothing to follow the plan.
+  const rule = Object.fromEntries([...u.allow.map(k => [k, 'allow']), ...u.block.map(k => [k, 'block'])]);
+  const keys = v => cat.map(p => p.key).filter(k => rule[k] === v);
+  const planValue = u.accessPlanId ? String(u.accessPlanId) : u.role;
+  setCrumbs(['Users and access', '#/access'], isNew ? 'New user' : u.displayName);
+  view.innerHTML = `<div class="crumb"><a href="#/access">‹ Users</a></div>
+    ${pageHead(esc(isNew ? 'New user' : u.displayName), isNew ? 'Create the account, then choose what this person can do.' : `${esc(u.username)} · last sign-in ${ago(u.lastLoginAt).toLowerCase()}`, isNew || me ? '' : '<button class="danger" id="del">Remove user</button>')}
+    <form id="userf"><div class="grid cols-2">
+      <div class="panel"><h2>Account</h2>
+        ${isNew ? '<label class="field"><span>Username</span><input name="username" required minlength="3" autocomplete="off"></label>' : ''}
+        <label class="field"><span>Display name</span><input name="displayName" value="${esc(u.displayName || '')}"></label>
+        <label class="field"><span>Work email</span><input name="email" type="email" value="${esc(u.email || '')}"><small>Used to match Microsoft sign-in.</small></label>
+        <label class="field"><span>${isNew ? 'Temporary password' : 'New password (optional)'}</span><input name="password" type="text" minlength="10" ${isNew ? 'required' : ''} autocomplete="off"><small>At least 10 characters.</small></label>
+        ${u.twoFactor ? '<label class="check"><input type="checkbox" name="resetTwoFactor"><span>Reset two-factor sign-in<small>For a lost phone.</small></span></label>' : ''}</div>
+      <div class="panel"><h2>Access</h2>
+        <label class="field"><span>Access plan</span><select name="plan" ${me ? 'disabled' : ''}><optgroup label="Built in">${acc.builtIn.map(p => `<option value="${p.role}">${esc(p.name)}</option>`).join('')}</optgroup>
+          ${acc.plans.length ? `<optgroup label="Your plans">${acc.plans.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('')}</optgroup>` : ''}</select><small id="plan-hint"></small></label>
+        <label class="field"><span>Device groups</span><input name="allowedGroups" value="${esc(u.allowedGroups || '')}" placeholder="All devices" list="grouplist" ${me ? 'disabled' : ''}><datalist id="grouplist">${groups.map(g => `<option>${esc(g)}</option>`).join('')}</datalist>
+          <small>Comma-separated. Leave empty for all devices. A user limited to groups cannot change things that affect every device.</small></label>
+        <label class="check"><input type="checkbox" name="active" ${u.disabled ? '' : 'checked'} ${me ? 'disabled' : ''}><span>Can sign in<small>Turn off to block the account at once and keep its settings.</small></span></label>
+        ${me ? '<p class="muted">You cannot change your own access. Another admin can.</p>' : ''}</div></div>
+      <div id="perms"></div>
+      <div class="save-bar"><span><b id="count"></b></span><div class="btn-row"><a class="btn" href="#/access">Cancel</a><button class="primary">${isNew ? 'Add user' : 'Save user'}</button></div></div></form>`;
+  const f = $('#userf').elements;
+  f.plan.value = planValue;
+  const current = () => acc.plans.find(p => String(p.id) === f.plan.value) || acc.builtIn.find(p => p.role === f.plan.value) || { permissions: [] };
+  const seg = (p, base) => `<span class="seg" role="radiogroup" aria-label="${esc(p.label)}">${[['', `Plan: ${base ? 'yes' : 'no'}`], ['allow', 'Allow'], ['block', 'Block']].map(([v, l]) =>
+    `<label class="${v || 'plan'}"><input type="radio" name="r-${p.key}" data-key="${p.key}" value="${v}" ${(rule[p.key] || '') === v ? 'checked' : ''}><span>${l}</span></label>`).join('')}</span>`;
+  const draw = () => {
+    const plan = current(), admin = plan.role === 'Admin';
+    $('#plan-hint').textContent = plan.description || '';
+    if (admin) {
+      $('#perms').innerHTML = '<div class="panel"><h2>Permissions for this user</h2><p class="muted" style="margin:0">Admins can do everything. Choose another plan to allow or block single permissions.</p></div>';
+      $('#count').textContent = 'Full access';
+      return;
+    }
+    const base = new Set(plan.permissions), scoped = !!f.allowedGroups.value.trim(), eff = effectiveAccess(cat, plan.permissions, keys('allow'), keys('block'), scoped);
+    const why = p => {
+      const yes = eff.has(p.key);
+      if (rule[p.key] === 'block') return 'Blocked for this user';
+      if (yes) return rule[p.key] === 'allow' && !base.has(p.key) ? 'Added for this user' : base.has(p.key) ? 'From the plan' : 'Needed by another permission';
+      if (!base.has(p.key) && rule[p.key] !== 'allow') return 'Not in the plan';
+      if (scoped && p.fleetWide) return 'Off, because this user is limited to device groups';
+      return `Off, because it needs: ${p.needs.filter(n => !eff.has(n)).map(n => cat.find(x => x.key === n).label.toLowerCase()).join(', ')}`;
+    };
+    $('#perms').innerHTML = permGroups(cat).map(([g, items]) => `<div class="panel list perm-panel"><div class="panel-head"><h2>${esc(g)}</h2><span class="muted">${items.filter(p => eff.has(p.key)).length} of ${items.length}</span></div>
+      ${items.map(p => `<div class="perm-row user"><span class="perm-dot ${eff.has(p.key) ? 'yes' : 'no'}">${eff.has(p.key) ? ICONS.check : ICONS.close}</span><span class="lr-main"><b>${esc(p.label)}</b><small>${esc(why(p))}</small></span>${seg(p, base.has(p.key))}</div>`).join('')}</div>`).join('');
+    $('#count').textContent = `Can use ${eff.size} of ${cat.length} permissions`;
+  };
+  draw();
+  f.plan.addEventListener('change', draw);
+  f.allowedGroups.addEventListener('input', draw);
+  $('#perms').addEventListener('change', e => {
+    const { key } = e.target.dataset, v = e.target.value; if (!key) return;
+    if (v) rule[key] = v; else delete rule[key];
+    draw();
+    const again = $(`input[data-key="${key}"][value="${v}"]`, view); if (again) again.focus({ preventScroll: true }); // keep the keyboard position
+  });
+  $('#userf').addEventListener('submit', async e => {
+    e.preventDefault();
+    const plan = current(), pw = f.password.value;
+    const body = { displayName: f.displayName.value, email: f.email.value, role: plan.role || null, accessPlanId: plan.role ? null : plan.id, allow: keys('allow'), block: keys('block'),
+      allowedGroups: f.allowedGroups.value, disabled: !f.active.checked, ...(isNew ? { username: f.username.value, password: pw } : { newPassword: pw || null, resetTwoFactor: !!(f.resetTwoFactor && f.resetTwoFactor.checked) }) };
+    try { await api('/api/users' + (isNew ? '' : '/' + id), { method: isNew ? 'POST' : 'PUT', body }); toast(isNew ? 'User added' : 'User saved'); go('/access'); } catch (err) { fail(err); }
+  });
+  $('#del') && $('#del').addEventListener('click', async () => {
+    if (!await confirmDialog('Remove user', `Remove ${esc(u.displayName)} from the console?`, 'Remove', true)) return;
+    try { await api('/api/users/' + id, { method: 'DELETE' }); toast('User removed'); go('/access'); } catch (e) { fail(e); }
+  });
+});
+
 // ---------- guided tour ----------
 const TOUR_STEPS = [
   { title: 'Welcome to Prime Shield', text: 'A quick one-minute tour of what you can do here. You can replay it anytime from your account menu, or “Take a tour” on the Overview.' },
@@ -2900,7 +3052,8 @@ const TOUR_STEPS = [
   { nav: 'enrollment', title: 'Enrollment', text: 'Generate a QR code to enroll a new phone as a fully-managed device.' },
   { nav: 'reports', title: 'Reports', text: 'Fleet summaries, breakdowns, and CSV / PDF export — including a full audit-log download. You can also email the fleet report automatically on a daily or weekly schedule.' },
   { nav: 'dr', title: 'Disaster recovery', text: 'Back up the whole console into a portable package and redeploy it on another server. Turn on automatic backups — and data retention, which trims old history so the database stays lean — here.' },
-  { nav: 'settings', title: 'Settings', text: 'Notifications (email, Slack, Teams), audit forwarding to your SIEM, instant push, the agent APK, console users, and read-only API keys for other systems to pull device and alert data.' },
+  { nav: 'access', title: 'Users and access', text: 'Add console users and choose what each one can see and do. Give a ready-made or custom access plan, then allow or block single permissions for one person.' },
+  { nav: 'settings', title: 'Settings', text: 'Notifications (email, Slack, Teams), audit forwarding to your SIEM, instant push, the agent APK, and read-only API keys for other systems to pull device and alert data.' },
   { sel: '#theme-btn', title: 'Light and dark theme', text: 'Choose light, dark, or follow your computer’s setting here. Your choice is remembered on this device.' },
   { sel: '#search-btn', title: 'Search', text: 'Jump to any device or page. Press Ctrl+K anywhere to open it.' },
   { title: "You're all set", text: 'That’s the tour. Explore freely — and replay it anytime from “Take a tour”.' }

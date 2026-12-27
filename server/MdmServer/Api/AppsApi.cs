@@ -11,7 +11,7 @@ public static class AppsApi
     {
         var g = app.MapGroup("/api/apps").RequireAuthorization();
 
-        g.MapGet("/", async (MdmDb db) => await db.Apps.OrderBy(a => a.Name).ToListAsync());
+        g.MapGet("/", async (MdmDb db) => await db.Apps.OrderBy(a => a.Name).ToListAsync()).RequireAuthorization(Permissions.Library);
 
         g.MapPost("/", async (HttpRequest request, MdmDb db, StoragePaths paths, Audit audit) =>
         {
@@ -53,7 +53,7 @@ public static class AppsApi
             audit.Log("app.uploaded", $"{name} ({package})", entry.VersionName);
             await db.SaveChangesAsync();
             return Results.Ok(entry);
-        }).RequireAuthorization(Roles.Admin).DisableAntiforgery();
+        }).RequireAuthorization(Permissions.LibraryManage).DisableAntiforgery();
 
         g.MapDelete("/{id:int}", async (int id, MdmDb db, StoragePaths paths, Audit audit) =>
         {
@@ -65,13 +65,13 @@ public static class AppsApi
             audit.Log("app.deleted", $"{a.Name} ({a.PackageName})");
             await db.SaveChangesAsync();
             return Results.Ok();
-        }).RequireAuthorization(Roles.Admin);
+        }).RequireAuthorization(Permissions.LibraryManage);
 
         g.MapGet("/{id:int}/download", async (int id, MdmDb db, StoragePaths paths) =>
         {
             var a = await db.Apps.FindAsync(id);
             if (a == null) return Results.NotFound();
             return Results.File(Path.Combine(paths.Apps, a.FileName), "application/vnd.android.package-archive", $"{a.PackageName}.apk");
-        });
+        }).RequireAuthorization(Permissions.Library);
     }
 }

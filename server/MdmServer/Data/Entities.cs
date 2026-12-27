@@ -6,16 +6,35 @@ public class AdminUser
     public string Username { get; set; } = "";
     public string DisplayName { get; set; } = "";
     public string PasswordHash { get; set; } = "";
-    /// <summary>"Admin" can change everything; "Viewer" is read-only.</summary>
+    /// <summary>The built-in plan. Users on a custom plan are stored as Viewer, the least access, in case an older release reads the row.</summary>
     public string Role { get; set; } = Roles.Admin;
     /// <summary>Email used to match Microsoft Entra ID (SSO) sign-ins.</summary>
     public string? Email { get; set; }
     /// <summary>Comma-separated device groups this user may see. Empty = all devices.</summary>
     public string? AllowedGroups { get; set; }
+    /// <summary>Custom access plan. Null = use the built-in plan named by <see cref="Role"/>.</summary>
+    public int? AccessPlanId { get; set; }
+    /// <summary>Comma-separated permissions given to this user on top of the plan.</summary>
+    public string? AllowPermissions { get; set; }
+    /// <summary>Comma-separated permissions taken from this user. Wins over the plan and the allow list.</summary>
+    public string? BlockPermissions { get; set; }
+    /// <summary>True = cannot sign in. The account and its settings are kept.</summary>
+    public bool Disabled { get; set; }
     public string? TotpSecret { get; set; }
     public bool TotpEnabled { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime? LastLoginAt { get; set; }
+}
+
+/// <summary>A named set of console permissions. See <see cref="MdmServer.Services.Permissions"/>.</summary>
+public class AccessPlan
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = "";
+    public string? Description { get; set; }
+    /// <summary>Comma-separated permission keys.</summary>
+    public string Permissions { get; set; } = "";
+    public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 }
 
 public static class Roles

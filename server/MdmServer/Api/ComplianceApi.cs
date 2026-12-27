@@ -21,6 +21,8 @@ public static class ComplianceApi
         return null;
     }
 
+    static IResult NotAllowed() => Results.Json(new { error = "You are not allowed to use that automatic action." }, statusCode: 403);
+
     public static void Map(WebApplication app)
     {
         var g = app.MapGroup("/api").RequireAuthorization();
@@ -31,12 +33,13 @@ public static class ComplianceApi
                 .Select(x => new { x.Key, Count = x.Count() }).ToDictionaryAsync(x => x.Key, x => x.Count);
             return (await db.ComplianceRules.OrderBy(r => r.Name).ToListAsync())
                 .Select(r => new { r.Id, r.Name, r.Enabled, r.Condition, r.Threshold, r.GraceMinutes, r.Action, r.ActionMessage, r.Group, r.CreatedAt, OpenViolations = open.GetValueOrDefault(r.Id) });
-        });
+        }).RequireAuthorization(Permissions.Compliance);
 
-        g.MapPost("/compliance/rules", async (RuleRequest req, MdmDb db, Audit audit, ComplianceEngine engine) =>
+        g.MapPost("/compliance/rules", async (RuleRequest req, MdmDb db, Audit audit, ComplianceEngine engine, ClaimsPrincipal user) =>
         {
             var error = Validate(req);
             if (error != null) return Results.BadRequest(new { error });
+            if (!user.MayUseAction(req.Action)) return NotAllowed();
             var r = new ComplianceRule();
             Copy(req, r);
             db.ComplianceRules.Add(r);
@@ -44,14 +47,15 @@ public static class ComplianceApi
             await db.SaveChangesAsync();
             await engine.EvaluateAll();
             return Results.Ok(new { r.Id });
-        }).RequireAuthorization(Roles.Admin);
+        }).RequireAuthorization(Permissions.ComplianceManage);
 
-        g.MapPut("/compliance/rules/{id:int}", async (int id, RuleRequest req, MdmDb db, Audit audit, ComplianceEngine engine) =>
+        g.MapPut("/compliance/rules/{id:int}", async (int id, RuleRequest req, MdmDb db, Audit audit, ComplianceEngine engine, ClaimsPrincipal user) =>
         {
             var r = await db.ComplianceRules.FindAsync(id);
             if (r == null) return Results.NotFound();
             var error = Validate(req);
             if (error != null) return Results.BadRequest(new { error });
+            if (!user.MayUseAction(req.Action) || !user.MayUseAction(r.Action)) return NotAllowed();
             Copy(req, r);
             if (!r.Enabled)
                 await db.Violations.Where(v => v.RuleId == id && v.ResolvedAt == null)
@@ -60,7 +64,7 @@ public static class ComplianceApi
             await db.SaveChangesAsync();
             await engine.EvaluateAll();
             return Results.Ok();
-        }).RequireAuthorization(Roles.Admin);
+        }).RequireAuthorization(Permissions.ComplianceManage);
 
         g.MapDelete("/compliance/rules/{id:int}", async (int id, MdmDb db, Audit audit) =>
         {
@@ -71,7 +75,7 @@ public static class ComplianceApi
             audit.Log("compliance.rule_deleted", r.Name);
             await db.SaveChangesAsync();
             return Results.Ok();
-        }).RequireAuthorization(Roles.Admin);
+        }).RequireAuthorization(Permissions.ComplianceManage);
 
         g.MapGet("/compliance/violations", async (MdmDb db, ClaimsPrincipal user) =>
         {
@@ -85,7 +89,7 @@ public static class ComplianceApi
                 GraceMinutes = rules.GetValueOrDefault(v.RuleId)?.GraceMinutes,
                 v.Details, v.DetectedAt, v.ActionTakenAt
             });
-        });
+        }).RequireAuthorization(Permissions.Compliance);
 
         // ---- Alerts ----
         g.MapGet("/alerts", async (MdmDb db, ClaimsPrincipal user, bool? all) =>
@@ -101,7 +105,7 @@ public static class ComplianceApi
                 a.Id, a.At, a.Severity, a.Title, a.Details, a.DeviceId,
                 DeviceName = a.DeviceId != null ? names.GetValueOrDefault(a.DeviceId.Value) : null, a.Acknowledged, a.AcknowledgedBy
             });
-        });
+        }).RequireAuthorization(Permissions.Alerts);
 
         g.MapPost("/alerts/ack", async (List<long> ids, MdmDb db, ClaimsPrincipal user) =>
         {
@@ -115,7 +119,7 @@ public static class ComplianceApi
             }
             await db.SaveChangesAsync();
             return Results.Ok();
-        }).RequireAuthorization(DevicesApi.OperatorPolicy);
+        }).RequireAuthorization(Permissions.AlertsAck);
 
         // ---- Daily alert-digest email (admin-only) ----
         g.MapGet("/alerts/digest", async (SettingsStore s) => Results.Ok(new

@@ -76,7 +76,7 @@ public static class ReportsApi
                     .Select(x => new { version = x.Key, count = x.Count() }).OrderByDescending(x => x.count),
                 generatedAt = DateTime.UtcNow
             };
-        });
+        }).RequireAuthorization(Permissions.Reports);
 
         g.MapGet("/devices.csv", async (MdmDb db, ClaimsPrincipal user) =>
         {
@@ -92,7 +92,7 @@ public static class ReportsApi
                     d.IsRooted == true ? "yes" : "no", d.LostMode ? "yes" : "no", d.Policy?.Name,
                     Utc(d.LastSeenAt), Utc(d.EnrolledAt));
             return csv.File("devices");
-        });
+        }).RequireAuthorization(Permissions.Reports);
 
         g.MapGet("/compliance.csv", async (MdmDb db, ClaimsPrincipal user) =>
         {
@@ -104,7 +104,7 @@ public static class ReportsApi
                 csv.Row(names[v.DeviceId], rules.GetValueOrDefault(v.RuleId)?.Name, v.Details,
                     rules.GetValueOrDefault(v.RuleId)?.Action, Utc(v.DetectedAt), Utc(v.ActionTakenAt));
             return csv.File("compliance");
-        });
+        }).RequireAuthorization(Permissions.Reports, Permissions.Compliance);
 
         g.MapGet("/alerts.csv", async (MdmDb db, ClaimsPrincipal user) =>
         {
@@ -117,7 +117,7 @@ public static class ReportsApi
                 csv.Row(Utc(a.At), a.Severity, a.Title, a.Details,
                     a.DeviceId != null ? names.GetValueOrDefault(a.DeviceId.Value) : null, a.Acknowledged ? "yes" : "no");
             return csv.File("alerts");
-        });
+        }).RequireAuthorization(Permissions.Reports, Permissions.Alerts);
 
         g.MapGet("/audit.csv", async (MdmDb db, ClaimsPrincipal user, string? search) =>
         {
@@ -160,7 +160,7 @@ public static class ReportsApi
             foreach (var kv in counts.OrderByDescending(x => x.Value.count))
                 csv.Row(kv.Value.label, kv.Key, kv.Value.count, kv.Value.system ? "yes" : "no");
             return csv.File("app-inventory");
-        });
+        }).RequireAuthorization(Permissions.Reports, Permissions.Activity);
     }
 
     static string Gb(long? bytes) => bytes == null ? "" : (bytes.Value / 1024.0 / 1024 / 1024).ToString("F1", CultureInfo.InvariantCulture);

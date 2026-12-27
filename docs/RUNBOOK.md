@@ -111,7 +111,7 @@ sudo nginx -t && sudo systemctl reload nginx   # test + reload web server
 - **Admin** — full control.
 - **Helpdesk** — lock, locate, ring, send message, passcode reset, reboot, lost mode (scoped to assigned groups).
 - **Viewer** — read-only.
-Manage users in **Settings → Console users**. Enable **2FA** per user in **Settings → Your account**.
+Manage users in **Users and access** (access plans, plus allow or block single permissions per user). Enable **2FA** per user in **Settings → Your account**.
 
 ---
 
@@ -158,7 +158,7 @@ Manage users in **Settings → Console users**. Enable **2FA** per user in **Set
 3. New enrollments use it immediately; push the update to existing devices via the app catalog if needed.
 
 ### SOP-7 · Add / change an admin or helpdesk user
-1. **Settings → Console users → Add user** → set role (Admin / Helpdesk / Viewer).
+1. **Users and access → Add user** → choose an access plan (Admin, Helpdesk, Viewer or one of your own).
 2. For Helpdesk, limit to specific device **groups** if desired.
 3. Ask the user to enable **2FA**.
 
