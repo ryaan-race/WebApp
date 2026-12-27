@@ -25,7 +25,7 @@ public static class Permissions
         ComplianceManage = "compliance.manage", GeofencesManage = "geofences.manage", GroupsManage = "groups.manage",
         SchedulesManage = "schedules.manage", LibraryManage = "library.manage", EnrollmentManage = "enrollment.manage";
 
-    const string See = "See", Act = "Act on phones", Manage = "Manage";
+    const string See = "View", Act = "Phone actions", Manage = "Manage";
 
     public static readonly Info[] All =
     {

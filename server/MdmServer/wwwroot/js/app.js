@@ -2889,27 +2889,36 @@ const permGroups = cat => [...new Set(cat.map(p => p.group))].map(g => [g, cat.f
 const planOf = (acc, u) => u.accessPlanId ? acc.plans.find(p => p.id === u.accessPlanId) : acc.builtIn.find(p => p.role === u.role);
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
+const initials = name => esc((name || '?').trim().split(/\s+/).slice(0, 2).map(w => w[0]).join('').toUpperCase());
+/** How much of each permission group is allowed: one short bar per group, always in the same order. */
+const permMeters = (cat, has) => `<div class="meters">${permGroups(cat).map(([g, items]) => { const n = items.filter(p => has(p.key)).length;
+  return `<div><span>${esc(g)}</span><div class="plan-meter"><i style="width:${n * 100 / items.length}%"></i></div><b>${n}/${items.length}</b></div>`; }).join('')}</div>`;
+/** A numbered part of a form, so the order to fill it in is clear. */
+const formStep = (n, title, sub, body, cls = '') => `<section class="panel form-step ${cls}"><div class="step-head"><span class="step-no">${n}</span><div><h2>${title}</h2><p class="muted">${sub}</p></div></div>${body}</section>`;
+
 on('/access', async (view, params) => {
   const [acc, users] = await Promise.all([api('/api/access'), api('/api/users')]);
-  const total = acc.permissions.length;
-  const planCard = (p, href, actions) => `<div class="panel plan-card"><div class="plan-top"><h2>${esc(p.name)}</h2>${p.role ? '<span class="badge">Built in</span>' : ''}</div>
-      <p class="muted">${esc(p.description || 'No description.')}</p>
-      <div class="plan-meter"><i style="width:${Math.round(p.permissions.length * 100 / total)}%"></i></div>
-      <div class="plan-foot"><span><b>${p.permissions.length}</b> of ${total} permissions · ${plural(p.userCount, 'user')}</span><span class="btn-row"><a class="btn small" href="${href}">${p.role ? 'View' : 'Edit'}</a>${actions}</span></div></div>`;
-  view.innerHTML = `${pageHead('Users and access', 'Who can sign in to this console, and what each person can see and do')}
-    <div class="split"><div class="sec-nav" role="group" aria-label="Sections"></div><div class="sec-body">
-      <div data-sec="users"><div class="panel flush"><div class="panel-head pad"><h2>Console users</h2><a class="btn primary" href="#/access/user/new">+ Add user</a></div>
-        <table class="cardtable"><thead><tr><th>User</th><th>Access plan</th><th>Devices</th><th>Sign-in</th><th>Last sign-in</th><th></th></tr></thead><tbody>
-        ${users.map(u => { const p = planOf(acc, u), extra = [u.allow.length && `${u.allow.length} allowed`, u.block.length && `${u.block.length} blocked`].filter(Boolean).join(', ');
-          return `<tr><td><b>${esc(u.displayName)}</b>${u.username === state.me.username ? ' <span class="badge info">You</span>' : ''}<div class="sub">${esc(u.username)}</div></td>
-          <td>${esc(p ? p.name : 'No plan')}${extra ? `<div class="sub">${extra} for this user</div>` : ''}</td><td>${esc(u.allowedGroups || 'All devices')}</td>
-          <td><div class="badges">${u.disabled ? '<span class="badge bad">Turned off</span>' : '<span class="badge ok">On</span>'}${u.twoFactor ? '<span class="badge ok">Two-factor</span>' : ''}</div></td>
-          <td>${ago(u.lastLoginAt)}</td><td class="btn-row" style="justify-content:flex-end"><a class="btn small" href="#/access/user/${u.id}">Edit</a></td></tr>`; }).join('')}</tbody></table></div></div>
-      <div data-sec="plans"><div class="panel-head"><p class="muted" style="margin:0">A plan is a set of permissions you can give to many users. Changing a plan changes everyone on it at once.</p><a class="btn primary" href="#/access/plan/new">+ New plan</a></div>
-        <div class="cards plan-cards">${acc.builtIn.map(p => planCard(p, `#/access/plan/${p.role}`, p.role === 'Admin' ? '' : `<a class="btn small" href="#/access/plan/new?from=${p.role}">Copy</a>`)).join('')}
-        ${acc.plans.map(p => planCard(p, `#/access/plan/${p.id}`, `<a class="btn small" href="#/access/plan/new?from=${p.id}">Copy</a>`)).join('')}</div></div>
-    </div></div>`;
-  sectionNav(view, [['users', 'Users', ICONS.users], ['plans', 'Access plans', ICONS.compliance]], params.get('s') || 'users', '/access');
+  const tab = params.get('s') === 'plans' ? 'plans' : 'users', on = users.filter(u => !u.disabled);
+  const planCard = p => { const copy = p.role === 'Admin' ? '' : `<a class="btn small" href="#/access/plan/new?from=${p.role || p.id}">Copy</a>`;
+    return `<div class="panel plan-card"><div class="plan-top"><h2>${esc(p.name)}</h2><span class="badge ${p.role ? '' : 'info'}">${p.role ? 'Built in' : 'Custom'}</span></div>
+      <p class="muted">${esc(p.description || 'No description.')}</p>${permMeters(acc.permissions, k => p.permissions.includes(k))}
+      <div class="plan-foot"><span>${ICONS.users}${plural(p.userCount, 'user')}</span><span class="btn-row">${copy}<a class="btn small" href="#/access/plan/${p.role || p.id}">${p.role ? 'View' : 'Edit'}</a></span></div></div>`; };
+  view.innerHTML = `${pageHead('Users and access', 'Who can sign in to this console, and what each person can see and do',
+      tab === 'plans' ? '<a class="btn primary" href="#/access/plan/new">+ New plan</a>' : '<a class="btn primary" href="#/access/user/new">+ Add user</a>')}
+    <div class="tabs" role="group" aria-label="Users or plans"><a href="#/access" class="${tab === 'users' ? 'active' : ''}">Users<span>${users.length}</span></a><a href="#/access?s=plans" class="${tab === 'plans' ? 'active' : ''}">Access plans<span>${acc.builtIn.length + acc.plans.length}</span></a></div>
+    ${tab === 'plans' ? `<div class="cards plan-cards">${[...acc.builtIn, ...acc.plans].map(planCard).join('')}</div>` : `
+    <div class="kpis">
+      ${kpi({ icon: ICONS.users, value: users.length, label: 'Console users' })}
+      ${kpi({ icon: ICONS.key, value: on.filter(u => u.role === 'Admin' && !u.accessPlanId).length, label: 'Admins' })}
+      ${kpi({ icon: ICONS.lock, tone: on.every(u => u.twoFactor) ? 'ok' : 'warn', value: on.filter(u => u.twoFactor).length, of: on.length, label: 'Two-factor on' })}
+      ${kpi({ icon: ICONS.close, value: users.length - on.length, label: 'Sign-in off' })}</div>
+    <div class="panel flush"><table class="cardtable usertable"><thead><tr><th>User</th><th>Access plan</th><th>Devices</th><th>Two-factor</th><th>Sign-in</th><th>Last sign-in</th><th></th></tr></thead><tbody>
+      ${users.map(u => { const p = planOf(acc, u), extra = [u.allow.length && `${u.allow.length} allowed`, u.block.length && `${u.block.length} blocked`].filter(Boolean).join(', ');
+        return `<tr class="click" data-id="${u.id}"><td class="primary"><div class="dev"><span class="avatar">${initials(u.displayName)}</span><div><b>${esc(u.displayName)}</b>${u.username === state.me.username ? ' <span class="badge info">You</span>' : ''}<div class="sub">${esc(u.username)}</div></div></div></td>
+        <td>${esc(p ? p.name : 'No plan')}${extra ? `<div class="sub">${extra}</div>` : ''}</td><td>${esc((u.allowedGroups || 'All devices').replace(/,\s*/g, ', '))}</td>
+        <td>${u.twoFactor ? '<span class="badge ok">On</span>' : '<span class="badge">Off</span>'}</td><td>${u.disabled ? '<span class="badge bad">Turned off</span>' : '<span class="badge ok">Allowed</span>'}</td>
+        <td>${ago(u.lastLoginAt)}</td><td class="btn-row" style="justify-content:flex-end"><a class="btn small" href="#/access/user/${u.id}">Edit</a></td></tr>`; }).join('')}</tbody></table></div>`}`;
+  $$('tr.click', view).forEach(tr => tr.addEventListener('click', e => { if (!e.target.closest('a')) go('/access/user/' + tr.dataset.id); }));
 });
 
 on('/access/plan/(new|\\d+|Admin|Helpdesk|Viewer)', async (view, params, id) => {
@@ -2923,15 +2932,18 @@ on('/access/plan/(new|\\d+|Admin|Helpdesk|Viewer)', async (view, params, id) => 
   view.innerHTML = `<div class="crumb"><a href="#/access?s=plans">‹ Access plans</a></div>
     ${pageHead(esc(isNew ? 'New access plan' : plan.name), ro ? 'A built-in plan cannot be changed. Make a copy to adjust it.' : isNew ? 'Name it, tick what it allows, then save.' : `${plural(plan.userCount, 'user')} on this plan. Changes reach them at once.`,
       plan.role && plan.role !== 'Admin' ? `<a class="btn primary" href="#/access/plan/new?from=${plan.role}">Make a copy</a>` : !isNew && !ro ? '<button class="danger" id="del">Delete</button>' : '')}
-    <form id="planf"><div class="panel"><div class="grid cols-2">
+    <form id="planf">
+      ${formStep(1, 'Plan details', 'A clear name helps you pick the right plan later.', `<div class="grid cols-2">
         <label class="field"><span>Plan name</span><input name="name" required maxlength="60" value="${esc(plan.name)}" placeholder="e.g. Store manager" ${ro}></label>
-        <label class="field"><span>Description</span><input name="description" value="${esc(plan.description || '')}" placeholder="Who is this plan for?" ${ro}></label></div></div>
-      ${permGroups(cat).map(([g, items]) => `<div class="panel list perm-panel"><div class="panel-head"><h2>${esc(g)}</h2>${ro ? '' : `<button type="button" class="small" data-all="${esc(g)}"></button>`}</div>
-        ${items.map(p => `<label class="perm-row"><input type="checkbox" value="${p.key}" ${ro}><span class="lr-main"><b>${esc(p.label)}</b><small>${esc(p.hint)}${p.needs.length ? `. Includes: ${esc(p.needs.map(n => cat.find(x => x.key === n).label.toLowerCase()).join(', '))}` : ''}</small></span></label>`).join('')}</div>`).join('')}
+        <label class="field"><span>Description</span><input name="description" value="${esc(plan.description || '')}" placeholder="Who is this plan for?" ${ro}></label></div>`)}
+      ${formStep(2, 'Permissions', ro ? 'What this plan allows.' : 'Tick what people on this plan can see and do.', `<div class="perm-cols">${permGroups(cat).map(([g, items]) => `<div class="perm-col">
+        <div class="perm-col-head"><b>${esc(g)}</b><span class="badge" data-n="${esc(g)}"></span>${ro ? '' : `<button type="button" class="small ghost" data-all="${esc(g)}"></button>`}</div>
+        ${items.map(p => `<label class="perm-row"><input type="checkbox" value="${p.key}" ${ro}><span class="lr-main"><b>${esc(p.label)}</b><small>${esc(p.hint)}${p.needs.length ? `. Includes: ${esc(p.needs.map(n => cat.find(x => x.key === n).label.toLowerCase()).join(', '))}` : ''}</small></span></label>`).join('')}</div>`).join('')}</div>`, 'flush-body')}
       <p class="muted">Settings, users, access plans, API keys and disaster recovery always stay with Admins.</p>
       ${ro ? '' : `<div class="save-bar"><span><b id="count"></b></span><div class="btn-row"><a class="btn" href="#/access?s=plans">Cancel</a><button class="primary">Save plan</button></div></div>`}</form>`;
   const sync = () => {
     $$('.perm-row input', view).forEach(i => { i.checked = chosen.has(i.value); });
+    $$('[data-n]', view).forEach(b => { const items = cat.filter(p => p.group === b.dataset.n); b.textContent = `${items.filter(p => chosen.has(p.key)).length} of ${items.length}`; });
     if (ro) return;
     $('#count').textContent = `${chosen.size} of ${cat.length} permissions`;
     $$('[data-all]', view).forEach(b => { b.textContent = cat.filter(p => p.group === b.dataset.all).every(p => chosen.has(p.key)) ? 'Clear all' : 'Select all'; });
@@ -2971,33 +2983,42 @@ on('/access/user/(new|\\d+)', async (view, params, id) => {
   setCrumbs(['Users and access', '#/access'], isNew ? 'New user' : u.displayName);
   view.innerHTML = `<div class="crumb"><a href="#/access">‹ Users</a></div>
     ${pageHead(esc(isNew ? 'New user' : u.displayName), isNew ? 'Create the account, then choose what this person can do.' : `${esc(u.username)} · last sign-in ${ago(u.lastLoginAt).toLowerCase()}`, isNew || me ? '' : '<button class="danger" id="del">Remove user</button>')}
-    <form id="userf"><div class="grid cols-2">
-      <div class="panel"><h2>Account</h2>
-        ${isNew ? '<label class="field"><span>Username</span><input name="username" required minlength="3" autocomplete="off"></label>' : ''}
-        <label class="field"><span>Display name</span><input name="displayName" value="${esc(u.displayName || '')}"></label>
+    <form id="userf" class="user-form"><div class="user-steps">
+      ${formStep(1, 'Account', isNew ? 'The name and password this person signs in with.' : 'Name, email and password.', `<div class="grid ${isNew ? 'cols-2' : 'cols-3'}">
+        ${isNew ? '<label class="field"><span>Username</span><input name="username" required minlength="3" autocomplete="off"><small>At least 3 characters.</small></label>' : ''}
+        <label class="field"><span>Display name</span><input name="displayName" value="${esc(u.displayName || '')}"><small>Shown in the console and the audit log.</small></label>
         <label class="field"><span>Work email</span><input name="email" type="email" value="${esc(u.email || '')}"><small>Used to match Microsoft sign-in.</small></label>
-        <label class="field"><span>${isNew ? 'Temporary password' : 'New password (optional)'}</span><input name="password" type="text" minlength="10" ${isNew ? 'required' : ''} autocomplete="off"><small>At least 10 characters.</small></label>
-        ${u.twoFactor ? '<label class="check"><input type="checkbox" name="resetTwoFactor"><span>Reset two-factor sign-in<small>For a lost phone.</small></span></label>' : ''}</div>
-      <div class="panel"><h2>Access</h2>
-        <label class="field"><span>Access plan</span><select name="plan" ${me ? 'disabled' : ''}><optgroup label="Built in">${acc.builtIn.map(p => `<option value="${p.role}">${esc(p.name)}</option>`).join('')}</optgroup>
-          ${acc.plans.length ? `<optgroup label="Your plans">${acc.plans.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('')}</optgroup>` : ''}</select><small id="plan-hint"></small></label>
+        <label class="field"><span>${isNew ? 'Temporary password' : 'New password'}</span><input name="password" type="text" minlength="10" ${isNew ? 'required' : 'placeholder="Leave empty to keep"'} autocomplete="off"><small>At least 10 characters.</small></label></div>`)}
+      ${formStep(2, 'Access plan', me ? 'You cannot change your own access. Another admin can.' : 'Choose the plan closest to this person’s job.', `<div class="plan-pick" role="radiogroup" aria-label="Access plan">${[...acc.builtIn, ...acc.plans].map(p =>
+        `<label><input type="radio" name="plan" value="${p.role || p.id}" ${me ? 'disabled' : ''}><span class="pick"><b>${esc(p.name)}</b><small>${esc(p.description || 'No description.')}</small><em>${p.permissions.length} of ${cat.length} permissions</em></span></label>`).join('')}</div>`)}
+      ${formStep(3, 'Devices and sign-in', 'Which phones this person can reach, and whether the account is on.', `<div class="grid cols-2">
         <label class="field"><span>Device groups</span><input name="allowedGroups" value="${esc(u.allowedGroups || '')}" placeholder="All devices" list="grouplist" ${me ? 'disabled' : ''}><datalist id="grouplist">${groups.map(g => `<option>${esc(g)}</option>`).join('')}</datalist>
-          <small>Comma-separated. Leave empty for all devices. A user limited to groups cannot change things that affect every device.</small></label>
-        <label class="check"><input type="checkbox" name="active" ${u.disabled ? '' : 'checked'} ${me ? 'disabled' : ''}><span>Can sign in<small>Turn off to block the account at once and keep its settings.</small></span></label>
-        ${me ? '<p class="muted">You cannot change your own access. Another admin can.</p>' : ''}</div></div>
-      <div id="perms"></div>
+          <small>Separate with commas. Empty means all devices. Limited users cannot change things that affect every device.</small></label>
+        <div class="field-checks"><label class="check"><input type="checkbox" name="active" ${u.disabled ? '' : 'checked'} ${me ? 'disabled' : ''}><span>Can sign in<small>Turn off to block the account at once and keep its settings.</small></span></label>
+        ${u.twoFactor ? '<label class="check"><input type="checkbox" name="resetTwoFactor"><span>Reset two-factor sign-in<small>Use this when the person lost their phone.</small></span></label>' : ''}</div></div>`)}
+      ${formStep(4, 'Fine-tune for this person', 'Follow the plan, or allow or block a single permission. Block always wins.', '<div id="perms"></div>', 'flush-body')}</div>
+      <aside class="panel user-sum"><div class="sum-top"><span class="avatar">${isNew ? ICONS.user : initials(u.displayName)}</span><div><b id="sum-name"></b><small id="sum-plan"></small></div></div>
+        <div id="sum-body"></div>
+        <button class="primary">${isNew ? 'Add user' : 'Save user'}</button><a class="btn" href="#/access">Cancel</a></aside>
       <div class="save-bar"><span><b id="count"></b></span><div class="btn-row"><a class="btn" href="#/access">Cancel</a><button class="primary">${isNew ? 'Add user' : 'Save user'}</button></div></div></form>`;
   const f = $('#userf').elements;
   f.plan.value = planValue;
   const current = () => acc.plans.find(p => String(p.id) === f.plan.value) || acc.builtIn.find(p => p.role === f.plan.value) || { permissions: [] };
-  const seg = (p, base) => `<span class="seg" role="radiogroup" aria-label="${esc(p.label)}">${[['', `Plan: ${base ? 'yes' : 'no'}`], ['allow', 'Allow'], ['block', 'Block']].map(([v, l]) =>
+  const seg = (p, base) => `<span class="seg" role="radiogroup" aria-label="${esc(p.label)}">${[['', `Plan (${base ? 'on' : 'off'})`], ['allow', 'Allow'], ['block', 'Block']].map(([v, l]) =>
     `<label class="${v || 'plan'}"><input type="radio" name="r-${p.key}" data-key="${p.key}" value="${v}" ${(rule[p.key] || '') === v ? 'checked' : ''}><span>${l}</span></label>`).join('')}</span>`;
+  let group = permGroups(cat)[0][0];
+  const summary = (plan, has, count) => {
+    $('#count').textContent = count;
+    $('#sum-name').textContent = f.displayName.value.trim() || (isNew ? 'New user' : u.username);
+    $('#sum-plan').textContent = plan.name || 'No plan';
+    $('#sum-body').innerHTML = `${permMeters(cat, has)}<dl><dt>Devices</dt><dd>${esc(f.allowedGroups.value.trim() || 'All devices')}</dd><dt>Sign-in</dt><dd>${f.active.checked ? 'Allowed' : 'Turned off'}</dd>
+      <dt>Personal rules</dt><dd>${plan.role === 'Admin' ? 'None' : [keys('allow').length && `${keys('allow').length} allowed`, keys('block').length && `${keys('block').length} blocked`].filter(Boolean).join(', ') || 'None'}</dd></dl>`;
+  };
   const draw = () => {
     const plan = current(), admin = plan.role === 'Admin';
-    $('#plan-hint').textContent = plan.description || '';
     if (admin) {
-      $('#perms').innerHTML = '<div class="panel"><h2>Permissions for this user</h2><p class="muted" style="margin:0">Admins can do everything. Choose another plan to allow or block single permissions.</p></div>';
-      $('#count').textContent = 'Full access';
+      $('#perms').innerHTML = '<p class="muted perm-note">Admins can do everything. Choose another plan to allow or block single permissions.</p>';
+      summary(plan, () => true, 'Full access');
       return;
     }
     const base = new Set(plan.permissions), scoped = !!f.allowedGroups.value.trim(), eff = effectiveAccess(cat, plan.permissions, keys('allow'), keys('block'), scoped);
@@ -3009,13 +3030,17 @@ on('/access/user/(new|\\d+)', async (view, params, id) => {
       if (scoped && p.fleetWide) return 'Off, because this user is limited to device groups';
       return `Off, because it needs: ${p.needs.filter(n => !eff.has(n)).map(n => cat.find(x => x.key === n).label.toLowerCase()).join(', ')}`;
     };
-    $('#perms').innerHTML = permGroups(cat).map(([g, items]) => `<div class="panel list perm-panel"><div class="panel-head"><h2>${esc(g)}</h2><span class="muted">${items.filter(p => eff.has(p.key)).length} of ${items.length}</span></div>
-      ${items.map(p => `<div class="perm-row user"><span class="perm-dot ${eff.has(p.key) ? 'yes' : 'no'}">${eff.has(p.key) ? ICONS.check : ICONS.close}</span><span class="lr-main"><b>${esc(p.label)}</b><small>${esc(why(p))}</small></span>${seg(p, base.has(p.key))}</div>`).join('')}</div>`).join('');
-    $('#count').textContent = `Can use ${eff.size} of ${cat.length} permissions`;
+    const items = cat.filter(p => p.group === group);
+    $('#perms').innerHTML = `<div class="tabs in-panel" role="group" aria-label="Permission groups">${permGroups(cat).map(([g, all]) => `<button type="button" data-g="${esc(g)}" class="${g === group ? 'active' : ''}" aria-pressed="${g === group}">${esc(g)}<span>${all.filter(p => eff.has(p.key)).length}/${all.length}</span></button>`).join('')}</div>
+      <div class="perm-heads"><span>Permission</span><span>Rule for this person</span></div>
+      ${items.map(p => `<div class="perm-row user"><span class="perm-dot ${eff.has(p.key) ? 'yes' : 'no'}" title="${eff.has(p.key) ? 'Can use' : 'Cannot use'}">${eff.has(p.key) ? ICONS.check : ICONS.close}</span><span class="lr-main"><b>${esc(p.label)}</b><small>${esc(why(p))}</small></span>${seg(p, base.has(p.key))}</div>`).join('')}`;
+    summary(plan, k => eff.has(k), `Can use ${eff.size} of ${cat.length} permissions`);
   };
   draw();
-  f.plan.addEventListener('change', draw);
-  f.allowedGroups.addEventListener('input', draw);
+  $$('[name=plan]', view).forEach(r => r.addEventListener('change', draw));
+  [f.allowedGroups, f.displayName].forEach(el => el.addEventListener('input', draw));
+  f.active.addEventListener('change', draw);
+  $('#perms').addEventListener('click', e => { const b = e.target.closest('[data-g]'); if (b) { group = b.dataset.g; draw(); $(`[data-g="${group}"]`, view).focus({ preventScroll: true }); } });
   $('#perms').addEventListener('change', e => {
     const { key } = e.target.dataset, v = e.target.value; if (!key) return;
     if (v) rule[key] = v; else delete rule[key];
