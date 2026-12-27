@@ -461,7 +461,7 @@ window.addEventListener('keydown', e => {
   const el = e.target;
   if (key !== 'b' || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName || '') || el.isContentEditable) return;
   e.preventDefault();
-  if (window.matchMedia('(max-width:820px)').matches) setDrawer(!document.body.classList.contains('drawer-open'));
+  if (window.matchMedia('(max-width: 960px)').matches) setDrawer(!document.body.classList.contains('drawer-open'));
   else setSideHidden(!document.body.classList.contains('side-hidden'));
 });
 /** Where you are, in the top bar. `parent` is [label, href]. */
@@ -811,7 +811,7 @@ on('/devices', async (view, params) => {
         ${tags.length ? `<select id="tag" aria-label="Tag"><option value="">All tags</option>${tags.map(t => `<option>${esc(t)}</option>`).join('')}</select>` : ''}
       </div>
       <div class="bulkbar" id="bulk" hidden></div>
-      <div class="table-wrap"><table class="cardtable devtable"><thead><tr>${operatorOnly('<th style="width:30px"><input type="checkbox" id="all" aria-label="Select all devices"></th>')}<th>Device</th><th>Status</th><th>Battery</th><th>Storage</th><th>Policy</th><th>Android</th><th>Last seen</th></tr></thead>
+      <div class="table-wrap"><table class="cardtable devtable"><thead><tr>${operatorOnly('<th style="width:30px"><input type="checkbox" id="all" aria-label="Select all devices"></th>')}<th>Device</th><th>Status</th><th>Battery</th><th class="c-storage">Storage</th><th class="c-policy">Policy</th><th class="c-android">Android</th><th>Last seen</th></tr></thead>
       <tbody id="rows">${skelRows(operatorOnly('x') ? 8 : 7, 6)}</tbody></table></div>
     </div>`;
   const selected = new Set();
@@ -831,9 +831,9 @@ on('/devices', async (view, params) => {
     $('#rows').innerHTML = devices.map(d => `<tr class="click" data-id="${d.id}">
       ${operatorOnly(`<td class="selcell"><input type="checkbox" class="sel" value="${d.id}" aria-label="Select ${esc(d.name)}" ${selected.has(d.id) ? 'checked' : ''}></td>`)}
       <td class="primary"><div class="dev"><span class="ic">${ICONS.devices}</span><div><b>${esc(d.name)}</b> ${d.isDemo ? '<span class="badge" title="Sample device, not a real phone">Demo</span>' : ''}<div class="sub">${esc([d.manufacturer, d.model].filter(Boolean).join(' '))}${d.group ? ' · ' + esc(d.group) : ''}${d.ownerName ? ' · ' + esc(d.ownerName) : ''}</div>${tagChips(d.tags)}</div></div></td>
-      <td>${onlineBadge(d)} ${d.status === 'Active' && !d.compliant ? '<span class="badge warn">Not compliant</span>' : ''} ${d.kioskPackage ? '<span class="badge info">Kiosk</span>' : ''} ${riskBadges(d)}</td>
-      <td>${battery(d)}</td><td>${storage(d)}</td><td>${esc(d.policyName || '—')}</td>
-      <td>${esc(d.androidVersion || '—')}</td><td>${ago(d.lastSeenAt)}</td></tr>`).join('')
+      <td><div class="badges">${onlineBadge(d)} ${d.status === 'Active' && !d.compliant ? '<span class="badge warn">Not compliant</span>' : ''} ${d.kioskPackage ? '<span class="badge info">Kiosk</span>' : ''} ${riskBadges(d)}</div></td>
+      <td>${battery(d)}</td><td class="c-storage">${storage(d)}</td><td class="c-policy">${esc(d.policyName || '—')}</td>
+      <td class="c-android">${esc(d.androidVersion || '—')}</td><td>${ago(d.lastSeenAt)}</td></tr>`).join('')
       || `<tr><td colspan="8" class="empty">No devices match. ${adminOnly('<a href="#/enrollment">Enroll your first device</a>.')}</td></tr>`;
     $$('#rows tr.click').forEach(tr => tr.addEventListener('click', e => { if (!e.target.classList.contains('sel')) go('/devices/' + tr.dataset.id); }));
     $$('#rows .sel').forEach(cb => cb.addEventListener('change', () => { cb.checked ? selected.add(cb.value) : selected.delete(cb.value); drawBulk(); }));
@@ -941,7 +941,7 @@ on('/map', async view => {
         .addTo(layer)
         .bindPopup(`<b>${esc(d.name)}</b><br><span style="color:${c[st.key]}">●</span> ${st.label}<br>${esc([d.manufacturer, d.model].filter(Boolean).join(' ') || '—')}${d.group ? '<br>Group: ' + esc(d.group) : ''}${d.battery != null ? '<br>Battery: ' + d.battery + '%' : ''}${d.locationAt ? '<br><small>Seen ' + ago(d.locationAt) + '</small>' : ''}<br><a href="#/devices/${d.id}">Open device →</a>`);
     });
-    if (pts.length && !fitted) { map.fitBounds(L.latLngBounds(pts).pad(0.25), { maxZoom: 15 }); fitted = true; }
+    if (pts.length && !fitted) { map.fitBounds(L.latLngBounds(pts).pad(0.25), { maxZoom: 15, animate: false }); fitted = true; }
   };
   await draw();
   autoRefresh(draw);
@@ -1025,7 +1025,7 @@ on('/devices/([0-9a-f-]+)', async (view, params, id) => {
     const active = d.status === 'Active';
     setCrumbs(['Devices', '#/devices'], d.name);
     const cmd = (c, ic, label, cls = '') => maySend(c) ? `<button class="${cls}" data-cmd="${c}">${ICONS[ic]}<span>${label}</span></button>` : '';
-    const more = `${cmd('MESSAGE', 'message', 'Send message', 'sm-only')}${cmd('INSTALL_APP', 'apps', 'Install app', 'sm-only')}${cmd('RESET_PASSWORD', 'key', 'Reset passcode')}${cmd('REBOOT', 'sync', 'Reboot')}
+    const more = `${cmd('MESSAGE', 'message', 'Send message', 'mid-only')}${cmd('INSTALL_APP', 'apps', 'Install app', 'mid-only')}${cmd('RESET_PASSWORD', 'key', 'Reset passcode')}${cmd('REBOOT', 'sync', 'Reboot')}
       ${isAdmin() ? (d.kioskPackage ? cmd('KIOSK_OFF', 'system', 'Exit kiosk') : cmd('KIOSK_ON', 'system', 'Kiosk mode…')) : ''}
       ${d.lostMode ? '' : cmd('LOST_MODE_ON', 'geofence', 'Lost mode…', 'danger sm-only')}${adminOnly(`${cmd('RETIRE', 'close', 'Remove management', 'danger sm-only')}${cmd('WIPE', 'root', 'Factory reset', 'danger sm-only')}`)}`;
     view.innerHTML = `
@@ -1037,7 +1037,7 @@ on('/devices/([0-9a-f-]+)', async (view, params, id) => {
             <div class="badges">${onlineBadge(d)}${active ? complianceBadge(d) : ''}${d.kioskPackage ? `<span class="badge info">Kiosk: ${esc(d.kioskPackage)}</span>` : ''}${riskBadges(d)}${d.pushEnabled ? '<span class="badge info" title="Commands arrive within seconds">Instant push</span>' : ''}</div></div>
           <div class="btn-row dev-tools">${popMenu(`<button data-pop aria-expanded="false">Diagnostics${ICONS.down}</button>`, `<button type="button" id="diagview">${ICONS.search}<span>View diagnostics</span></button><a href="/api/devices/${id}/diagnostics.json" download title="Download a full support snapshot">${ICONS.report}<span>Download file</span></a>`)}
             ${adminOnly('<button id="rename">Edit</button>')}</div></div>
-        ${active && canOperate() ? `<div class="dev-acts">${cmd('SYNC', 'sync', 'Sync', 'primary')}${cmd('LOCK', 'lock', 'Lock')}${cmd('RING', 'alerts', 'Ring')}${cmd('LOCATE', 'geofence', 'Locate')}${cmd('MESSAGE', 'message', 'Message', 'lg-only')}${cmd('INSTALL_APP', 'apps', 'Install app', 'lg-only')}
+        ${active && canOperate() ? `<div class="dev-acts">${cmd('SYNC', 'sync', 'Sync', 'primary')}${cmd('LOCK', 'lock', 'Lock')}${cmd('RING', 'alerts', 'Ring')}${cmd('LOCATE', 'geofence', 'Locate')}${cmd('MESSAGE', 'message', 'Message', 'wide-only')}${cmd('INSTALL_APP', 'apps', 'Install app', 'wide-only')}
           ${popMenu(`<button data-pop aria-expanded="false">${ICONS.more}<span>More</span></button>`, more)}
           <span class="spacer"></span>
           ${d.lostMode ? '' : cmd('LOST_MODE_ON', 'geofence', 'Lost mode', 'danger lg-only')}
@@ -1151,7 +1151,7 @@ function makeMap(el, points, { follow = false } = {}) {
     destroy() { map.remove(); }
   };
   api.update(points);
-  setTimeout(() => map.invalidateSize(), 50);
+  setTimeout(() => map._mapPane && map.invalidateSize(), 50);
   return api;
 }
 const APP_EVENT_LABEL = { INSTALLED: ['Installed', 'ok'], UNINSTALLED: ['Uninstalled', 'bad'], UPDATED: ['Updated', 'info'] };
@@ -1962,9 +1962,9 @@ function renderGeofenceMap(el, fences, devices) {
       .addTo(map).bindPopup(`<b>${esc(d.name)}</b><br>${esc(d.group || '')}`);
     bounds.push([d.latitude, d.longitude]);
   });
-  if (bounds.length) map.fitBounds(L.latLngBounds(bounds).pad(0.3), { maxZoom: 15 });
+  if (bounds.length) map.fitBounds(L.latLngBounds(bounds).pad(0.3), { maxZoom: 15, animate: false });
   else map.setView([20, 0], 2);
-  setTimeout(() => map.invalidateSize(), 60);
+  setTimeout(() => map._mapPane && map.invalidateSize(), 60);
   return map;
 }
 
@@ -2039,7 +2039,7 @@ async function editGeofence(f, groups, center, after) {
       marker.on('dragend', () => setLL(marker.getLatLng()));
       form.radius.addEventListener('input', () => { $('#rv', m).textContent = form.radius.value; circle.setRadius(+form.radius.value); });
       form.severity.addEventListener('change', () => circle.setStyle({ color: sev() }));
-      setTimeout(() => map.invalidateSize(), 80);
+      setTimeout(() => map._mapPane && map.invalidateSize(), 80);
     },
     actions: [{ label: 'Cancel' }, { label: 'Save geofence', cls: 'primary', handler: m => {
       const form = $('#gf', m);
@@ -2892,7 +2892,7 @@ function startTour(steps = TOUR_STEPS) {
   steps = steps.filter(s => (!s.nav || $(`.nav a[data-nav="${s.nav}"]`)) && (!s.sel || ($(s.sel) && $(s.sel).offsetWidth)));
   if (!steps.length) return;
   let i = 0;
-  const mobile = window.innerWidth <= 820;
+  const mobile = window.innerWidth <= 960;
   const root = document.createElement('div');
   root.className = 'tour';
   root.innerHTML = `<div class="tour-scrim"></div><div class="tour-ring" hidden></div><div class="tour-pop"></div>`;
