@@ -3,7 +3,7 @@
 # One-shot deploy of the MDM server on a fresh Ubuntu 22.04 VM
 # (works on Google Cloud, Oracle Cloud, or any Ubuntu 22.04 host).
 #
-# It installs the .NET 8 ASP.NET Core *runtime* (small), downloads a
+# It installs the .NET 10 ASP.NET Core *runtime* (small), downloads a
 # pre-built copy of the app (no building on the VM, so it works on tiny
 # free-tier disks), runs it as a systemd service behind nginx, opens the
 # firewall, and gets a free auto-renewing Let's Encrypt HTTPS certificate.
@@ -46,10 +46,10 @@ if [[ ! -f /swapfile ]]; then
   grep -q '/swapfile' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
 fi
 
-echo "==> [3/8] .NET 8 ASP.NET Core runtime (small, no SDK)"
+echo "==> [3/8] .NET 10 ASP.NET Core runtime (small, no SDK)"
 rm -rf "$DOTNET"
 curl -fsSL https://dot.net/v1/dotnet-install.sh -o /tmp/dotnet-install.sh
-bash /tmp/dotnet-install.sh --channel 8.0 --runtime aspnetcore --install-dir "$DOTNET"
+bash /tmp/dotnet-install.sh --channel 10.0 --runtime aspnetcore --install-dir "$DOTNET"
 ln -sf "$DOTNET/dotnet" /usr/local/bin/dotnet
 export DOTNET_CLI_TELEMETRY_OPTOUT=1
 
