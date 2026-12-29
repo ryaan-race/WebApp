@@ -52,7 +52,10 @@ public static class AuthApi
         {
             var username = (req.Username ?? "").Trim().ToLowerInvariant();
             var user = await db.Users.FirstOrDefaultAsync(u => u.Username == username);
-            if (user == null || !Security.VerifyPassword(req.Password ?? "", user.PasswordHash))
+            // Run the (deliberately slow) password check even when the username is unknown, so the
+            // response time does not reveal whether an account exists.
+            var passwordOk = Security.VerifyPassword(req.Password ?? "", user?.PasswordHash ?? DummyHash);
+            if (user == null || !passwordOk)
             {
                 audit.Log("login.failed", username, actor: username);
                 await db.SaveChangesAsync();
@@ -202,6 +205,10 @@ public static class AuthApi
     }
 
     public static bool IsStrongPassword(string? p) => !string.IsNullOrEmpty(p) && p.Length >= 10;
+
+    // A throwaway hash the login path verifies against when the username is unknown, so a bad
+    // username costs the same time as a bad password and cannot be told apart.
+    private static readonly string DummyHash = Security.HashPassword(Security.NewToken());
 
     public const string SsoScheme = "entra";
     public const string ExternalScheme = "external";
