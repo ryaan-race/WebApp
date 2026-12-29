@@ -1,3 +1,5 @@
+using System.Net;
+using System.Net.Sockets;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using MdmServer.Data;
@@ -236,13 +238,13 @@ public static class AdminApi
             await s.Set(SettingKeys.OrganizationName, req.OrganizationName?.Trim());
             await s.Set(SettingKeys.PublicBaseUrl, string.IsNullOrEmpty(url) ? null : url);
             var hook = req.WebhookUrl?.Trim();
-            if (!string.IsNullOrEmpty(hook) && !(Uri.TryCreate(hook, UriKind.Absolute, out var hu) && hu.Scheme == "https"))
-                return Results.BadRequest(new { error = "Webhook URL must start with https://" });
+            if (PublicHttpsError(hook) is { } hookErr)
+                return Results.BadRequest(new { error = $"Webhook {hookErr}" });
             await s.Set(SettingKeys.WebhookUrl, string.IsNullOrEmpty(hook) ? null : hook);
 
             var siem = req.SiemWebhookUrl?.Trim();
-            if (!string.IsNullOrEmpty(siem) && !(Uri.TryCreate(siem, UriKind.Absolute, out var su) && su.Scheme == "https"))
-                return Results.BadRequest(new { error = "SIEM endpoint URL must start with https://" });
+            if (PublicHttpsError(siem) is { } siemErr)
+                return Results.BadRequest(new { error = $"SIEM endpoint {siemErr}" });
             // When the SIEM URL changes (set, changed or cleared), reset the cursor so the forwarder starts cleanly from the current tail.
             if ((await s.Get(SettingKeys.SiemWebhookUrl) ?? "") != (siem ?? ""))
                 await s.Set(SettingKeys.SiemCursor, null);
@@ -456,5 +458,39 @@ public static class AdminApi
         foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(v, "\\d+"))
             key = key * 100000 + (long.TryParse(m.Value, out var n) ? Math.Min(n, 99999) : 0);
         return key;
+    }
+
+    /// <summary>Returns null when <paramref name="url"/> is empty or a well-formed https URL that
+    /// does not resolve to a private, loopback or link-local address; otherwise an error fragment.
+    /// This keeps an admin from pointing an outbound webhook/SIEM call at an internal host
+    /// (server-side request forgery). A hostname that fails to resolve is allowed, so a transient
+    /// DNS hiccup does not block a legitimate external endpoint.</summary>
+    static string? PublicHttpsError(string? url)
+    {
+        if (string.IsNullOrEmpty(url)) return null;
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var u) || u.Scheme != "https")
+            return "URL must start with https://";
+        var addrs = new List<IPAddress>();
+        if (IPAddress.TryParse(u.Host, out var literal)) addrs.Add(literal);
+        else { try { addrs.AddRange(Dns.GetHostAddresses(u.Host)); } catch { /* unresolvable: allow */ } }
+        if (addrs.Any(IsPrivate)) return "URL must point to a public address.";
+        return null;
+    }
+
+    static bool IsPrivate(IPAddress ip)
+    {
+        if (ip.IsIPv4MappedToIPv6) ip = ip.MapToIPv4();
+        if (IPAddress.IsLoopback(ip)) return true;
+        var b = ip.GetAddressBytes();
+        if (ip.AddressFamily == AddressFamily.InterNetwork)
+            return b[0] is 10 or 127 or 0
+                || (b[0] == 172 && b[1] >= 16 && b[1] <= 31)
+                || (b[0] == 192 && b[1] == 168)
+                || (b[0] == 169 && b[1] == 254); // link-local / cloud metadata
+        if (ip.AddressFamily == AddressFamily.InterNetworkV6)
+            return ip.IsIPv6LinkLocal || ip.IsIPv6SiteLocal
+                || ip.Equals(IPAddress.IPv6Loopback)
+                || (b[0] & 0xfe) == 0xfc; // unique local fc00::/7
+        return false;
     }
 }

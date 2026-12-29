@@ -332,7 +332,10 @@ public static class AgentApi
         // later crashes. Anonymous and side-effect-free; the query string carries the detail.
         g.MapGet("/beacon", (string? step, string? token, ILoggerFactory lf) =>
         {
-            lf.CreateLogger("Provisioning").LogInformation("beacon step={Step} token={Token}", step, token);
+            // Log only a short prefix of the enrollment token, never the whole secret, so server
+            // logs can't be mined for live enrollment tokens.
+            var tokenHint = string.IsNullOrEmpty(token) ? null : (token.Length <= 6 ? "***" : token[..6] + "…");
+            lf.CreateLogger("Provisioning").LogInformation("beacon step={Step} token={Token}", step, tokenHint);
             return Results.NoContent();
         });
     }

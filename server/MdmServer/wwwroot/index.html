@@ -10,16 +10,7 @@
   <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png">
   <link rel="manifest" href="/site.webmanifest">
   <meta name="theme-color" content="#2563eb">
-  <script>
-    // Apply the saved theme before first paint to avoid a flash.
-    (function () {
-      try {
-        var t = localStorage.getItem('mdm.theme');
-        if (t !== 'dark' && t !== 'light') t = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-        if (t === 'dark') document.documentElement.dataset.theme = 'dark';
-      } catch (e) { }
-    })();
-  </script>
+  <script src="/js/theme-init.js"></script>
   <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="/css/app.css">
   <script src="/vendor/leaflet/leaflet.js" defer></script>

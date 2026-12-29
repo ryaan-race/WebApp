@@ -82,7 +82,10 @@ auth.AddCookie(o =>
         o.Cookie.Name = "mdm_session";
         o.Cookie.HttpOnly = true;
         o.Cookie.SameSite = SameSiteMode.Strict;
-        o.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
+        // Secure by default: the session cookie is sent only over HTTPS. For HTTP-only local
+        // testing (no TLS in front), set Mdm:AllowInsecureCookies=true.
+        o.Cookie.SecurePolicy = builder.Configuration.GetValue("Mdm:AllowInsecureCookies", false)
+            ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always;
         o.ExpireTimeSpan = TimeSpan.FromHours(12);
         o.SlidingExpiration = true;
         // API: answer 401/403 instead of redirecting to a login page.
@@ -164,6 +167,18 @@ builder.Services.Configure<ForwardedHeadersOptions>(o =>
     o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
     o.KnownIPNetworks.Clear();
     o.KnownProxies.Clear();
+    // Trust X-Forwarded-* only from the reverse proxy in front of Kestrel, so a client cannot
+    // spoof X-Forwarded-For to get a fresh per-IP bucket and defeat the login / portal rate
+    // limits. The proxy is the local nginx (loopback) by default; set Mdm:KnownProxies to a
+    // comma-separated list of IPs if the proxy runs elsewhere (e.g. a separate load balancer).
+    o.ForwardLimit = 1;
+    var proxies = builder.Configuration["Mdm:KnownProxies"] is { Length: > 0 } cfg
+        ? cfg.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+        : new[] { "127.0.0.1", "::1" };
+    foreach (var ip in proxies)
+        if (System.Net.IPAddress.TryParse(ip, out var addr)) o.KnownProxies.Add(addr);
+    if (int.TryParse(builder.Configuration["Mdm:ForwardLimit"], out var limit) && limit > 0)
+        o.ForwardLimit = limit;
 });
 
 var app = builder.Build();
@@ -209,6 +224,20 @@ app.Use(async (ctx, next) =>
     h["X-Content-Type-Options"] = "nosniff";
     h["X-Frame-Options"] = "SAMEORIGIN";
     h["Referrer-Policy"] = "strict-origin-when-cross-origin";
+    // Content-Security-Policy: scripts only from our own origin (no inline script), so an
+    // injected <script> cannot run. Styles allow inline because the UI sets style="" attributes;
+    // map tiles come from OpenStreetMap; the 2FA QR is a data: image.
+    h["Content-Security-Policy"] =
+        "default-src 'self'; " +
+        "script-src 'self'; " +
+        "style-src 'self' 'unsafe-inline'; " +
+        "img-src 'self' data: https://*.tile.openstreetmap.org; " +
+        "font-src 'self'; " +
+        "connect-src 'self'; " +
+        "frame-ancestors 'self'; base-uri 'self'; object-src 'none'; " +
+        "form-action 'self' https://login.microsoftonline.com";
+    h["Permissions-Policy"] = "camera=(), microphone=(), geolocation=(), payment=(), usb=()";
+    h["Cross-Origin-Opener-Policy"] = "same-origin";
     if (ctx.Request.IsHttps)
         h["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains";
     await next();
