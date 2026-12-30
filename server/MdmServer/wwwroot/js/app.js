@@ -514,7 +514,7 @@ window.matchMedia('(max-width: 960px)').addEventListener('change', e => { if (!e
 function showActiveNav() {
   const side = $('#side'), a = $('.nav a.active'); if (!a || !a.offsetHeight) return;
   const s = side.getBoundingClientRect(), r = a.getBoundingClientRect();
-  if (r.top < s.top + 8 || r.bottom > s.bottom - 36) side.scrollTop += r.top - s.top - (s.height - r.height) / 2;
+  if (r.top < s.top + 76 || r.bottom > s.bottom - 36) side.scrollTop += r.top - s.top - (s.height - r.height) / 2;
 }
 /** Full show/hide of the sidebar on desktop, remembered in this browser. */
 function setSideHidden(h) {

@@ -595,6 +595,7 @@ td.btn-row > * + * { margin-left: 6px; }
   .side-scrim { display: block; position: fixed; inset: 0; background: rgba(10,15,25,.55); z-index: 55; opacity: 0; pointer-events: none; transition: opacity .22s ease; }
   body.drawer-open .side-scrim { opacity: 1; pointer-events: auto; }
   body.drawer-open { overflow: hidden; }
+  .side .brand { position: sticky; top: 0; z-index: 1; margin: 0 -12px; padding: 8px 20px; background: #172136; }  /* keeps the close button in reach */
   .side .drawer-close { display: inline-grid; margin-left: auto; color: var(--side-text); }
   .side .drawer-close:hover { background: rgba(255,255,255,.1); color: #fff; }
 
