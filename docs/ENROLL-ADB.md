@@ -45,8 +45,8 @@ re-enrolls a phone that lost Device Owner.
 5. The device shows **managed** on the phone and appears under **Devices** in the
    console within a minute.
 
-> Tokens are single-use and expire — if the script says the token is invalid,
-> create a fresh one and re-run. The manual steps below do the same by hand.
+> A token works for any number of phones until it expires, reaches its device limit or
+> is revoked. If it is refused, create a fresh one and re-run. The manual steps below do the same by hand.
 
 ## Prerequisites
 

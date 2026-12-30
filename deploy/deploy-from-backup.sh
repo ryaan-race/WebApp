@@ -79,7 +79,18 @@ cp -a "$PKG/data/." "$DATA/"
 if [[ -f "$PKG/config/appsettings.json" ]]; then
   cp -a "$PKG/config/appsettings.json" "$APP/appsettings.json"
 fi
-chown -R www-data:www-data /opt/mdm
+# The service account may write to the data folder only. Programs and scripts belong to root, because
+# root runs some of them (the nightly off-site copy) and a break-in to the site must not reach those.
+own_files() {
+  chown root:root /opt/mdm && chmod 755 /opt/mdm
+  find /opt/mdm -mindepth 1 -maxdepth 1 ! -path "$DATA" -exec chown -R root:root {} +
+  chmod -R u+rwX,go+rX,go-w "$APP"
+  if [[ -f "$APP/appsettings.json" ]]; then chown root:www-data "$APP/appsettings.json"; chmod 640 "$APP/appsettings.json"; fi
+  if [[ -d /opt/mdm/releases ]]; then chmod 700 /opt/mdm/releases; fi
+  if [[ -f /opt/mdm/offsite-backup.sh ]]; then chmod 755 /opt/mdm/offsite-backup.sh; fi
+  chown -R www-data:www-data "$DATA" && chmod 750 "$DATA"
+}
+own_files
 
 echo "==> [6/9] systemd service"
 cat >/etc/systemd/system/mdm.service <<EOF

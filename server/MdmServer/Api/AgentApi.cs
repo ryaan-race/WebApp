@@ -41,6 +41,25 @@ public static class AgentApi
         return device is { Status: DeviceStatus.Active } ? device : null;
     }
 
+    /// <summary>
+    /// A phone reports "erasing" just before it erases itself. If it still checks in minutes later the erase
+    /// failed, so manage it again instead of locking it out while the console says it was erased.
+    /// </summary>
+    static async Task<Device?> SurvivedWipe(HttpContext ctx, MdmDb db, Alerts alerts)
+    {
+        var header = ctx.Request.Headers.Authorization.ToString();
+        if (!header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)) return null;
+        var hash = Security.Sha256Hex(header["Bearer ".Length..].Trim());
+        var device = await db.Devices.Include(d => d.Policy).FirstOrDefaultAsync(d => d.TokenHash == hash && d.Status == DeviceStatus.Wiped);
+        if (device == null) return null;
+        var wipedAt = await db.Commands.Where(c => c.DeviceId == device.Id && c.Type == CommandTypes.Wipe && c.Status == CommandStatus.Succeeded)
+            .MaxAsync(c => c.CompletedAt);
+        if (wipedAt > DateTime.UtcNow.AddMinutes(-3)) return null;
+        device.Status = DeviceStatus.Active;
+        await alerts.Raise("critical", "Factory reset did not happen", "The phone confirmed the reset but is still running and connected. Send the reset again.", device);
+        return device;
+    }
+
     public static void Map(WebApplication app)
     {
         // Public download used by Android's setup wizard during QR provisioning.
@@ -64,14 +83,22 @@ public static class AgentApi
             // Re-enrolling the same phone (same serial) replaces its old record instead of duplicating it.
             Device? device = null;
             if (!string.IsNullOrEmpty(info.Serial) && info.Serial != "unknown")
-                device = await db.Devices.FirstOrDefaultAsync(d => d.Serial == info.Serial);
-            if (device == null)
+                device = await db.Devices.Where(d => d.Serial == info.Serial).OrderByDescending(d => d.LastSeenAt).FirstOrDefaultAsync();
+            // The serial is only what the caller says it is. A phone that was just erased can't have checked in
+            // during the last few minutes, so if this one did, keep it connected and add a separate record.
+            // (A phone that has not checked in since enrolling is only repeating a request whose answer got lost.)
+            var now = DateTime.UtcNow;
+            var clash = device is { Status: DeviceStatus.Active } && device.LastSeenAt > device.EnrolledAt && device.LastSeenAt > now.AddMinutes(-5);
+            var known = clash ? device!.Name : null;
+            if (device == null || clash)
             {
                 device = new Device();
                 db.Devices.Add(device);
             }
             else
             {
+                known = device.Name;
+                PortalApi.Revoke(device, audit, "enrolled again", "agent");
                 await db.Commands.Where(c => c.DeviceId == device.Id && (c.Status == CommandStatus.Pending || c.Status == CommandStatus.Sent))
                     .ExecuteUpdateAsync(s => s.SetProperty(c => c.Status, CommandStatus.Cancelled));
             }
@@ -84,22 +111,29 @@ public static class AgentApi
             device.Group = token.Group ?? device.Group;
             device.PolicyId = policyId;
             device.AppliedPolicyVersion = 0;
-            device.EnrolledAt = DateTime.UtcNow;
-            device.LastSeenAt = DateTime.UtcNow;
+            device.EnrolledAt = now;
+            device.LastSeenAt = now;
             ApplyInfo(device, info);
             token.Uses++;
             device.SimBaseline = null;
             device.LostMode = false;
             audit.Log("device.enrolled", device.Name, $"token '{token.Name}', serial {info.Serial}", actor: "agent");
-            await alerts.Raise("info", "Device enrolled", $"Enrollment code '{token.Name}'", device);
+            if (clash)
+                await alerts.Raise("warning", "Same serial number enrolled twice",
+                    $"Serial {info.Serial} already belongs to \"{known}\", which is still connected. A separate record was added with enrollment code '{token.Name}'. If you did not enroll this phone, delete the new record and revoke the code.", device);
+            else if (known != null)
+                await alerts.Raise("warning", "Phone enrolled again",
+                    $"It took over the record of \"{known}\" with enrollment code '{token.Name}'. If nobody reset this phone, revoke the code.", device);
+            else
+                await alerts.Raise("info", "Device enrolled", $"Enrollment code '{token.Name}'", device);
             await db.SaveChangesAsync();
             live.Publish("device", new { id = device.Id }, device.Group);
             return Results.Ok(new { deviceId = device.Id, deviceToken, deviceName = device.Name });
         }).RequireRateLimiting("agent");
 
-        g.MapPost("/checkin", async (CheckInRequest req, HttpContext ctx, MdmDb db, Audit audit, ComplianceEngine compliance, Firebase firebase, LiveHub live, Geofencing geofencing, StoragePaths paths) =>
+        g.MapPost("/checkin", async (CheckInRequest req, HttpContext ctx, MdmDb db, Audit audit, Alerts alerts, ComplianceEngine compliance, Firebase firebase, LiveHub live, Geofencing geofencing, StoragePaths paths) =>
         {
-            var device = await Authenticate(ctx, db);
+            var device = await Authenticate(ctx, db) ?? await SurvivedWipe(ctx, db, alerts);
             if (device == null) return Results.Unauthorized();
 
             if (req.Device != null) ApplyInfo(device, req.Device);
@@ -380,8 +414,11 @@ public static class AgentApi
             c.Status = r.Status == CommandStatus.Succeeded ? CommandStatus.Succeeded : CommandStatus.Failed;
             c.Result = r.Message;
             c.CompletedAt = DateTime.UtcNow;
-            if (c.Status == CommandStatus.Succeeded && c.Type == CommandTypes.Wipe) device.Status = DeviceStatus.Wiped;
-            if (c.Status == CommandStatus.Succeeded && c.Type == CommandTypes.Retire) device.Status = DeviceStatus.Retired;
+            if (c.Status == CommandStatus.Succeeded && c.Type is CommandTypes.Wipe or CommandTypes.Retire)
+            {
+                device.Status = c.Type == CommandTypes.Wipe ? DeviceStatus.Wiped : DeviceStatus.Retired;
+                PortalApi.Revoke(device, audit, c.Type == CommandTypes.Wipe ? "phone erased" : "management removed", "agent");
+            }
             if (c.Status == CommandStatus.Succeeded && c.Type == CommandTypes.LostModeOn)
             {
                 var p = c.PayloadJson == null ? null : JsonNode.Parse(c.PayloadJson);

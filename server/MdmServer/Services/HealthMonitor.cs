@@ -103,6 +103,24 @@ public class HealthMonitor(MdmDb db, StoragePaths paths, SettingsStore settings,
         }
         catch { /* best effort */ }
 
+        // --- Off-site copy (written by /opt/mdm/offsite-backup.sh after each run; absent when that is not set up) ---
+        try
+        {
+            var file = Path.Combine(Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(paths.Root))!, "offsite-status.json");
+            if (File.Exists(file))
+            {
+                using var doc = System.Text.Json.JsonDocument.Parse(await File.ReadAllTextAsync(file));
+                var age = DateTime.UtcNow - doc.RootElement.GetProperty("at").GetDateTime().ToUniversalTime();
+                var ok = doc.RootElement.GetProperty("ok").GetBoolean();
+                checks.Add(!ok
+                    ? new Check("Off-site backup", Level.Bad, "Failed", $"{doc.RootElement.GetProperty("message").GetString()} ({Humanize(age)} ago)")
+                    : age > TimeSpan.FromHours(48)
+                        ? new Check("Off-site backup", Level.Warn, "Not running", $"Last copy {Humanize(age)} ago")
+                        : new Check("Off-site backup", Level.Ok, doc.RootElement.GetProperty("encrypted").GetBoolean() ? "Copied, encrypted" : "Copied, not encrypted", $"Latest {Humanize(age)} ago"));
+            }
+        }
+        catch { /* best effort */ }
+
         // --- TLS certificate (best effort; the app may not be able to read it) ---
         try
         {

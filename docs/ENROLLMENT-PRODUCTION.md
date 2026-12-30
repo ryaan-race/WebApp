@@ -1,5 +1,9 @@
 # Production enrollment & rollout plan
 
+> **Decided on 26 December 2026:** Prime Fixel keeps its own agent and enrolls with the USB script
+> (Path A, [ENROLL-ADB.md](ENROLL-ADB.md)). Path B (AMAPI) is only a fallback for a much larger fleet.
+> The comparison below is kept as background.
+
 How to enroll devices at scale, what works today with our custom agent, and the
 strategic choice for the future. Written after verifying full management on a
 moto g45 5G (Android 15) via ADB, and confirming QR device-owner provisioning of

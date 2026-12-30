@@ -22,7 +22,10 @@ Add these repository secrets (GitHub → Settings → Secrets and variables → 
 
 Needs Android Studio or the Android SDK with JDK 17: `cd android && ./gradlew assembleRelease`.
 
-## Enrolling a phone (QR code, recommended)
+## Enrolling a phone (QR code)
+
+> Android 15 blocks this on some phones, including the Motorola moto g45. The USB script in
+> [ENROLL-ADB.md](ENROLL-ADB.md) works on all of them and is the recommended way.
 
 1. Factory reset the phone.
 2. On the first Welcome screen, tap the same spot **6 times**. A QR reader opens (Android 8–9 first downloads one, so connect to Wi‑Fi when asked).
@@ -60,6 +63,6 @@ Open **Device Management** on the phone and enter the server URL and the enrollm
 | Usage & health | Per-app foreground-time stats (one-time "Usage access" grant) and a battery health/temperature trend, reported on check-in. |
 | Certificates & VPN | Installs CA certificates and sets an always-on VPN from the policy. |
 | Kiosk | Lock task mode with the agent as persistent home activity that relaunches the kiosk app. |
-| Updates | Upload a newer, same-key agent APK to the app catalog and install it like any app. |
+| Updates | Upload a newer, same-key agent APK under **Settings → Android agent**. Every enrolled phone installs it by itself, within about 2 hours. Test it on one phone first. |
 
 Passcode reset needs the user to unlock the phone once after a passcode is first set (Android's reset-token rule).

@@ -14,8 +14,8 @@
 #   6. If the new build fails to come up, AUTOMATICALLY ROLLS BACK to the
 #      snapshot (binaries + database) and restarts the previous version.
 #
-# Your settings (appsettings.json), uploaded agent APK, logo, certificates
-# and database all live outside the app folder, so they survive the upgrade.
+# Your settings (appsettings.json) are carried over to the new build. The uploaded
+# agent APK, logo, certificates and database live outside the app folder.
 #
 # Usage (as root / sudo):
 #   sudo bash upgrade.sh
@@ -28,6 +28,7 @@
 set -euo pipefail
 
 BRANCH="${1:-claude/project-thread-5dggm7}"
+[[ "$BRANCH" == "--rollback" ]] && BRANCH="claude/project-thread-5dggm7"
 RAW="https://raw.githubusercontent.com/ryaan-race/WebApp/$BRANCH"
 APP=/opt/mdm/app
 DATA=/opt/mdm/data
@@ -39,6 +40,19 @@ STAMP="$(date +%Y%m%d-%H%M%S)"
 SNAP="$RELEASES/$STAMP"
 
 if [[ $EUID -ne 0 ]]; then echo "Please run with sudo."; exit 1; fi
+
+# The service account may write to the data folder only. Programs and scripts belong to root, because
+# root runs some of them (the nightly off-site copy) and a break-in to the site must not reach those.
+own_files() {
+  chown root:root /opt/mdm && chmod 755 /opt/mdm
+  find /opt/mdm -mindepth 1 -maxdepth 1 ! -path "$DATA" -exec chown -R root:root {} +
+  chmod -R u+rwX,go+rX,go-w "$APP"
+  if [[ -f "$APP/appsettings.json" ]]; then chown root:www-data "$APP/appsettings.json"; chmod 640 "$APP/appsettings.json"; fi
+  if [[ -d /opt/mdm/releases ]]; then chmod 700 /opt/mdm/releases; fi
+  if [[ -f /opt/mdm/offsite-backup.sh ]]; then chmod 755 /opt/mdm/offsite-backup.sh; fi
+  chown -R www-data:www-data "$DATA" && chmod 750 "$DATA"
+}
+
 if [[ ! -d "$APP" ]]; then echo "No existing install at $APP. Use deploy/oracle-setup.sh for a first install."; exit 1; fi
 
 # ---- Manual rollback mode:  sudo bash upgrade.sh --rollback  ----
@@ -49,15 +63,15 @@ if [[ "${1:-}" == "--rollback" ]]; then
   systemctl stop mdm || true
   rm -rf "$APP"; mkdir -p "$APP"
   cp -a "${LATEST}app/." "$APP/"
-  [[ -f "${LATEST}mdm.db" ]] && cp -a "${LATEST}mdm.db" "$DATA/mdm.db"
-  chown -R www-data:www-data /opt/mdm
+  if [[ -f "${LATEST}mdm.db" ]]; then rm -f "$DATA"/mdm.db "$DATA"/mdm.db-{wal,shm,journal}; cp "${LATEST}mdm.db" "$DATA/mdm.db"; fi
+  own_files
   systemctl start mdm
   echo "   Done. Verify at your site, or check:  journalctl -u mdm -n 50 --no-pager"
   exit 0
 fi
 
 echo "==> [1/7] Snapshot current build + database -> $SNAP"
-mkdir -p "$SNAP/app"
+mkdir -p "$SNAP/app"; chmod 700 "$RELEASES"
 cp -a "$APP/." "$SNAP/app/"
 if [[ -f "$DATA/mdm.db" ]]; then
   # VACUUM INTO gives a consistent copy even while the service is running; fall back to cp.
@@ -72,6 +86,12 @@ curl -fsSL "$RAW/deploy/mdm-app.tar.gz" -o "$TMP/mdm-app.tar.gz"
 mkdir -p "$TMP/app"
 tar xzf "$TMP/mdm-app.tar.gz" -C "$TMP/app"
 [[ -f "$TMP/app/MdmServer.dll" ]] || { echo "Downloaded package looks wrong (no MdmServer.dll). Aborting, nothing changed."; exit 1; }
+
+# Keep the nightly off-site copy script (if this server uses it) in step with the app.
+if [[ -f /opt/mdm/offsite-backup.sh ]]; then
+  curl -fsSL "$RAW/deploy/offsite-backup.sh" -o "$TMP/offsite-backup.sh" && bash -n "$TMP/offsite-backup.sh" \
+    || { echo "Could not download the off-site backup script. Aborting, nothing changed."; exit 1; }
+fi
 
 echo "==> [3/7] Check the .NET runtime"
 # The build says which ASP.NET Core version it targets, e.g. "10.0".
@@ -100,8 +120,8 @@ rollback() {
   systemctl stop mdm || true
   rm -rf "$APP"; mkdir -p "$APP"
   cp -a "$SNAP/app/." "$APP/"
-  [[ -f "$SNAP/mdm.db" ]] && cp -a "$SNAP/mdm.db" "$DATA/mdm.db"
-  chown -R www-data:www-data /opt/mdm
+  if [[ -f "$SNAP/mdm.db" ]]; then rm -f "$DATA"/mdm.db "$DATA"/mdm.db-{wal,shm,journal}; cp "$SNAP/mdm.db" "$DATA/mdm.db"; fi
+  own_files
   systemctl start mdm || true
   echo "   Rolled back to the previous version. Snapshot kept at $SNAP"
   echo "   Check logs with:  journalctl -u mdm -n 50 --no-pager"
@@ -112,7 +132,10 @@ echo "==> [4/7] Swap in the new build"
 systemctl stop mdm || true
 rm -rf "$APP"; mkdir -p "$APP"
 cp -a "$TMP/app/." "$APP/"
-chown -R www-data:www-data /opt/mdm
+# Keep this server's own settings; the package only carries empty defaults.
+if [[ -f "$SNAP/app/appsettings.json" ]]; then cp -a "$SNAP/app/appsettings.json" "$APP/appsettings.json"; fi
+if [[ -f "$TMP/offsite-backup.sh" ]]; then install -m 0755 "$TMP/offsite-backup.sh" /opt/mdm/offsite-backup.sh; fi
+own_files
 
 echo "==> [5/7] Start the service"
 systemctl start mdm
@@ -134,5 +157,6 @@ echo
 echo "============================================================"
 echo " UPGRADE COMPLETE.  The new build is live and healthy."
 echo " Rollback point kept at: $SNAP"
-echo " To roll back manually:  sudo bash upgrade.sh --rollback   (see below)"
+echo " To roll back manually:"
+echo "   curl -fsSL $RAW/deploy/upgrade.sh | sudo bash -s -- --rollback"
 echo "============================================================"

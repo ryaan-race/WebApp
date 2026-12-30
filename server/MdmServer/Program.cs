@@ -49,6 +49,7 @@ builder.Services.AddDbContext<MdmDb>((sp, o) =>
     }
 });
 builder.Services.AddHttpContextAccessor();
+builder.Services.AddMemoryCache();
 builder.Services.AddScoped<Audit>();
 builder.Services.AddScoped<SettingsStore>();
 builder.Services.AddHttpClient();

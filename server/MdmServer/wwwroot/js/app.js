@@ -679,7 +679,7 @@ on('/support', async view => {
       <dl class="kv">
         <dt>No authorized device</dt><dd>Check the cable, set the phone's USB mode to <b>File transfer</b>, and tap <b>Allow</b> on the USB-debugging prompt. On Windows you may need the OEM USB driver (e.g. Motorola). Then re-run.</dd>
         <dt>Accounts present</dt><dd>A device owner needs zero accounts. Remove every account (Settings → Passwords &amp; accounts), or factory reset without signing in, then re-run.</dd>
-        <dt>Token invalid or expired</dt><dd>Tokens are single-use and expire. Create a fresh one on <a href="#/enrollment">Enrollment</a> and re-run.</dd>
+        <dt>Token invalid or expired</dt><dd>A token stops working when it expires, reaches its device limit or is revoked. Create a fresh one on <a href="#/enrollment">Enrollment</a> and re-run.</dd>
         <dt>Install did not succeed</dt><dd>Make sure <code>mdm-agent.apk</code> is in the current folder, or pass <code>-Apk &lt;path&gt;</code>.</dd>
         <dt>"Invalid component for device owner"</dt><dd>The phone finished setup already. The script handles this for you; by hand, clear the provisioned flags first (see the manual method).</dd>
       </dl>
@@ -1145,7 +1145,7 @@ async function editDevice(d, policies, after) {
         ownerName: $('#on', m).value, ownerEmail: $('#oe', m).value, tags: $('#tg', m).value } : {}) }
     }) }]
   });
-  if (ok) { toast('Saved'); after(); }
+  if (ok) { toast(ok.codeRevoked ? 'Saved. The self-service code was cancelled because the owner changed.' : 'Saved'); after(); }
 }
 
 /**
@@ -1193,7 +1193,7 @@ function renderSelfService(d) {
   const portalUrl = location.origin + '/portal';
   const code = d.portalCode;
   el.innerHTML = `<h2>Self-service portal</h2>
-    <p class="muted">Give the device holder an access code so they can see this phone on a map, ring it, lock it, mark it lost or turn lost mode off from <a href="${esc(portalUrl)}" target="_blank" rel="noopener">${esc(portalUrl)}</a> — no login, and it can never erase the phone. Anyone with the code can do this, so share it only with the holder.</p>
+    <p class="muted">Give the device holder an access code so they can see this phone on a map, ring it, lock it, mark it lost or turn lost mode off from <a href="${esc(portalUrl)}" target="_blank" rel="noopener">${esc(portalUrl)}</a> — no login, and it can never erase the phone. Anyone with the code can do this, so share it only with the holder. The code is cancelled when the phone is erased, enrolled again or given a new owner.</p>
     ${code
       ? `<div class="kv-inline"><span class="muted">Access code</span> <code class="ss-code">${esc(code)}</code></div>
          <div class="btn-row"><button class="small" id="ss-copy">Copy link + code</button><button class="small" id="ss-regen">Regenerate</button><button class="small danger" id="ss-off">Turn off</button></div>`

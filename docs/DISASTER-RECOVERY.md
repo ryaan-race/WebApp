@@ -75,6 +75,25 @@ The destination backend is auto-detected from the prefix: `gs://` → gsutil, `s
 - **S3**: `aws configure` (or an instance role); the bucket must already exist.
 - **rclone**: `rclone config` to set up the remote once.
 
+**Encrypt the copies.** A package holds the database *and* the key to its secrets, so anyone who can open the
+cloud folder can read everything. Set a password once:
+
+```bash
+sudo bash /opt/mdm/offsite-backup.sh --set-password
+```
+
+Later copies are named `.zip.enc`. **Keep the password somewhere other than this server**: without it nobody can
+open them. Copies made earlier stay unencrypted until they age out, so delete those by hand after the first
+encrypted run. `restore.sh` accepts a `.zip.enc` file and asks for the password. To open one by hand (needed before
+`deploy-from-backup.sh`):
+
+```bash
+openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -in mdm-backup-XXXX.zip.enc -out mdm-backup-XXXX.zip
+```
+
+**Know when it breaks.** Each run records its result, and the console's health report shows **Off-site backup**.
+A failed upload, or a newest package older than 48 hours, counts as a failure.
+
 To run only the copy step (no scheduling) — e.g. from your own cron — use `deploy/offsite-backup.sh`
 directly with the same destination argument.
 

@@ -21,7 +21,10 @@ biggest piece of work and should be scoped deliberately (it also interacts with
 the AMAPI decision in the enrollment plan). *If you instead run one instance per
 customer, this is optional — but that's costlier to operate.*
 
-### 1b. Encrypt secrets at rest
+### 1b. Encrypt secrets at rest (done, December 2026)
+The SMTP password, Firebase service-account key and sign-in key ring are encrypted with AES-256-GCM. API keys
+are stored only as hashes. See DISASTER-RECOVERY.md, "Secrets at rest". The original note, for the record:
+
 SMTP password, Firebase config, and read-only API keys are stored **in plaintext**
 in the `Settings` table (the backup README even notes "contains secrets"). Encrypt
 these columns (ASP.NET Core Data Protection or app-level AES with a key kept
@@ -40,9 +43,8 @@ TLSv1.2 TLSv1.3;`, the same security headers as a belt, and a basic request rate
 limit. (App-level rate limiting already exists for login/agent/portal.)
 
 ### 2c. Off-site, encrypted backups
-`deploy/offsite-backup.sh` exists — ensure it's scheduled and that the backup zip
-(DB + secrets) is encrypted and shipped off the VM, so a lost VM isn't a lost
-business.
+`deploy/offsite-backup.sh` ships copies off the VM every night. Turn on encryption with
+`sudo bash /opt/mdm/offsite-backup.sh --set-password`, and keep the password outside the VM.
 
 ### 2d. Agent transport hardening
 - Set `android:usesCleartextTraffic="false"` (the server is HTTPS-only) to block

@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using MdmServer.Data;
 using MdmServer.Services;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace MdmServer.Api;
 
@@ -27,6 +28,15 @@ public static class PortalApi
 
     const string Actor = "self-service";
     const int MaxMessage = 200, MaxPhone = 25;
+
+    /// <summary>Cancels a phone's access code when the phone may have changed hands, so an old holder can't follow the new one.</summary>
+    public static bool Revoke(Device d, Audit audit, string reason, string? actor = null)
+    {
+        if (d.PortalCode == null) return false;
+        d.PortalCode = null;
+        audit.Log("device.portal_code_revoked", d.Name, reason, actor);
+        return true;
+    }
 
     public static void Map(WebApplication app)
     {
@@ -56,10 +66,19 @@ public static class PortalApi
         // ---- Public self-service side: no auth, code is the bearer secret ----
         var p = app.MapGroup("/api/portal").RequireRateLimiting("portal");
 
-        p.MapPost("/device", async (PortalLookupRequest req, MdmDb db, SettingsStore settings) =>
+        p.MapPost("/device", async (PortalLookupRequest req, HttpContext ctx, MdmDb db, SettingsStore settings, Audit audit, IMemoryCache seen) =>
         {
             var d = await Find(db, req.Code);
             if (d == null) return Unknown();
+            // The page shows the phone's location, so record who looked. An open page refreshes itself
+            // all the time: one entry per phone and address every 30 minutes is enough.
+            var key = $"portal-view:{d.Id}:{ctx.Connection.RemoteIpAddress}";
+            if (!seen.TryGetValue(key, out _))
+            {
+                seen.Set(key, true, TimeSpan.FromMinutes(30));
+                audit.Log("device.self_service_viewed", d.Name, actor: Actor);
+                await db.SaveChangesAsync();
+            }
             return Results.Ok(await Public(db, settings, d));
         });
 
@@ -85,6 +104,11 @@ public static class PortalApi
             }
             if (type == CommandTypes.LostModeOff && !await IsLost(db, d))
                 return Bad("This phone isn't marked as lost.");
+
+            // A newer lost-mode request replaces the ones the phone has not picked up yet.
+            if (type is CommandTypes.LostModeOn or CommandTypes.LostModeOff)
+                db.Commands.RemoveRange(await db.Commands.Where(c => c.DeviceId == d.Id && c.Status == CommandStatus.Pending
+                    && (c.Type == CommandTypes.LostModeOn || c.Type == CommandTypes.LostModeOff) && c.CreatedBy!.StartsWith(Actor)).ToListAsync());
 
             // While the phone is offline, tapping again must not queue the same action many times.
             var waiting = type != CommandTypes.LostModeOn && type != CommandTypes.LostModeOff
@@ -127,6 +151,10 @@ public static class PortalApi
         var last = await db.Commands
             .Where(c => c.DeviceId == d.Id && c.CreatedBy!.StartsWith(Actor) && c.CreatedAt > since)
             .OrderByDescending(c => c.Id).FirstOrDefaultAsync();
+        // The phone confirms "locate" a moment before it sends the position with its next check-in. Until that
+        // check-in, the action is still on its way: saying "done" would show the old place as the new one.
+        var positionComing = last is { Type: CommandTypes.Locate, Status: CommandStatus.Succeeded }
+            && last.CompletedAt > DateTime.UtcNow.AddMinutes(-2) && !(d.LastSeenAt > last.CompletedAt);
         var located = active && d is { Latitude: not null, Longitude: not null };
         return new
         {
@@ -143,8 +171,8 @@ public static class PortalApi
             actions = !active ? [] : SafeActions.Where(t => t != (lost ? CommandTypes.LostModeOn : CommandTypes.LostModeOff)).ToArray(),
             lastAction = !active || last == null ? null : new
             {
-                id = last.Id, type = last.Type, status = last.Status,
-                createdAt = last.CreatedAt, sentAt = last.SentAt, completedAt = last.CompletedAt,
+                id = last.Id, type = last.Type, status = positionComing ? CommandStatus.Sent : last.Status,
+                createdAt = last.CreatedAt, sentAt = last.SentAt, completedAt = positionComing ? null : last.CompletedAt,
                 error = last.Status == CommandStatus.Failed ? last.Result : null
             },
             // Only shown after a valid code, so the IT team's details are not open to the whole internet.
