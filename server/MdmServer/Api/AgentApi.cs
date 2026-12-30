@@ -276,7 +276,14 @@ public static class AgentApi
             // versionCode is newer than what is running (so this can never downgrade a device).
             var apkSha = (await db.Settings.FindAsync(SettingKeys.AgentApkSha256))?.Value;
             var apkVer = (await db.Settings.FindAsync(SettingKeys.AgentApkVersion))?.Value;
-            var agentUpdate = (apkSha != null && System.IO.File.Exists(paths.AgentApk))
+            // Staged rollout (Feature 7): while a new APK is "staged", only the chosen test devices are
+            // offered the update; the rest wait until an admin releases it to all. "all" offers it to every device.
+            var rolloutStage = (await db.Settings.FindAsync(SettingKeys.AgentRolloutStage))?.Value;
+            var offerUpdate = rolloutStage != "staged"
+                || ((await db.Settings.FindAsync(SettingKeys.AgentRolloutTestDeviceIds))?.Value ?? "")
+                       .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                       .Contains(device.Id.ToString());
+            var agentUpdate = (apkSha != null && offerUpdate && System.IO.File.Exists(paths.AgentApk))
                 ? new { url = $"{baseUrl}/agent/agent.apk", sha256 = apkSha, version = apkVer }
                 : null;
 

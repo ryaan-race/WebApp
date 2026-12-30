@@ -21,6 +21,7 @@ public static class AdminApi
     public record TestEmailRequest(string? To);
     public record CompanyRequest(string? Name, string? Address, string? Phone, string? Email, string? Website);
     public record ItContactRequest(string? Name, string? Phone, string? Email);
+    public record AgentRolloutTestRequest(List<Guid>? DeviceIds);
 
     static string? CleanGroups(string? g) =>
         string.IsNullOrWhiteSpace(g) ? null : string.Join(",", g.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct());
@@ -222,6 +223,18 @@ public static class AdminApi
                 .ToList();
             var total = versions.Count;
             var onTarget = targetKey == 0 ? 0 : versions.Count(v => AgentVersionKey(v) >= targetKey);
+
+            // Feature 7: staged rollout. While "staged", only the listed test devices are offered the update.
+            var stage = await s.Get(SettingKeys.AgentRolloutStage) ?? "all";
+            var testIds = ((await s.Get(SettingKeys.AgentRolloutTestDeviceIds)) ?? "")
+                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Select(x => Guid.TryParse(x, out var gid) ? gid : (Guid?)null).Where(x => x != null).Select(x => x!.Value).ToList();
+            var testDevices = await db.Devices.Where(d => testIds.Contains(d.Id))
+                .Select(d => new { id = d.Id, name = d.Name, version = d.AgentVersion, lastSeenAt = d.LastSeenAt }).ToListAsync();
+            var testOrdered = testDevices
+                .Select(d => new { d.id, d.name, d.version, d.lastSeenAt, onTarget = targetKey > 0 && AgentVersionKey(d.version) >= targetKey })
+                .OrderBy(d => d.name).ToList();
+
             return Results.Ok(new
             {
                 uploaded = new { present = File.Exists(paths.AgentApk), version = uploadedVersion, uploadedAt = await s.Get(SettingKeys.AgentApkUploadedAt) },
@@ -229,8 +242,43 @@ public static class AdminApi
                 total,
                 onTarget,
                 behind = total - onTarget,
-                breakdown
+                breakdown,
+                stage,
+                stagedVersion = await s.Get(SettingKeys.AgentRolloutStagedVersion),
+                testDevices = testOrdered,
+                testOnTarget = testOrdered.Count(d => d.onTarget)
             });
+        }).RequireAuthorization(Roles.Admin);
+
+        // Feature 7: choose which devices test a staged agent build before it reaches everyone.
+        g.MapPost("/agent/rollout/test", async (AgentRolloutTestRequest req, SettingsStore s, MdmDb db, Audit audit) =>
+        {
+            var ids = (req.DeviceIds ?? new List<Guid>()).Distinct().ToList();
+            // Keep only ids that are real, active, managed devices.
+            var valid = await db.Devices.Where(d => ids.Contains(d.Id) && d.Status == DeviceStatus.Active).Select(d => d.Id).ToListAsync();
+            await s.Set(SettingKeys.AgentRolloutStage, "staged");
+            await s.Set(SettingKeys.AgentRolloutTestDeviceIds, valid.Count == 0 ? null : string.Join(",", valid));
+            audit.Log("agent.rollout_test", "", $"{valid.Count} test device(s)");
+            await db.SaveChangesAsync();
+            return Results.Ok(new { count = valid.Count });
+        }).RequireAuthorization(Roles.Admin);
+
+        // Feature 7: release the staged build to every managed device.
+        g.MapPost("/agent/rollout/release", async (SettingsStore s, MdmDb db, Audit audit) =>
+        {
+            await s.Set(SettingKeys.AgentRolloutStage, "all");
+            audit.Log("agent.rollout_release", "", await s.Get(SettingKeys.AgentApkVersion));
+            await db.SaveChangesAsync();
+            return Results.Ok();
+        }).RequireAuthorization(Roles.Admin);
+
+        // Feature 7: pause a rollout — hold it at the test devices again (e.g. after a bad release is noticed).
+        g.MapPost("/agent/rollout/hold", async (SettingsStore s, MdmDb db, Audit audit) =>
+        {
+            await s.Set(SettingKeys.AgentRolloutStage, "staged");
+            audit.Log("agent.rollout_hold", "", await s.Get(SettingKeys.AgentApkVersion));
+            await db.SaveChangesAsync();
+            return Results.Ok();
         }).RequireAuthorization(Roles.Admin);
 
         g.MapPut("/settings", async (SettingsRequest req, SettingsStore s, MdmDb db, Audit audit) =>
@@ -418,9 +466,17 @@ public static class AdminApi
             // Robust device-owner checksum: SHA-256 of the signing certificate (works on
             // modern Android and with v2/v3-only signed APKs). Falls back to file hash if absent.
             await s.Set(SettingKeys.AgentApkSignatureChecksum, ApkSignature.SignatureChecksum(paths.AgentApk));
-            await s.Set(SettingKeys.AgentApkVersion, form["version"].ToString().Trim() is { Length: > 0 } v ? v : null);
+            var newVersion = form["version"].ToString().Trim() is { Length: > 0 } v ? v : null;
+            await s.Set(SettingKeys.AgentApkVersion, newVersion);
             await s.Set(SettingKeys.AgentApkUploadedAt, DateTime.UtcNow.ToString("o"));
-            audit.Log("agent.uploaded", AgentInfo.PackageName, form["version"]);
+            // Feature 7: a fresh APK starts STAGED — only the test devices the admin picks update to it,
+            // so a bad build can't reach the whole fleet before it's checked. The admin releases it to all
+            // from the rollout panel. Uploading "stage=all" opts straight into the old roll-to-everyone behaviour.
+            var stageAll = form["stage"].ToString().Trim().Equals("all", StringComparison.OrdinalIgnoreCase);
+            await s.Set(SettingKeys.AgentRolloutStage, stageAll ? "all" : "staged");
+            await s.Set(SettingKeys.AgentRolloutStagedVersion, newVersion);
+            await s.Set(SettingKeys.AgentRolloutTestDeviceIds, null);
+            audit.Log("agent.uploaded", AgentInfo.PackageName, $"{form["version"]} ({(stageAll ? "released to all" : "staged for test")})");
             await db.SaveChangesAsync();
             return Results.Ok();
         }).RequireAuthorization(Roles.Admin).DisableAntiforgery().MaxBody(BodyLimits.Apk);

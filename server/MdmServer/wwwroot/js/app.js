@@ -2166,6 +2166,56 @@ async function editBatteryAlert() {
   if (ok) toast('Saved');
 }
 
+// Feature 7: staged agent rollout panel in Settings > Android agent.
+async function renderRollout() {
+  const box = $('#ota-rollout'); if (!box) return;
+  let r;
+  try { r = await api('/api/agent/rollout'); } catch { if ($('#ota-rollout')) box.innerHTML = '<span class="muted">Could not load rollout.</span>'; return; }
+  if (!$('#ota-rollout')) return;
+  const staged = r.stage === 'staged';
+  const pct = r.total ? Math.round((r.onTarget / r.total) * 100) : 0;
+  const rows = r.breakdown.map(b => `<tr><td>${esc(b.version)} ${b.isTarget ? '<span class="badge ok">latest</span>' : '<span class="badge info">updating</span>'}</td><td style="text-align:right">${b.count}</td></tr>`).join('');
+  const testRows = r.testDevices.map(d => `<tr><td><a href="#/devices/${d.id}">${esc(d.name)}</a></td><td>${esc(d.version || '—')}</td>
+      <td style="text-align:right">${d.onTarget ? '<span class="badge ok">updated</span>' : '<span class="badge warn">waiting…</span>'}</td></tr>`).join('');
+  const allTestOnTarget = r.testDevices.length > 0 && r.testOnTarget === r.testDevices.length;
+  box.innerHTML = `<div class="ota-head"><strong>Agent rollout</strong>
+      <span class="badge ${staged ? 'warn' : 'ok'}">${staged ? 'Staged — test devices only' : 'Released to all'}</span></div>
+    ${staged ? `<p class="muted" style="margin:8px 0">The uploaded build ${r.stagedVersion ? `(<b>${esc(r.stagedVersion)}</b>) ` : ''}goes only to the test devices below. Check they work, then release it to everyone.</p>
+      ${r.testDevices.length ? `<table class="ota-table"><thead><tr><th>Test device</th><th>Version</th><th style="text-align:right">Status</th></tr></thead><tbody>${testRows}</tbody></table>`
+        : '<p class="muted">No test devices chosen yet — pick at least one to try the new build on.</p>'}
+      ${allTestOnTarget ? '<div class="notice ok" style="margin:10px 0">All test devices are on the new build. Looks good? Release it to every device.</div>' : ''}
+      <div class="btn-row" style="margin-top:10px"><button class="small" id="pick-test">${r.testDevices.length ? 'Change test devices' : 'Pick test devices'}</button>
+        <button class="small primary" id="release-all" ${r.testDevices.length ? '' : 'disabled'}>Release to all devices</button></div>`
+    : `<div class="ota-head" style="border:0;padding-top:4px"><span class="muted">${r.onTarget} of ${r.total} on ${r.target ? esc(r.target) : 'latest'} (${pct}%)</span></div>
+      <div class="ota-bar"><i style="width:${pct}%"></i></div>
+      ${rows ? `<table class="ota-table"><thead><tr><th>Agent version</th><th style="text-align:right">Devices</th></tr></thead><tbody>${rows}</tbody></table>` : '<p class="muted">No managed devices are reporting an agent version yet.</p>'}
+      <p class="muted" style="margin:6px 0 0">Every device updates itself within a check-in. <button class="small" id="hold-rollout">Pause rollout</button></p>`}`;
+  $('#pick-test') && $('#pick-test').addEventListener('click', () => pickTestDevices(r.testDevices.map(d => d.id)));
+  $('#release-all') && $('#release-all').addEventListener('click', async () => {
+    if (!await confirmDialog('Release to all devices', 'Send this agent build to every managed phone? Each updates itself at its next check-in. You can pause it afterward, but phones that already updated stay on the new build (it never downgrades).', 'Release to all')) return;
+    try { await api('/api/agent/rollout/release', { method: 'POST' }); toast('Releasing to all devices'); renderRollout(); } catch (e) { fail(e); }
+  });
+  $('#hold-rollout') && $('#hold-rollout').addEventListener('click', async () => {
+    if (!await confirmDialog('Pause rollout', 'Hold the update at the test devices again? Phones that already updated keep the new build; the rest stop receiving it until you release again.', 'Pause')) return;
+    try { await api('/api/agent/rollout/hold', { method: 'POST' }); toast('Rollout paused'); renderRollout(); } catch (e) { fail(e); }
+  });
+}
+
+async function pickTestDevices(current) {
+  const devices = (await api('/api/devices')).filter(d => d.status === 'Active' && !d.isDemo);
+  if (!devices.length) { toast('No active devices to test on', true); return; }
+  const sel = new Set(current);
+  const ok = await modal({
+    title: 'Pick test devices',
+    body: `<p class="muted" style="margin-top:0">These phones get the new agent build first. Choose one or two you can check in person — the Motorola is a good choice.</p>
+      <div class="list" style="max-height:340px;overflow:auto">${devices.map(d => `<label class="check"><input type="checkbox" value="${d.id}" ${sel.has(d.id) ? 'checked' : ''}>
+        <span>${esc(d.name)}<small>${esc([d.manufacturer, d.model].filter(Boolean).join(' '))}${d.agentVersion ? ` · agent ${esc(d.agentVersion)}` : ''}</small></span></label>`).join('')}</div>`,
+    actions: [{ label: 'Cancel' }, { label: 'Save test devices', cls: 'primary', handler: m =>
+      api('/api/agent/rollout/test', { method: 'POST', body: { deviceIds: $$('.body input:checked', m).map(c => c.value) } }) }]
+  });
+  if (ok) { toast('Test devices saved'); renderRollout(); }
+}
+
 async function editDigest() {
   const ad = await api('/api/alerts/digest');
   const save = m => { const f = $('#adf', m); return api('/api/alerts/digest', { method: 'PUT', body: { enabled: f.enabled.checked, to: f.to.value, hour: +f.hour.value, minSeverity: f.minSeverity.value, skipEmpty: f.skipEmpty.checked } }); };
@@ -2954,8 +3004,9 @@ on('/settings', async (view, params) => {
           <dt>Uploaded</dt><dd>${dt(s.agent.uploadedAt)}</dd><dt>Checksum</dt><dd class="mono" style="font-size:11px">${esc(s.agent.sha256)}</dd>
           <dt>Download</dt><dd><a href="/agent/agent.apk">agent.apk</a></dd></dl>` : '<div class="notice">No agent uploaded yet. Enrollment needs it.</div>'}
         ${s.agent.uploaded ? adminOnly('<div id="ota-rollout" class="ota-box"><span class="muted">Loading agent rollout…</span></div>') : ''}
-        <p class="muted">Uploading a new APK rolls it out <strong>over the air</strong>: every managed device self-updates to it on its next check-in (never downgrades). Package <code>${esc(s.agent.packageName)}</code>. Get the signed APK from the GitHub Actions build of the <code>android</code> folder.</p>
-        ${adminOnly(`<form id="af" class="btn-row"><input type="file" name="file" accept=".apk" required style="flex:2"><input name="version" placeholder="Version, e.g. 1.0.0" style="flex:1"><button class="primary">Upload</button></form>`)}
+        <p class="muted">A new APK is uploaded <strong>staged</strong>: it goes only to the test devices you pick (above), so a bad build can't reach the whole fleet. Check them, then release it to everyone — each phone self-updates over the air and never downgrades. Package <code>${esc(s.agent.packageName)}</code>. Get the signed APK from the GitHub Actions build of the <code>android</code> folder.</p>
+        ${adminOnly(`<form id="af"><div class="btn-row"><input type="file" name="file" accept=".apk" required style="flex:2"><input name="version" placeholder="Version, e.g. 1.0.0" style="flex:1"><button class="primary">Upload</button></div>
+          <label class="check" style="margin-top:8px"><input type="checkbox" name="stageall"><span>Release to all devices immediately<small>Skip testing and send to every phone at once — only for a build you've already verified.</small></span></label></form>`)}
       </div>
       ${adminOnly(`<div class="panel" data-sec="company"><h2>Company</h2>
         <p class="muted" style="margin-top:0">Your company details and logo. The logo appears in the sidebar, on the sign-in page and at the top of health emails.</p>
@@ -3101,21 +3152,10 @@ on('/settings', async (view, params) => {
   $('#af') && $('#af').addEventListener('submit', async e => {
     e.preventDefault();
     const btn = $('button', e.target); btn.disabled = true; btn.textContent = 'Uploading…';
-    try { await api('/api/settings/agent-apk', { method: 'POST', body: new FormData(e.target) }); toast('Agent uploaded'); route(); } catch (err) { fail(err); btn.disabled = false; btn.textContent = 'Upload'; }
+    const fd = new FormData(e.target); fd.set('stage', e.target.stageall.checked ? 'all' : 'staged');
+    try { await api('/api/settings/agent-apk', { method: 'POST', body: fd }); toast(e.target.stageall.checked ? 'Agent uploaded — releasing to all' : 'Agent uploaded — staged for your test devices'); route(); } catch (err) { fail(err); btn.disabled = false; btn.textContent = 'Upload'; }
   });
-  if ($('#ota-rollout')) {
-    api('/api/agent/rollout').then(r => {
-      const box = $('#ota-rollout'); if (!box) return;
-      if (!r.total) { box.innerHTML = '<span class="muted">No managed devices are reporting an agent version yet.</span>'; return; }
-      const pct = Math.round((r.onTarget / r.total) * 100);
-      const rows = r.breakdown.map(b => `<tr><td>${esc(b.version)} ${b.isTarget ? '<span class="badge ok">latest</span>' : '<span class="badge info">updating</span>'}</td><td style="text-align:right">${b.count}</td></tr>`).join('');
-      box.innerHTML = `<div class="ota-head"><strong>Agent rollout</strong>
-          <span class="muted">${r.onTarget} of ${r.total} on ${r.target ? esc(r.target) : 'latest'} (${pct}%)</span></div>
-        <div class="ota-bar"><i style="width:${pct}%"></i></div>
-        <table class="ota-table"><thead><tr><th>Agent version</th><th style="text-align:right">Devices</th></tr></thead><tbody>${rows}</tbody></table>
-        <p class="muted" style="margin:6px 0 0">Devices on an older version update themselves within a check-in.</p>`;
-    }).catch(() => { const box = $('#ota-rollout'); if (box) box.innerHTML = '<span class="muted">Could not load rollout.</span>'; });
-  }
+  if ($('#ota-rollout')) renderRollout();
   $('#logof') && $('#logof').addEventListener('submit', async e => {
     e.preventDefault();
     const btn = $('button.primary', e.target); btn.disabled = true; btn.textContent = 'Uploading…';
