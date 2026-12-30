@@ -59,6 +59,9 @@ public class RetentionPruner(MdmDb db, SettingsStore settings)
         by["App events"] = await db.AppEvents.Where(x => x.At < cutoff).ExecuteDeleteAsync();
         by["Geofence events"] = await db.GeofenceEvents.Where(x => x.At < cutoff).ExecuteDeleteAsync();
         by["App usage days"] = await db.AppUsage.Where(x => string.Compare(x.Day, cutoffDay) < 0).ExecuteDeleteAsync();
+        by["Data usage days"] = await db.DataUsage.Where(x => string.Compare(x.Day, cutoffDay) < 0).ExecuteDeleteAsync();
+        // Resolved help requests only; an open one stays until someone handles it.
+        by["Resolved help requests"] = await db.HelpRequests.Where(x => x.ResolvedAt != null && x.ResolvedAt < cutoff).ExecuteDeleteAsync();
         // Finished commands only. A pending or sent one must stay until the phone reports back: it may be
         // the erase or lock waiting for a lost phone to come online.
         by["Old commands"] = await db.Commands.Where(x => x.CreatedAt < cutoff

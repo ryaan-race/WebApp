@@ -360,6 +360,17 @@ pre.code { background: #0f172a; color: #dbe4f3; padding: 12px 14px; border-radiu
 .day-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .day-row .daychk { display: inline-flex; align-items: center; gap: 6px; padding: 7px 11px; border: 1px solid var(--border); border-radius: 8px; font-size: 13px; cursor: pointer; background: var(--panel); }
 .day-row .daychk input { margin: 0; }
+/* Feature 3: stacked mobile/Wi-Fi data bars. The bar itself is the Wi-Fi colour; the mobile share fills from the bottom. */
+.uday .ubar.data-bar { position: relative; background: var(--accent-soft, #cfe0ff); overflow: hidden; }
+.uday .ubar.data-bar .mob { position: absolute; left: 0; right: 0; bottom: 0; background: var(--accent); }
+.legend { display: flex; align-items: center; gap: 8px; margin: 10px 0 0; font-size: 13px; color: var(--muted); }
+.legend .key { width: 12px; height: 12px; border-radius: 3px; display: inline-block; margin-left: 6px; }
+.legend .key.mob { background: var(--accent); }
+.legend .key.wifi { background: var(--accent-soft, #cfe0ff); }
+/* Feature 6: help-request note */
+.help-msg { margin-top: 4px; color: var(--text); background: var(--panel-2, rgba(127,127,127,.06)); border-radius: 6px; padding: 6px 9px; font-size: 13px; }
+.switch-inline { display: inline-flex; align-items: center; gap: 7px; font-size: 14px; color: var(--muted); cursor: pointer; }
+.switch-inline input { margin: 0; }
 li pre.code { margin-bottom: 8px; }
 ol.steps { padding-left: 20px; margin: 0; } ol.steps li { margin-bottom: 8px; }
 .stepper { list-style: none; counter-reset: s; margin: 4px 0 0; padding: 0; }

@@ -162,6 +162,8 @@ public static class DevicesApi
         await db.Violations.Where(x => x.DeviceId == id).ExecuteDeleteAsync();
         await db.Locations.Where(x => x.DeviceId == id).ExecuteDeleteAsync();
         await db.AppUsage.Where(x => x.DeviceId == id).ExecuteDeleteAsync();
+        await db.DataUsage.Where(x => x.DeviceId == id).ExecuteDeleteAsync();
+        await db.HelpRequests.Where(x => x.DeviceId == id).ExecuteDeleteAsync();
         await db.BatterySamples.Where(x => x.DeviceId == id).ExecuteDeleteAsync();
         await db.AppEvents.Where(x => x.DeviceId == id).ExecuteDeleteAsync();
         await db.GeofenceEvents.Where(x => x.DeviceId == id).ExecuteDeleteAsync();
@@ -431,6 +433,18 @@ public static class DevicesApi
             var perDay = rows.GroupBy(r => r.Day).Select(grp => new { day = grp.Key, seconds = grp.Sum(x => x.ForegroundSeconds) })
                 .OrderBy(x => x.day).ToList();
             return Results.Ok(new { days = n, totalSeconds = apps.Sum(a => a.seconds), apps, perDay });
+        }).RequireAuthorization(Permissions.Activity);
+
+        // Feature 3: daily mobile vs Wi-Fi data totals for a device over the last N days.
+        g.MapGet("/devices/{id:guid}/data-usage", async (Guid id, MdmDb db, ClaimsPrincipal user, int? days) =>
+        {
+            if (!user.CanAccess(await db.Devices.FindAsync(id))) return Results.NotFound();
+            var n = Math.Clamp(days ?? 14, 1, 90);
+            var from = DateTime.UtcNow.Date.AddDays(-(n - 1)).ToString("yyyy-MM-dd");
+            var rows = await db.DataUsage.Where(u => u.DeviceId == id && string.Compare(u.Day, from) >= 0)
+                .OrderBy(u => u.Day)
+                .Select(u => new { day = u.Day, mobileBytes = u.MobileBytes, wifiBytes = u.WifiBytes }).ToListAsync();
+            return Results.Ok(new { days = n, mobileBytes = rows.Sum(r => r.mobileBytes), wifiBytes = rows.Sum(r => r.wifiBytes), perDay = rows });
         }).RequireAuthorization(Permissions.Activity);
 
         // Remote diagnostics bundle: everything the server knows about one device, compiled into

@@ -30,6 +30,9 @@ public class MdmDb(DbContextOptions<MdmDb> options) : DbContext(options)
     public DbSet<PolicyVersion> PolicyVersions => Set<PolicyVersion>();
     public DbSet<PendingAction> PendingActions => Set<PendingAction>();
     public DbSet<UserSession> UserSessions => Set<UserSession>();
+    public DbSet<DataUsageDay> DataUsage => Set<DataUsageDay>();
+    public DbSet<HelpRequest> HelpRequests => Set<HelpRequest>();
+    public DbSet<WorkContact> WorkContacts => Set<WorkContact>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder c)
     {
@@ -67,5 +70,8 @@ public class MdmDb(DbContextOptions<MdmDb> options) : DbContext(options)
         b.Entity<PolicyVersion>().HasIndex(v => new { v.PolicyId, v.Version });
         b.Entity<PendingAction>().HasIndex(a => new { a.Status, a.RequestedAt });
         b.Entity<UserSession>().HasIndex(s => new { s.UserId, s.RevokedAt });
+        b.Entity<DataUsageDay>().HasIndex(u => new { u.DeviceId, u.Day }).IsUnique();
+        b.Entity<HelpRequest>().HasIndex(h => new { h.ResolvedAt, h.CreatedAt });
+        b.Entity<HelpRequest>().HasIndex(h => h.DeviceId);
     }
 }

@@ -1,6 +1,7 @@
 package com.webapp.mdmagent
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -94,6 +95,7 @@ class MainActivity : Activity() {
         val last = if (prefs.lastCheckIn > 0) DateFormat.getDateTimeInstance().format(Date(prefs.lastCheckIn)) else "never"
         card("Status", "$status\nLast contact: $last\nDevice name: ${prefs.deviceName ?: "—"}\nServer: ${prefs.serverUrl}")
         addSosButton()
+        addHelpButton()
         prefs.policyError?.let { card("Policy notes", it) }
         prefs.kioskActive?.let { card("Kiosk mode", "Locked to $it") }
         if (!BatteryOpt.isExempt(this)) {
@@ -109,11 +111,12 @@ class MainActivity : Activity() {
             "• Device model, serial number, Android version and battery\n" +
                 "• SIM card and network, including the Wi-Fi name\n" +
                 "• Installed apps, and how long each app is used per day\n" +
+                "• How much mobile and Wi-Fi data this phone uses per day (totals only)\n" +
                 "• Location: regularly if the policy turns it on, and whenever IT looks up this phone or marks it as lost\n" +
                 "• Your screen, only after you approve Android's prompt each time\n" +
                 "• Lock, ring, reset the passcode or erase this device\n" +
-                "• Install, hide or remove apps and set restrictions\n\n" +
-                "It cannot read your messages, photos, or browsing history."
+                "• Install, hide or remove apps, add work contacts and set restrictions\n\n" +
+                "It cannot read your messages, photos, or browsing history, and it never reads your own contacts."
         )
         root.addView(Button(this).apply {
             text = "Sync now"
@@ -158,6 +161,45 @@ class MainActivity : Activity() {
         root.addView(btn)
         root.addView(hint)
     }
+
+    /** Feature 6: a calm "Request help" button. The user picks a reason and adds an optional note; IT is notified. */
+    private val helpReasons = arrayOf(
+        "A problem with an app", "Phone is slow or won't work", "Need an app installed",
+        "Network or Wi-Fi problem", "Lost or damaged phone", "Something else"
+    )
+    private fun addHelpButton() {
+        root.addView(Button(this).apply {
+            text = "Request help from IT"
+            setOnClickListener { showHelpDialog() }
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) }
+        })
+    }
+
+    private fun showHelpDialog() {
+        var chosen = helpReasons[0]
+        val note = EditText(this).apply {
+            hint = "Add a note (optional)"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0); addView(note)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("What do you need help with?")
+            .setSingleChoiceItems(helpReasons, 0) { _, which -> chosen = helpReasons[which] }
+            .setView(box)
+            .setPositiveButton("Send") { _, _ ->
+                scope.launch {
+                    val ok = withContext(Dispatchers.IO) { HelpRequest.send(applicationContext, chosen, note.text?.toString()) }
+                    toast(if (ok) "Help request sent — IT has been notified" else "Couldn't send. Check the connection and try again.")
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun toast(msg: String) = android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_LONG).show()
 
     private fun agentPasscode(prefs: Prefs): String? {
         val json = prefs.policyJson ?: return null
