@@ -302,6 +302,7 @@ ScheduledTasksApi.Map(app);
 ReportsApi.Map(app);
 ApiKeysApi.Map(app);
 Stage1Api.Map(app);
+Stage3Api.Map(app);
 app.MapGet("/api/live", (HttpContext ctx, LiveHub hub, ClaimsPrincipal user) => hub.Stream(ctx, user)).RequireAuthorization();
 
 app.MapFallback(async ctx =>

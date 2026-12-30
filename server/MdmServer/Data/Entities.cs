@@ -499,3 +499,45 @@ public class Alert
     public bool Acknowledged { get; set; }
     public string? AcknowledgedBy { get; set; }
 }
+
+// ── Stage 3 new features ───────────────────────────────────────────────
+
+/// <summary>Daily mobile vs Wi-Fi data totals for one device (Feature 3). Bytes since the day began, device-local.</summary>
+public class DataUsageDay
+{
+    public long Id { get; set; }
+    public Guid DeviceId { get; set; }
+    /// <summary>Local calendar day on the device, as yyyy-MM-dd.</summary>
+    public string Day { get; set; } = "";
+    public long MobileBytes { get; set; }
+    public long WifiBytes { get; set; }
+    public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+}
+
+/// <summary>A help request a staff member raised from the agent app on their phone (Feature 6).</summary>
+public class HelpRequest
+{
+    public long Id { get; set; }
+    public Guid DeviceId { get; set; }
+    /// <summary>Short reason, e.g. "Can't install an app", chosen on the phone. Free text, never message content.</summary>
+    public string Category { get; set; } = "";
+    public string? Message { get; set; }
+    public string? DeviceName { get; set; }
+    public string? OwnerName { get; set; }
+    public string? Group { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public DateTime? ResolvedAt { get; set; }
+    public string? ResolvedBy { get; set; }
+}
+
+/// <summary>A shared work contact pushed to every managed phone's address book (Feature 12).</summary>
+public class WorkContact
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = "";
+    public string Phone { get; set; } = "";
+    public string? Email { get; set; }
+    public string? Title { get; set; }
+    public int Sort { get; set; }
+    public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+}

@@ -72,6 +72,9 @@ object Agent {
             if (unlocked) {
                 Push.configure(context, res.optJSONObject("firebase"))
                 applyPolicy(context, api, res.getJSONObject("policy"))
+                // Feature 12: keep the phone's address book in sync with the shared work contacts.
+                if (Dpm.isDeviceOwner(context))
+                    runCatching { Contacts.sync(context, res.optJSONArray("workContacts") ?: JSONArray()) }
             }
             runCommands(context, api, res.optJSONArray("commands") ?: JSONArray())
             if (unlocked && Dpm.isDeviceOwner(context))
@@ -143,6 +146,15 @@ object Agent {
             if (usage.length() > 0) {
                 json.put("appUsage", usage)
                 prefs.usageSentAt = System.currentTimeMillis()
+            }
+        }
+
+        // Mobile/Wi-Fi data totals (Feature 3): sent at most every 30 minutes, covering the last 7 days.
+        if (unlocked && System.currentTimeMillis() - prefs.dataUsageSentAt > 30 * 60_000) {
+            val data = DataUsage.collect(context, 7)
+            if (data.length() > 0) {
+                json.put("dataUsage", data)
+                prefs.dataUsageSentAt = System.currentTimeMillis()
             }
         }
 

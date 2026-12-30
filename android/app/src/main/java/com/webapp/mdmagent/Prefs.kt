@@ -92,6 +92,13 @@ class Prefs(context: Context) {
     var usageSentAt: Long
         get() = sp.getLong("usage_sent_at", 0)
         set(v) = sp.edit().putLong("usage_sent_at", v).apply()
+    var dataUsageSentAt: Long
+        get() = sp.getLong("data_usage_sent_at", 0)
+        set(v) = sp.edit().putLong("data_usage_sent_at", v).apply()
+    /** Hash of the last work-contact set written to the address book, so we only rewrite on change (Feature 12). */
+    var contactsHash: String?
+        get() = sp.getString("contacts_hash", null)
+        set(v) = sp.edit().putString("contacts_hash", v).apply()
     var resetPasswordToken: String?
         get() = sp.getString("reset_pw_token", null)
         set(v) = sp.edit().putString("reset_pw_token", v).apply()

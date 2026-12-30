@@ -114,7 +114,7 @@ const COMMAND_PERM = { SYNC: 'cmd.basic', LOCK: 'cmd.basic', RING: 'cmd.basic', 
   UNHIDE_APP: 'cmd.apps', CLEAR_APP_DATA: 'cmd.apps', PUSH_FILE: 'cmd.apps', KIOSK_ON: 'cmd.kiosk', KIOSK_OFF: 'cmd.kiosk', WIPE: 'cmd.wipe', RETIRE: 'cmd.wipe' };
 const maySend = type => can(COMMAND_PERM[type]);
 const SENDABLE = Object.keys(COMMAND_PERM);
-const deviceTabOpen = k => ({ overview: true, timeline: true, commands: true, apps: can('activity.view'), usage: can('activity.view'), history: can('activity.view'), location: can('location.view'), screen: can('cmd.screen') })[k];
+const deviceTabOpen = k => ({ overview: true, timeline: true, commands: true, apps: can('activity.view'), usage: can('activity.view'), data: can('activity.view'), history: can('activity.view'), location: can('location.view'), screen: can('cmd.screen') })[k];
 
 function onlineBadge(d) {
   if (d.status && d.status !== 'Active') return `<span class="badge">${esc(d.status)}</span>`;
@@ -242,6 +242,7 @@ const ICONS = {
   storage: icon('<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.700 3.600 3 8 3s8-1.300 8-3V5M4 12c0 1.700 3.600 3 8 3s8-1.300 8-3"/>'),
   root: icon('<path d="M12 3l8 3v6c0 4.500-3.400 8.300-8 9-4.600-.700-8-4.500-8-9V6z"/><path d="M12 8v5M12 16h.01"/>'),
   bolt: icon('<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>'),
+  download: icon('<path d="M12 3v12"/><path d="M7 11l5 4 5-4"/><path d="M5 21h14"/>'),
   wifi: icon('<path d="M2 9a15 15 0 0 1 20 0M5.500 12.500a10 10 0 0 1 13 0M9 16a5 5 0 0 1 6 0M12 19.500h.01"/>'),
   key: icon('<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3"/>'),
   mail: icon('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>'),
@@ -252,11 +253,11 @@ const ICONS = {
 };
 // Sidebar nav, grouped by section
 const NAV_GROUPS = [
-  ['Monitor', [['overview', 'Overview'], ['devices', 'Devices'], ['map', 'Fleet map'], ['alerts', 'Alerts'], ['compliance', 'Compliance'], ['geofences', 'Geofences']]],
-  ['Manage', [['policies', 'Policies'], ['smart-groups', 'Smart groups'], ['broadcast', 'Broadcast'], ['apps', 'Apps'], ['content', 'Content'], ['app-events', 'App activity'], ['schedules', 'Scheduled tasks'], ['enrollment', 'Enrollment']]],
+  ['Monitor', [['overview', 'Overview'], ['devices', 'Devices'], ['map', 'Fleet map'], ['alerts', 'Alerts'], ['help', 'Help requests'], ['compliance', 'Compliance'], ['geofences', 'Geofences']]],
+  ['Manage', [['policies', 'Policies'], ['smart-groups', 'Smart groups'], ['broadcast', 'Broadcast'], ['apps', 'Apps'], ['content', 'Content'], ['contacts', 'Work contacts'], ['app-events', 'App activity'], ['schedules', 'Scheduled tasks'], ['enrollment', 'Enrollment']]],
   ['System', [['reports', 'Reports'], ['audit', 'Audit log'], ['approvals', 'Approvals'], ['dr', 'Disaster recovery'], ['devicepolicy', 'Device-use policy'], ['support', 'Support'], ['access', 'Users and access'], ['settings', 'Settings']]]
 ];
-const navIcon = { overview: 'overview', devices: 'devices', map: 'map', alerts: 'alerts', compliance: 'compliance', geofences: 'geofence', policies: 'policies', 'smart-groups': 'groups', broadcast: 'broadcast', apps: 'apps', content: 'content', 'app-events': 'activity', schedules: 'schedule', enrollment: 'enroll', reports: 'report', audit: 'audit', dr: 'backup', settings: 'settings', support: 'support', devicepolicy: 'policydoc', access: 'users', approvals: 'check' };
+const navIcon = { overview: 'overview', devices: 'devices', map: 'map', alerts: 'alerts', help: 'support', contacts: 'user', compliance: 'compliance', geofences: 'geofence', policies: 'policies', 'smart-groups': 'groups', broadcast: 'broadcast', apps: 'apps', content: 'content', 'app-events': 'activity', schedules: 'schedule', enrollment: 'enroll', reports: 'report', audit: 'audit', dr: 'backup', settings: 'settings', support: 'support', devicepolicy: 'policydoc', access: 'users', approvals: 'check' };
 
 // ---------- auth screens ----------
 async function renderLogin() {
@@ -421,8 +422,8 @@ async function boot() {
 }
 
 // The permission each page needs. 'admin' pages cannot be granted to anyone else.
-const PAGE_PERM = { map: 'location.view', geofences: 'location.view', alerts: 'alerts.view', compliance: 'compliance.view', policies: 'policies.view', broadcast: 'broadcast.send', apps: 'library.view',
-  content: 'library.view', 'app-events': 'activity.view', schedules: 'schedules.view', enrollment: 'enrollment.view', reports: 'reports.view', audit: 'audit.view', dr: 'admin', support: 'admin', devicepolicy: 'admin', access: 'admin', approvals: 'admin' };
+const PAGE_PERM = { map: 'location.view', geofences: 'location.view', alerts: 'alerts.view', help: 'alerts.view', compliance: 'compliance.view', policies: 'policies.view', broadcast: 'broadcast.send', apps: 'library.view',
+  content: 'library.view', contacts: 'admin', 'app-events': 'activity.view', schedules: 'schedules.view', enrollment: 'enrollment.view', reports: 'reports.view', audit: 'audit.view', dr: 'admin', support: 'admin', devicepolicy: 'admin', access: 'admin', approvals: 'admin' };
 const navVisible = k => !PAGE_PERM[k] || (PAGE_PERM[k] === 'admin' ? isAdmin() : can(PAGE_PERM[k]) && (k !== 'audit' || !state.me.allowedGroups));
 const navGroups = () => NAV_GROUPS.map(([g, items]) => [g, items.filter(([k]) => navVisible(k))]).filter(([, items]) => items.length);
 
@@ -432,12 +433,13 @@ function renderShell() {
   const themeItem = (key, label, ic) => `<button type="button" data-theme-set="${key}">${ic}<span>${label}</span><i class="tick">${ICONS.check}</i></button>`;
   const alertCount = '<em class="count" data-alert-count hidden></em>';
   const approvalCount = '<em class="count" data-approval-count hidden></em>';
+  const helpCount = '<em class="count" data-help-count hidden></em>';
   $('#app').innerHTML = `<button type="button" class="skip-link" id="skip-link">Skip to content</button><div class="shell">
     <aside class="side" id="side">
       <div class="brand">${brandMark()}<div class="brand-txt">${esc(brandName())}<small id="org-name">${esc(state.org)}</small></div>
         <button class="icon-btn drawer-close" id="menu-close" aria-label="Close menu">${ICONS.close}</button></div>
       <nav class="nav" aria-label="Main">${navGroups().map(([g, items]) => `<div class="nav-group">${g}</div>` + items.map(([k, l]) =>
-        `<a href="#/${k}" data-nav="${k}">${ICONS[navIcon[k]]}<span class="nav-lbl">${l}</span>${k === 'alerts' ? alertCount : k === 'approvals' ? approvalCount : ''}</a>`).join('')).join('')}</nav>
+        `<a href="#/${k}" data-nav="${k}">${ICONS[navIcon[k]]}<span class="nav-lbl">${l}</span>${k === 'alerts' ? alertCount : k === 'approvals' ? approvalCount : k === 'help' ? helpCount : ''}</a>`).join('')).join('')}</nav>
     </aside>
     <div class="side-scrim" id="side-scrim"></div>
     <div class="content">
@@ -456,6 +458,7 @@ function renderShell() {
         ${popMenu(`<button class="user-btn" id="user-btn" data-pop aria-expanded="false" aria-label="Your account"><span class="avatar" aria-hidden="true">${initial}</span><span class="user-meta"><b>${esc(state.me.displayName)}</b><small>${esc(state.me.planName)}</small></span>${ICONS.down}</button>`,
           `<div class="pop-user"><b>${esc(state.me.displayName)}</b><small>${esc(state.me.planName)}${state.me.allowedGroups ? ` · ${esc(state.me.allowedGroups)}` : ''}</small></div>
           <a href="#/settings?s=account">${ICONS.user}<span>Your account</span></a>
+          <button type="button" id="install-app" hidden>${ICONS.download}<span>Install as app</span></button>
           <button type="button" id="user-tour">${ICONS.support}<span>Take a tour</span></button>
           <button type="button" id="logout">${ICONS.logout}<span>Sign out</span></button>`)}
       </header>
@@ -492,6 +495,7 @@ function renderShell() {
   $('#side-toggle').addEventListener('click', () => setSideHidden(!document.body.classList.contains('side-hidden')));
   $('#search-btn').addEventListener('click', openSearch);
   $('#user-tour').addEventListener('click', () => startTour());
+  setupInstall();
   $('#logout').addEventListener('click', async () => { stopLive(); await api('/api/auth/logout', { method: 'POST' }); state.me = null; renderLogin(); });
   let hidden = false; try { hidden = localStorage.getItem('mdm.sideHidden') === '1'; } catch { }
   setSideHidden(hidden);
@@ -499,7 +503,22 @@ function renderShell() {
   startLive();
   refreshAlertCount();
   refreshApprovalCount();
+  refreshHelpCount();
   maybeAutoTour();
+}
+
+// Feature 15: offer "Install as app" in the account menu when the browser says the console is installable.
+function setupInstall() {
+  const btn = $('#install-app');
+  if (!btn || !window.PWA) return;
+  const sync = () => { btn.hidden = PWA.isInstalled() || !PWA.canInstall(); };
+  sync();
+  document.addEventListener('pwa-installable', sync);
+  document.addEventListener('pwa-installed', () => { btn.hidden = true; toast('Prime Shield installed'); });
+  btn.addEventListener('click', async () => {
+    const ok = await PWA.install();
+    if (ok) toast('Installing Prime Shield…'); else sync();
+  });
 }
 const drawerOpen = () => document.body.classList.contains('drawer-open');
 let drawerOpener = null;
@@ -634,6 +653,7 @@ function startLive() {
     kick(true);
   });
   es.addEventListener('approval', () => { refreshApprovalCount(); if (location.hash.startsWith('#/approvals') && state.liveRefresh) kick(false); });
+  es.addEventListener('help', () => { refreshHelpCount(); if (location.hash.startsWith('#/help') && state.liveRefresh) kick(false); });
 }
 function stopLive() { if (state.live) { state.live.close(); state.live = null; } }
 async function refreshAlertCount() {
@@ -649,6 +669,13 @@ async function refreshApprovalCount() {
   try {
     const { pending } = await api('/api/approvals/count');
     $$('[data-approval-count]').forEach(el => { el.hidden = !pending; el.textContent = pending > 99 ? '99+' : pending; });
+  } catch { }
+}
+async function refreshHelpCount() {
+  if (!can('alerts.view')) return;
+  try {
+    const { open } = await api('/api/help-requests/count');
+    $$('[data-help-count]').forEach(el => { el.hidden = !open; el.textContent = open > 99 ? '99+' : open; });
   } catch { }
 }
 
@@ -924,6 +951,95 @@ on('/approvals', async view => {
       else return;
       await draw();
     } catch (err) { toast(err.message || 'Could not do that', true); }
+  });
+});
+
+// ---------- Feature 6: staff help requests ----------
+on('/help', async view => {
+  if (!can('alerts.view')) { view.innerHTML = '<div class="panel empty">You don\'t have access to help requests.</div>'; return; }
+  let showAll = false;
+  const draw = async () => {
+    const rows = await api(`/api/help-requests${showAll ? '?all=true' : ''}`);
+    refreshHelpCount();
+    if (!location.hash.startsWith('#/help')) return;
+    const list = view.querySelector('#help-list');
+    if (!list) return;
+    list.innerHTML = rows.length ? rows.map(h => {
+      const done = !!h.resolvedAt;
+      const who = h.ownerName || h.deviceName || 'A device';
+      return `<div class="list-row top">
+        <span class="ic ${done ? 'ok' : 'warn'}">${ICONS.support}</span>
+        <span class="lr-main"><b>${esc(h.category)}${done ? '' : ''}</b>
+          <small>${esc(who)}${h.deviceName && h.ownerName ? ' · ' + esc(h.deviceName) : ''} · ${dt(h.createdAt)}${done ? ` · resolved by ${esc(h.resolvedBy || '')} ${ago(h.resolvedAt).toLowerCase()}` : ''}</small>
+          ${h.message ? `<div class="help-msg">${esc(h.message)}</div>` : ''}</span>
+        <span style="display:flex;gap:8px;align-items:center;margin-left:auto">
+          <a class="ghost small" href="#/devices/${h.deviceId}">Open device</a>
+          ${can('alerts.ack') ? (done
+            ? `<button class="ghost small" data-reopen="${h.id}">Reopen</button>`
+            : `<button class="primary small" data-resolve="${h.id}">Mark done</button>`) : ''}</span>
+      </div>`;
+    }).join('') : `<p class="empty">${showAll ? 'No help requests yet.' : 'No open help requests. Staff can ask for help from the agent app on their phone.'}</p>`;
+  };
+  view.innerHTML = `${pageHead('Help requests', 'Requests staff raised from the agent app on their phones', `<label class="switch-inline"><input type="checkbox" id="help-all"> <span>Show resolved</span></label>`)}
+    <div class="panel list" id="help-list"></div>`;
+  $('#help-all').addEventListener('change', e => { showAll = e.target.checked; draw().catch(fail); });
+  state.liveRefresh = draw;
+  await draw();
+  view.addEventListener('click', async e => {
+    const rs = e.target.closest('[data-resolve]'), ro = e.target.closest('[data-reopen]');
+    try {
+      if (rs) { await api(`/api/help-requests/${rs.dataset.resolve}/resolve`, { method: 'POST' }); toast('Marked done'); }
+      else if (ro) { await api(`/api/help-requests/${ro.dataset.reopen}/reopen`, { method: 'POST' }); toast('Reopened'); }
+      else return;
+      await draw();
+    } catch (err) { toast(err.message || 'Could not do that', true); }
+  });
+});
+
+// ---------- Feature 12: shared work contacts ----------
+on('/contacts', async view => {
+  if (!isAdmin()) { view.innerHTML = '<div class="panel empty">Work contacts are managed by admins only.</div>'; return; }
+  const form = async (c) => {
+    const edit = !!c;
+    const ok = await modal({
+      title: edit ? 'Edit contact' : 'Add work contact',
+      body: `<label class="field"><span>Name</span><input id="wc-name" value="${edit ? esc(c.name) : ''}" placeholder="e.g. IT Help Desk"></label>
+        <label class="field"><span>Phone</span><input id="wc-phone" value="${edit ? esc(c.phone) : ''}" placeholder="e.g. +91 98765 43210"></label>
+        <label class="field"><span>Title / role (optional)</span><input id="wc-title" value="${edit && c.title ? esc(c.title) : ''}" placeholder="e.g. Support"></label>
+        <label class="field"><span>Email (optional)</span><input id="wc-email" type="email" value="${edit && c.email ? esc(c.email) : ''}" placeholder="e.g. help@primefixel.com"></label>`,
+      actions: [{ label: 'Cancel' }, {
+        label: edit ? 'Save' : 'Add', cls: 'primary', keepOpen: true, handler: async (m) => {
+          const body = { name: $('#wc-name', m).value.trim(), phone: $('#wc-phone', m).value.trim(), title: $('#wc-title', m).value.trim(), email: $('#wc-email', m).value.trim() };
+          if (!body.name || !body.phone) { toast('Name and phone are required', true); return false; }
+          await api(edit ? `/api/work-contacts/${c.id}` : '/api/work-contacts', { method: edit ? 'PUT' : 'POST', body });
+          return true;
+        }
+      }]
+    });
+    if (ok) { toast(edit ? 'Saved' : 'Added'); draw(); }
+  };
+  const draw = async () => {
+    const rows = await api('/api/work-contacts');
+    const list = view.querySelector('#wc-list');
+    if (!list) return;
+    list.innerHTML = rows.length ? `<table class="cardtable"><thead><tr><th>Name</th><th>Phone</th><th>Email</th><th></th></tr></thead><tbody>
+      ${rows.map(c => `<tr><td><b>${esc(c.name)}</b>${c.title ? `<div class="sub">${esc(c.title)}</div>` : ''}</td>
+        <td class="mono">${esc(c.phone)}</td><td>${c.email ? esc(c.email) : '<span class="muted">—</span>'}</td>
+        <td style="text-align:right;white-space:nowrap"><button class="ghost small" data-edit="${c.id}">Edit</button> <button class="ghost small" data-del="${c.id}">Remove</button></td></tr>`).join('')}
+      </tbody></table>` : '<p class="empty">No work contacts yet. Add the numbers your staff should have — IT, their manager, support — and they appear in every managed phone\'s address book.</p>';
+  };
+  view.innerHTML = `${pageHead('Work contacts', 'Shared contacts pushed to every managed phone\'s address book', '<button class="primary" id="wc-add">Add contact</button>')}
+    <div class="notice info">These contacts are added to each phone automatically on its next check-in, in a "Work" set. Removing one here removes it from the phones too. The agent never reads staff members' own contacts.</div>
+    <div class="panel flush" id="wc-list"></div>`;
+  $('#wc-add').addEventListener('click', () => form(null));
+  await draw();
+  view.addEventListener('click', async e => {
+    const ed = e.target.closest('[data-edit]'), dl = e.target.closest('[data-del]');
+    if (ed) { const rows = await api('/api/work-contacts'); form(rows.find(c => c.id == ed.dataset.edit)); }
+    else if (dl) {
+      if (!await confirmDialog('Remove contact', 'Remove this contact from every managed phone?', 'Remove')) return;
+      try { await api(`/api/work-contacts/${dl.dataset.del}`, { method: 'DELETE' }); toast('Removed'); draw(); } catch (err) { fail(err); }
+    }
   });
 });
 
@@ -1246,7 +1362,7 @@ on('/devices/([0-9a-f-]+)', async (view, params, id) => {
       ${d.isDemo && can('devices.delete') ? `<div class="notice">This is a <b>demo</b> device — sample data, not a real phone. <button class="small danger" id="delete">Delete demo device</button></div>` : ''}
       ${!d.isDemo && !active && can('devices.delete') ? `<div class="notice">This device is ${esc(d.status.toLowerCase())} and no longer checks in. <button class="small danger" id="delete">Delete record</button></div>` : ''}
       ${d.policyError ? `<div class="notice">The device reported a policy problem: ${esc(d.policyError)}</div>` : ''}
-      <div class="tabs">${[['overview', 'Overview'], ['apps', `Apps${d.installedApps ? `<span>${d.installedApps.filter(a => !a.system).length}</span>` : ''}`], ['usage', 'Usage'], ['history', 'App history'], ['timeline', 'Timeline'], ['commands', 'Commands'], ['location', 'Location'], ['screen', 'Screen']].filter(([k]) => deviceTabOpen(k))
+      <div class="tabs">${[['overview', 'Overview'], ['apps', `Apps${d.installedApps ? `<span>${d.installedApps.filter(a => !a.system).length}</span>` : ''}`], ['usage', 'Usage'], ['data', 'Data'], ['history', 'App history'], ['timeline', 'Timeline'], ['commands', 'Commands'], ['location', 'Location'], ['screen', 'Screen']].filter(([k]) => deviceTabOpen(k))
         .map(([k, l]) => `<a href="#/devices/${id}?tab=${k}" class="${k === tab ? 'active' : ''}">${l}</a>`).join('')}</div>
       <div id="tab"></div>`;
     $$('[data-cmd]', view).forEach(b => b.addEventListener('click', () => sendCommand(d, b.dataset.cmd, draw)));
@@ -1658,6 +1774,39 @@ const TABS = {
       </div></div>
       <div id="usage-body"></div>`;
     $('#usage-days').addEventListener('change', e => { days = +e.target.value; render(); });
+    await render();
+  },
+
+  // Feature 3: mobile vs Wi-Fi data totals per day. Byte counts only — never which sites or any content.
+  async data(el, d) {
+    let days = 14;
+    const render = async () => {
+      const u = await api(`/api/devices/${d.id}/data-usage?days=${days}`);
+      if (!$('#data-body')) return;
+      const total = r => (r.mobileBytes || 0) + (r.wifiBytes || 0);
+      const dmax = u.perDay.reduce((m, p) => Math.max(m, total(p)), 0) || 1;
+      const dayLbl = s => new Date(s + 'T00:00:00').toLocaleDateString(undefined, { weekday: 'short', day: 'numeric' });
+      $('#data-body').innerHTML = u.perDay.length ? `
+        <div class="tiles">
+          <div class="tile"><div class="label">Mobile data (${u.days}d)</div><div class="value">${bytes(u.mobileBytes)}</div></div>
+          <div class="tile"><div class="label">Wi-Fi data (${u.days}d)</div><div class="value">${bytes(u.wifiBytes)}</div></div>
+          <div class="tile"><div class="label">Mobile daily average</div><div class="value">${bytes(Math.round(u.mobileBytes / u.days))}</div></div>
+        </div>
+        <div class="panel"><h2>Per day</h2>
+          <div class="usage-days">${u.perDay.map(p => {
+            const h = Math.max(4, total(p) * 100 / dmax), mobShare = total(p) ? (p.mobileBytes * 100 / total(p)) : 0;
+            return `<div class="uday"><div class="ubar data-bar" style="height:${h}%" title="${dayLbl(p.day)} · Mobile ${bytes(p.mobileBytes)}, Wi-Fi ${bytes(p.wifiBytes)}"><i class="mob" style="height:${mobShare}%"></i></div><span>${dayLbl(p.day)}</span></div>`;
+          }).join('')}</div>
+          <p class="legend"><span class="key mob"></span> Mobile <span class="key wifi"></span> Wi-Fi</p>
+        </div>`
+        : `<div class="panel"><div class="empty">No data usage recorded yet. The phone reports mobile and Wi-Fi totals on its next check-ins once <b>usage access</b> is granted to the agent.</div></div>`;
+    };
+    el.innerHTML = `<div class="panel flush"><div class="toolbar">
+        <select id="data-days">${[[7, 'Last 7 days'], [14, 'Last 14 days'], [30, 'Last 30 days']].map(([v, l]) => `<option value="${v}" ${v === days ? 'selected' : ''}>${l}</option>`).join('')}</select>
+        <span class="muted">How much data this phone used. Totals only — no sites or content.</span>
+      </div></div>
+      <div id="data-body"></div>`;
+    $('#data-days').addEventListener('change', e => { days = +e.target.value; render(); });
     await render();
   },
 

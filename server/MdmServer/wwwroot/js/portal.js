@@ -18,12 +18,14 @@ const ICONS = {
   mail: icon('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>')
 };
 // In the order to try them. "I found my phone" comes first when the phone is marked as lost.
+// Titles/descriptions/done-text are looked up by key so they follow the chosen language (Feature 13).
+const t = (k, ...a) => window.I18N.t(k, ...a);
 const ACTIONS = {
-  LOST_MODE_OFF: { icon: 'check', title: 'I found my phone', desc: 'Turns off lost mode', done: 'Lost mode is off', good: true },
-  RING: { icon: 'ring', title: 'Play a sound', desc: 'If it is nearby, even on silent', done: 'The phone rang' },
-  LOCATE: { icon: 'pin', title: 'Update location', desc: 'If you do not know where it is', done: 'Location updated' },
-  LOCK: { icon: 'lock', title: 'Lock the phone', desc: 'If someone else could use it', done: 'The phone is locked' },
-  LOST_MODE_ON: { icon: 'lost', title: 'Mark as lost', desc: 'If you cannot find it', done: 'The phone is marked as lost', warn: true }
+  LOST_MODE_OFF: { icon: 'check', key: 'act.lostOff', good: true },
+  RING: { icon: 'ring', key: 'act.ring' },
+  LOCATE: { icon: 'pin', key: 'act.locate' },
+  LOCK: { icon: 'lock', key: 'act.lock' },
+  LOST_MODE_ON: { icon: 'lost', key: 'act.lostOn', warn: true }
 };
 const CODE_LENGTH = 8;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -43,20 +45,19 @@ async function post(path, body) {
   let r;
   try {
     r = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-  } catch { throw new Error('No connection. Check your internet and try again.'); }
-  if (r.status === 429) throw Object.assign(new Error('Too many tries. Wait a minute and try again.'), { status: 429 });
+  } catch { throw new Error(t('err.noConn')); }
+  if (r.status === 429) throw Object.assign(new Error(t('err.tooMany')), { status: 429 });
   const data = await r.json().catch(() => null);
-  if (!r.ok || !data) throw Object.assign(new Error(data?.error || 'Something went wrong. Please try again.'), { status: r.status });
+  if (!r.ok || !data) throw Object.assign(new Error(data?.error || t('err.generic')), { status: r.status });
   return data;
 }
 
 function ago(iso) {
-  if (!iso) return 'never';
+  if (!iso) return t('ago.never');
   const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
-  const n = (v, unit) => `${v} ${unit}${v === 1 ? '' : 's'} ago`;
-  if (s < 60) return 'just now';
-  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
-  return s < 86400 ? n(Math.floor(s / 3600), 'hour') : n(Math.floor(s / 86400), 'day');
+  if (s < 60) return t('ago.justNow');
+  if (s < 3600) return t('ago.min', Math.floor(s / 60));
+  return s < 86400 ? t('ago.hours', Math.floor(s / 3600)) : t('ago.days', Math.floor(s / 86400));
 }
 const clock = iso => iso ? new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
 
@@ -70,9 +71,30 @@ $('#theme').addEventListener('click', () => {
   try { localStorage.setItem('mdm.theme', t); } catch { }
   drawTheme();
 });
-$('#signout').innerHTML = `${ICONS.out}<span>Sign out</span>`;
-$('#signout').setAttribute('aria-label', 'Sign out');
 $('#signout').addEventListener('click', () => { code = ''; showLogin(); });
+
+// Language switcher (Feature 13). Changing it re-renders the current view in the chosen language.
+const langSel = $('#lang');
+langSel.innerHTML = window.I18N.langs.map(([v, l]) => `<option value="${v}">${l}</option>`).join('');
+langSel.value = window.I18N.lang;
+langSel.addEventListener('change', () => window.I18N.set(langSel.value));
+
+// Fixed chrome that lives outside the main view (header labels, footer, title).
+function applyChrome() {
+  document.title = t('doc.title');
+  $('#signout').innerHTML = `${ICONS.out}<span>${esc(t('signout'))}</span>`;
+  $('#signout').setAttribute('aria-label', t('signout'));
+  langSel.setAttribute('aria-label', t('lang.label'));
+  const foot = document.querySelector('.p-foot');
+  if (foot) foot.textContent = t('foot');
+  const sub = document.querySelector('#brand small');
+  if (sub) sub.textContent = t('brand.sub');
+}
+
+window.I18N.onChange(() => {
+  applyChrome();
+  if (device) update(device); else showLogin();
+});
 
 async function loadBrand() {
   let b = {};
@@ -82,7 +104,7 @@ async function loadBrand() {
     document.documentElement.style.setProperty('--accent-soft', b.accent + '1f');
   }
   const mark = b.hasLogo ? `<img class="p-mark" src="/brand/logo?v=${encodeURIComponent(b.logoVersion || '')}" alt="">` : `<span class="p-mark">${ICONS.phone}</span>`;
-  $('#brand').innerHTML = `${mark}<div><b>${esc(b.name?.trim() || b.organizationName || 'Prime Shield')}</b><small>Find my phone</small></div>`;
+  $('#brand').innerHTML = `${mark}<div><b>${esc(b.name?.trim() || b.organizationName || 'Prime Shield')}</b><small>${esc(t('brand.sub'))}</small></div>`;
 }
 
 // ---- Enter the code ----
@@ -95,17 +117,17 @@ function showLogin(error) {
   $('#signout').hidden = true;
   view.innerHTML = `
     <div class="p-login"><form class="p-card" id="login">
-      <h1>Find your phone</h1>
-      <p class="lead">Ring it, see it on a map, or lock it.</p>
-      <label for="code">Access code</label>
+      <h1>${esc(t('login.title'))}</h1>
+      <p class="lead">${esc(t('login.lead'))}</p>
+      <label for="code">${esc(t('login.codeLabel'))}</label>
       <div class="p-code">
         <input id="code" type="text" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" aria-describedby="hint">
         <div class="p-boxes" aria-hidden="true">${'<span></span>'.repeat(CODE_LENGTH)}</div>
       </div>
-      <p class="hint" id="hint">8 letters and numbers. You can also paste it.</p>
+      <p class="hint" id="hint">${esc(t('login.hint'))}</p>
       <div role="alert">${error ? `<p class="p-err">${esc(error)}</p>` : ''}</div>
-      <button class="primary" id="go">Find my phone</button>
-      <p class="no-code"><b>Don't have a code?</b>Ask your IT team for one. They can give it to you by phone.</p>
+      <button class="primary" id="go">${esc(t('login.go'))}</button>
+      <p class="no-code"><b>${esc(t('login.noCodeTitle'))}</b>${esc(t('login.noCode'))}</p>
     </form></div>`;
   const input = $('#code'), boxes = [...view.querySelectorAll('.p-boxes span')];
   const draw = () => {
@@ -123,10 +145,10 @@ function showLogin(error) {
   input.focus();
   $('#login').addEventListener('submit', async e => {
     e.preventDefault();
-    if (code.length < CODE_LENGTH) return showLogin('Enter all 8 letters and numbers of your code.');
+    if (code.length < CODE_LENGTH) return showLogin(t('login.enterAll'));
     const go = $('#go'), mine = session;
     go.disabled = input.disabled = true;
-    go.textContent = 'Finding your phone…';
+    go.textContent = t('login.finding');
     try {
       const d = await post('/api/portal/device', { code });
       if (mine === session) showDevice(d);
@@ -165,30 +187,30 @@ function showDevice(d) {
 
 function update(d) {
   device = d;
-  $('#name').textContent = d.name || 'Your phone';
-  $('#seen').textContent = `Last seen ${ago(d.lastSeenAt)}`;
-  $('#pill').textContent = d.lostMode ? 'Lost' : d.online ? 'Online' : 'Offline';
+  $('#name').textContent = d.name || t('dev.yourPhone');
+  $('#seen').textContent = t('dev.lastSeen', ago(d.lastSeenAt));
+  $('#pill').textContent = d.lostMode ? t('pill.lost') : d.online ? t('pill.online') : t('pill.offline');
   $('#pill').className = 'p-pill ' + (d.lostMode ? 'lost' : d.online ? 'on' : '');
   const bat = d.batteryLevel;
   put($('#facts'), `
-    <div><span>Battery${d.charging ? ', charging' : ''}</span><b>${bat == null ? 'Unknown' : `${bat}%<i class="p-bat ${bat <= 20 ? 'low' : ''}"><i style="width:${Math.min(100, Math.max(0, bat))}%"></i></i>`}</b></div>
-    <div><span>Screen lock</span><b>${d.screenLock == null ? 'Unknown' : d.screenLock ? 'Set' : 'Not set'}</b></div>`);
+    <div><span>${esc(d.charging ? t('facts.batteryCharging') : t('facts.battery'))}</span><b>${bat == null ? esc(t('val.unknown')) : `${bat}%<i class="p-bat ${bat <= 20 ? 'low' : ''}"><i style="width:${Math.min(100, Math.max(0, bat))}%"></i></i>`}</b></div>
+    <div><span>${esc(t('facts.screenLock'))}</span><b>${d.screenLock == null ? esc(t('val.unknown')) : d.screenLock ? esc(t('val.set')) : esc(t('val.notSet'))}</b></div>`);
   put($('#notes'),
-    (d.active ? '' : `<div class="p-note off">${ICONS.lost}<div><b>This phone is no longer managed</b>Actions are not available for it.</div></div>`)
-    + (d.lostMode ? `<div class="p-note lost">${ICONS.lost}<div><b>This phone is marked as lost</b>It is locked and shows a message to whoever finds it.</div></div>` : '')
-    + (d.active && !d.online ? `<div class="p-note off">${ICONS.clock}<div><b>This phone is not connected right now</b>You can still send an action. It runs as soon as the phone is back online.</div></div>` : ''));
+    (d.active ? '' : `<div class="p-note off">${ICONS.lost}<div><b>${esc(t('note.notManagedTitle'))}</b>${esc(t('note.notManagedBody'))}</div></div>`)
+    + (d.lostMode ? `<div class="p-note lost">${ICONS.lost}<div><b>${esc(t('note.lostTitle'))}</b>${esc(t('note.lostBody'))}</div></div>` : '')
+    + (d.active && !d.online ? `<div class="p-note off">${ICONS.clock}<div><b>${esc(t('note.offlineTitle'))}</b>${esc(t('note.offlineBody'))}</div></div>` : ''));
   $('#acts').hidden = !d.actions.length;
-  put($('#acts'), '<h2>What do you want to do?</h2>' + Object.keys(ACTIONS).filter(t => d.actions.includes(t)).map(t => {
-    const a = ACTIONS[t];
-    return `<button type="button" class="p-act ${a.warn ? 'warn' : a.good ? 'good' : ''}" data-act="${t}"><span class="ic">${ICONS[a.icon]}</span><span class="tx"><b>${a.title}</b><small>${a.desc}</small></span>${ICONS.next}</button>`;
+  put($('#acts'), `<h2>${esc(t('acts.heading'))}</h2>` + Object.keys(ACTIONS).filter(type => d.actions.includes(type)).map(type => {
+    const a = ACTIONS[type];
+    return `<button type="button" class="p-act ${a.warn ? 'warn' : a.good ? 'good' : ''}" data-act="${type}"><span class="ic">${ICONS[a.icon]}</span><span class="tx"><b>${esc(t(a.key + '.title'))}</b><small>${esc(t(a.key + '.desc'))}</small></span>${ICONS.next}</button>`;
   }).join(''));
   drawSteps(d);
   $('#mapcard').hidden = !d.active;
   if (d.active) drawMap(d.location);
   const it = d.itContact || {}, tel = (it.phone || '').replace(/[^\d+]/g, '');
   $('#help').hidden = !tel && !it.email;
-  put($('#help'), `<div><h2>Need help?</h2><p>${it.name ? `Contact ${esc(it.name)}` : 'Contact your IT team'}</p></div><div class="btn-row">
-    ${tel ? `<a class="btn" href="tel:${esc(tel)}">${ICONS.call}Call</a>` : ''}${it.email ? `<a class="btn" href="mailto:${esc(encodeURIComponent(it.email).replace('%40', '@'))}">${ICONS.mail}Email</a>` : ''}</div>`);
+  put($('#help'), `<div><h2>${esc(t('help.heading'))}</h2><p>${it.name ? esc(t('help.contact', it.name)) : esc(t('help.contactIT'))}</p></div><div class="btn-row">
+    ${tel ? `<a class="btn" href="tel:${esc(tel)}">${ICONS.call}${esc(t('help.call'))}</a>` : ''}${it.email ? `<a class="btn" href="mailto:${esc(encodeURIComponent(it.email).replace('%40', '@'))}">${ICONS.mail}${esc(t('help.email'))}</a>` : ''}</div>`);
 }
 
 const isWaiting = a => a && (a.status === 'Pending' || a.status === 'Sent');
@@ -201,29 +223,29 @@ function drawSteps(d, error) {
   if (error) { put(el, `<p class="p-err" role="alert">${esc(error)}</p>`); return; }
   if (!recent) return;
   const step = (kind, title, note) => `<li><span class="p-dot ${kind}">${kind === 'wait' ? '' : kind === 'fail' ? ICONS.cross : ICONS.check}</span><div>${esc(title)}${note ? `<small>${esc(note)}</small>` : ''}</div></li>`;
-  let html = step('', 'Sent', clock(a.createdAt));
-  if (a.status === 'Cancelled') html += step('fail', 'Cancelled', 'Your IT team cancelled this');
-  else if (a.status === 'Pending') html += step('wait', 'Waiting for the phone', d.online ? 'Usually takes less than a minute' : 'It runs when the phone is back online');
+  let html = step('', t('steps.sent'), clock(a.createdAt));
+  if (a.status === 'Cancelled') html += step('fail', t('steps.cancelled'), t('steps.cancelledNote'));
+  else if (a.status === 'Pending') html += step('wait', t('steps.pending'), d.online ? t('steps.pendingOnline') : t('steps.pendingOffline'));
   else {
-    html += step('', 'Phone received it', clock(a.sentAt));
-    if (a.status === 'Sent') html += step('wait', 'Waiting for the phone to confirm', 'This can take a minute');
-    else if (a.status === 'Succeeded') html += step('', info.done, clock(a.completedAt));
-    else html += step('fail', "The phone couldn't do this", a.error || 'Please try again');
+    html += step('', t('steps.received'), clock(a.sentAt));
+    if (a.status === 'Sent') html += step('wait', t('steps.confirm'), t('steps.confirmNote'));
+    else if (a.status === 'Succeeded') html += step('', t(info.key + '.done'), clock(a.completedAt));
+    else html += step('fail', t('steps.failed'), a.error || t('steps.failedNote'));
   }
-  put(el, `<h2>${info.title}</h2><ol class="p-steps">${html}</ol>`);
+  put(el, `<h2>${esc(t(info.key + '.title'))}</h2><ol class="p-steps">${html}</ol>`);
 }
 
 function drawMap(loc) {
   if (!loc) {
     map?.remove();
     map = null;
-    put($('#map'), `<div class="p-nomap">${ICONS.pin}<b>No location yet</b>Tap "Update location" to find the phone.</div>`);
+    put($('#map'), `<div class="p-nomap">${ICONS.pin}<b>${esc(t('map.noLocTitle'))}</b>${esc(t('map.noLocBody'))}</div>`);
     put($('#where'), '');
     return;
   }
   const at = [loc.latitude, loc.longitude], acc = loc.accuracy > 0 ? Math.round(loc.accuracy) : null;
   const link = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(at.join(','))}`;
-  put($('#where'), `<div><h2>Last known location</h2><p>Updated ${ago(loc.at)}${acc ? `, accurate to about ${acc} m` : ''}</p></div><a class="btn" href="${esc(link)}" target="_blank" rel="noopener noreferrer">Open in Google Maps</a>`);
+  put($('#where'), `<div><h2>${esc(t('where.heading'))}</h2><p>${esc(t('where.updated', ago(loc.at)))}${acc ? esc(t('where.accurate', acc)) : ''}</p></div><a class="btn" href="${esc(link)}" target="_blank" rel="noopener noreferrer">${esc(t('where.openMaps'))}</a>`);
   if (typeof L === 'undefined') { $('#map').hidden = true; return; }
   if (!map) {
     put($('#map'), '');
@@ -266,7 +288,7 @@ async function refresh() {
     schedule();
   } catch (e) {
     if (mine !== session) return;
-    if (e.status === 404) return showLogin('This code no longer works. Ask your IT team for a new one.');
+    if (e.status === 404) return showLogin(t('login.badCode'));
     schedule(30000);
   }
 }
@@ -275,19 +297,19 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && de
 // ---- Actions ----
 function choose(type) {
   if (type === 'LOST_MODE_ON') {
-    ask(`<h2 id="dialog-title">Mark this phone as lost?</h2>
-      <p class="lead">It locks and shows this to whoever finds it.</p>
-      <label>Message on the phone<textarea name="message" maxlength="200" required>This phone is lost. Please call me to return it.</textarea></label>
-      <label>Number to call<input name="phone" type="tel" maxlength="25" autocomplete="tel" placeholder="Another phone you can answer"></label>`,
-      'Mark as lost', 'danger solid', type);
+    ask(`<h2 id="dialog-title">${esc(t('lost.title'))}</h2>
+      <p class="lead">${esc(t('lost.lead'))}</p>
+      <label>${esc(t('lost.msgLabel'))}<textarea name="message" maxlength="200" required>${esc(t('lost.msgDefault'))}</textarea></label>
+      <label>${esc(t('lost.phoneLabel'))}<input name="phone" type="tel" maxlength="25" autocomplete="tel" placeholder="${esc(t('lost.phonePlaceholder'))}"></label>`,
+      t('lost.confirm'), 'danger solid', type);
   } else if (type === 'LOST_MODE_OFF') {
-    ask(`<h2 id="dialog-title">Do you have your phone back?</h2>
-      <p class="lead">This turns off lost mode, so the phone can be used normally again.</p>`, 'Yes, turn it off', 'primary', type);
+    ask(`<h2 id="dialog-title">${esc(t('found.title'))}</h2>
+      <p class="lead">${esc(t('found.lead'))}</p>`, t('found.confirm'), 'primary', type);
   } else send({ type }).catch(e => { if (device) drawSteps(device, e.message); });
 }
 
 function ask(body, label, style, type) {
-  dialog.innerHTML = `<form>${body}<div role="alert"></div><div class="two"><button type="button" id="cancel">Cancel</button><button class="${style}">${label}</button></div></form>`;
+  dialog.innerHTML = `<form>${body}<div role="alert"></div><div class="two"><button type="button" id="cancel">${esc(t('dialog.cancel'))}</button><button class="${style}">${esc(label)}</button></div></form>`;
   const form = $('form', dialog);
   $('#cancel').addEventListener('click', () => dialog.close());
   form.addEventListener('submit', async e => {
@@ -318,5 +340,6 @@ async function send(body) {
 }
 
 drawTheme();
+applyChrome();
 loadBrand();
 showLogin();

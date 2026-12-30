@@ -20,6 +20,8 @@ public static class AgentApi
 
     public record AppUsageInfo(string Day, string PackageName, string? Label, long ForegroundSeconds, long? LastUsedMillis);
 
+    public record DataUsageInfo(string Day, long MobileBytes, long WifiBytes);
+
     public record CommandResult(long Id, string Status, string? Message);
 
     public record CheckInRequest(
@@ -30,7 +32,8 @@ public static class AgentApi
         string? KioskPackage, int AppliedPolicyVersion, string? PolicyError,
         List<AppInfo>? InstalledApps, LocationInfo? Location, List<CommandResult>? Results,
         bool? IsRooted = null, string? RootReason = null, string? SimInfo = null, string? SimFingerprint = null,
-        string? FcmToken = null, bool? LostMode = null, List<AppUsageInfo>? AppUsage = null);
+        string? FcmToken = null, bool? LostMode = null, List<AppUsageInfo>? AppUsage = null,
+        List<DataUsageInfo>? DataUsage = null);
 
     static async Task<Device?> Authenticate(HttpContext ctx, MdmDb db)
     {
@@ -212,6 +215,7 @@ public static class AgentApi
             }
 
             if (req.AppUsage is { Count: > 0 }) await ApplyUsage(db, device, req.AppUsage);
+            if (req.DataUsage is { Count: > 0 }) await ApplyDataUsage(db, device, req.DataUsage);
 
             if (req.Results != null) await ApplyResults(db, audit, device, req.Results);
 
@@ -287,6 +291,10 @@ public static class AgentApi
             live.Publish("device", new { id = device.Id }, device.Group);
             var fb = firebase.GetClientConfig();
 
+            // Feature 12: shared work contacts pushed to every managed phone's address book.
+            var workContacts = await db.WorkContacts.OrderBy(c => c.Sort).ThenBy(c => c.Name)
+                .Select(c => new { c.Name, c.Phone, c.Email, c.Title }).ToListAsync();
+
             // OTA self-update: tell the agent the checksum + version of the APK the console holds.
             // The agent downloads it only when the checksum changes, and installs only if its
             // versionCode is newer than what is running (so this can never downgrade a device).
@@ -322,6 +330,7 @@ public static class AgentApi
                         url = $"{baseUrl}/api/agent/apps/{a.Id}/download"
                     })
                 },
+                workContacts,
                 commands
             });
         }).RequireRateLimiting("agent");
@@ -409,6 +418,29 @@ public static class AgentApi
             return Results.Ok();
         });
 
+        // Feature 6: the device user asked for help from the agent app. Record the request and raise a
+        // warning alert so IT sees it. Never carries message content — just a short category and optional note.
+        g.MapPost("/help", async (HelpBody req, HttpContext ctx, MdmDb db, Alerts alerts, LiveHub live) =>
+        {
+            var device = await Authenticate(ctx, db);
+            if (device == null) return Results.Unauthorized();
+            var category = string.IsNullOrWhiteSpace(req.Category) ? "Help request" : req.Category.Trim();
+            if (category.Length > 120) category = category[..120];
+            var message = string.IsNullOrWhiteSpace(req.Message) ? null : req.Message.Trim();
+            if (message is { Length: > 1000 }) message = message[..1000];
+            db.HelpRequests.Add(new HelpRequest
+            {
+                DeviceId = device.Id, Category = category, Message = message,
+                DeviceName = device.Name, OwnerName = device.OwnerName, Group = device.Group
+            });
+            var who = string.IsNullOrEmpty(device.OwnerName) ? device.Name : device.OwnerName;
+            var note = message == null ? "" : $" \u201C{message}\u201D";
+            await alerts.Raise("warning", "Help requested", $"{who} asked for help from {device.Name}: {category}.{note}", device);
+            await db.SaveChangesAsync();
+            live.Publish("help", new { deviceId = device.Id }, device.Group);
+            return Results.Ok();
+        }).RequireRateLimiting("agent");
+
         // Lightweight provisioning breadcrumb. The agent hits this (fire-and-forget) at each setup
         // step so the server access log shows exactly how far QR enrollment got, even if the agent
         // later crashes. Anonymous and side-effect-free; the query string carries the detail.
@@ -424,6 +456,7 @@ public static class AgentApi
 
     public record AckRequest(long Id);
     public record SosRequest(LocationInfo? Location, string? Message);
+    public record HelpBody(string? Category, string? Message);
 
     /// <summary>Upserts the device's daily per-app foreground time. Each entry is the running total for that day, so we overwrite.</summary>
     static async Task ApplyUsage(MdmDb db, Device device, List<AppUsageInfo> usage)
@@ -450,6 +483,29 @@ public static class AgentApi
                     DeviceId = device.Id, Day = u.Day, PackageName = u.PackageName,
                     Label = u.Label, ForegroundSeconds = u.ForegroundSeconds, LastUsedAt = lastUsed
                 });
+            }
+        }
+    }
+
+    /// <summary>Upserts the device's daily mobile/Wi-Fi data totals (Feature 3). Each entry is the running total for that day.</summary>
+    static async Task ApplyDataUsage(MdmDb db, Device device, List<DataUsageInfo> usage)
+    {
+        var days = usage.Select(u => u.Day).Distinct().ToList();
+        var existing = await db.DataUsage
+            .Where(x => x.DeviceId == device.Id && days.Contains(x.Day))
+            .ToDictionaryAsync(x => x.Day);
+        foreach (var u in usage)
+        {
+            if (string.IsNullOrWhiteSpace(u.Day) || (u.MobileBytes <= 0 && u.WifiBytes <= 0)) continue;
+            if (existing.TryGetValue(u.Day, out var row))
+            {
+                row.MobileBytes = u.MobileBytes;
+                row.WifiBytes = u.WifiBytes;
+                row.UpdatedAt = DateTime.UtcNow;
+            }
+            else
+            {
+                db.DataUsage.Add(new DataUsageDay { DeviceId = device.Id, Day = u.Day, MobileBytes = u.MobileBytes, WifiBytes = u.WifiBytes });
             }
         }
     }
