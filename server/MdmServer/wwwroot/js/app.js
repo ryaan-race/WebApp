@@ -78,6 +78,8 @@ function ago(iso) {
 }
 const dt = iso => iso ? new Date(iso).toLocaleString() : '—';
 const dtDate = iso => iso ? new Date(iso).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : '—';
+const minToHHMM = m => `${String(Math.floor((m || 0) / 60)).padStart(2, '0')}:${String((m || 0) % 60).padStart(2, '0')}`;
+const hhmmToMin = v => { const [h, mi] = (v || '0:0').split(':').map(Number); return (h || 0) * 60 + (mi || 0); };
 const isoDate = iso => iso ? new Date(iso).toISOString().slice(0, 10) : '';
 /** Green/amber/expired badge for a warranty end date. */
 function warrantyBadge(iso) {
@@ -1808,6 +1810,16 @@ on('/policies/(new|\\d+)', async (view, params, id) => {
           ${num('checkInIntervalSeconds', 'Check-in every (seconds)', 'How fast commands reach the device. 60 is a good balance with battery.', 15, 3600)}
           <label class="check"><input type="checkbox" name="locationTracking" ${s.locationTracking ? 'checked' : ''} ${ro}><span>Track location<small>The device reports its location and Location is forced on.</small></span></label>
           ${num('locationIntervalMinutes', 'Location every (minutes)', '', 1, 1440)}
+          <label class="check"><input type="checkbox" name="workingHoursEnabled" ${s.workingHoursEnabled ? 'checked' : ''} ${ro}><span>Only track location during working hours<small>Outside these hours the phone stops reporting its location, so staff aren't tracked on their own time. On-demand Locate and lost mode still work.</small></span></label>
+          <div class="grid cols-2">
+            <label class="field"><span>Work starts</span><input type="time" name="workStart" value="${minToHHMM(s.workingHoursStart ?? 540)}" ${ro}></label>
+            <label class="field"><span>Work ends</span><input type="time" name="workEnd" value="${minToHHMM(s.workingHoursEnd ?? 1080)}" ${ro}></label>
+          </div>
+          <label class="field"><span>Working days</span><div class="day-row">${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d, i) =>
+            `<label class="daychk"><input type="checkbox" name="wday" value="${i}" ${(s.workingDays || [1, 2, 3, 4, 5]).includes(i) ? 'checked' : ''} ${ro}>${d}</label>`).join('')}</div></label>
+        </div>
+        <div class="panel" data-sec="theft"><h2>Theft protection</h2>
+          <label class="switch-row"><span><b>Auto-protect if the SIM is swapped</b><small>A swapped SIM is a strong sign a phone was taken. When this is on, the phone is automatically locked, put in lost mode and asked for its location, and IT gets a critical alert — instead of only a warning.</small></span><input type="checkbox" class="switch" name="theftProtection" ${s.theftProtection ? 'checked' : ''} ${ro}></label>
         </div>
         <div class="panel" data-sec="wifi"><h2>Wi-Fi networks</h2>
           <div id="wifi"></div>${allow('policies.manage', '<button type="button" class="small" id="addwifi">+ Add network</button>')}
@@ -1832,7 +1844,7 @@ on('/policies/(new|\\d+)', async (view, params, id) => {
           <div class="btn-row"><button type="button" id="discard">${isNew ? 'Cancel' : 'Discard'}</button><button type="button" class="primary" id="save">Save policy</button></div></div>`)}
     </div></form>`;
   const sections = sectionNav(view, [['general', 'General', ICONS.settings], ['passcode', 'Passcode', ICONS.lock], ['restrictions', 'Restrictions', ICONS.policies], ['apps', 'Apps and kiosk', ICONS.apps],
-    ['updates', 'System updates', ICONS.sync], ['reporting', 'Reporting', ICONS.geofence], ['wifi', 'Wi-Fi networks', ICONS.wifi], ['certs', 'Certificates and VPN', ICONS.key], ['web', 'Web filtering', ICONS.globe],
+    ['updates', 'System updates', ICONS.sync], ['reporting', 'Reporting', ICONS.geofence], ['theft', 'Theft protection', ICONS.alerts], ['wifi', 'Wi-Fi networks', ICONS.wifi], ['certs', 'Certificates and VPN', ICONS.key], ['web', 'Web filtering', ICONS.globe],
     ...(isNew ? [] : [['history', 'Change history', ICONS.schedule]])],
     params.get('s') || 'general', '/policies/' + id);
   const wifi = s.wifiNetworks.map(w => ({ ...w }));
@@ -1884,6 +1896,11 @@ on('/policies/(new|\\d+)', async (view, params, id) => {
     settings.agentPasscode = val('agentPasscode').trim() || null;
     settings.systemUpdatePolicy = val('systemUpdatePolicy');
     settings.locationTracking = chk('locationTracking');
+    settings.workingHoursEnabled = chk('workingHoursEnabled');
+    settings.workingHoursStart = hhmmToMin(val('workStart'));
+    settings.workingHoursEnd = hhmmToMin(val('workEnd'));
+    settings.workingDays = $$('input[name=wday]:checked', f).map(c => +c.value);
+    settings.theftProtection = chk('theftProtection');
     settings.lockScreenMessage = val('lockScreenMessage') || null;
     settings.kioskPackages = val('kioskPackages').split(/\s+/).map(x => x.trim()).filter(Boolean);
     settings.kioskPackage = settings.kioskPackages[0] || null;

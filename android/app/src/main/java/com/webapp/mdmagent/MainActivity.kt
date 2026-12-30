@@ -93,6 +93,7 @@ class MainActivity : Activity() {
         }
         val last = if (prefs.lastCheckIn > 0) DateFormat.getDateTimeInstance().format(Date(prefs.lastCheckIn)) else "never"
         card("Status", "$status\nLast contact: $last\nDevice name: ${prefs.deviceName ?: "—"}\nServer: ${prefs.serverUrl}")
+        addSosButton()
         prefs.policyError?.let { card("Policy notes", it) }
         prefs.kioskActive?.let { card("Kiosk mode", "Locked to $it") }
         if (!BatteryOpt.isExempt(this)) {
@@ -124,6 +125,38 @@ class MainActivity : Activity() {
                 }
             }
         })
+    }
+
+    /** Feature 14: a prominent SOS button. Two taps (to avoid accidents) send location to IT. */
+    private var sosArmed = false
+    private fun addSosButton() {
+        val btn = Button(this).apply {
+            text = "SOS — send my location to IT"
+            setTextColor(Color.WHITE)
+            background = GradientDrawable().apply { cornerRadius = dp(12).toFloat(); setColor(Color.rgb(200, 44, 44)) }
+            setPadding(dp(16), dp(18), dp(16), dp(18))
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) }
+        }
+        val hint = text("Press twice. This alerts IT and shares where this phone is now. It never locks or wipes the phone.", 13f)
+            .apply { setTextColor(Color.rgb(71, 84, 103)); setPadding(dp(4), 0, dp(4), dp(12)) }
+        btn.setOnClickListener {
+            if (!sosArmed) {
+                sosArmed = true
+                btn.text = "Tap again to confirm SOS"
+                btn.postDelayed({ if (sosArmed) { sosArmed = false; btn.text = "SOS — send my location to IT" } }, 5000)
+                return@setOnClickListener
+            }
+            sosArmed = false
+            btn.isEnabled = false; btn.text = "Sending…"
+            scope.launch {
+                val ok = withContext(Dispatchers.IO) { Sos.send(applicationContext, null) }
+                btn.isEnabled = true
+                btn.text = if (ok) "SOS sent — IT has been alerted" else "Couldn't send. Check the connection and retry."
+                btn.postDelayed({ btn.text = "SOS — send my location to IT" }, 6000)
+            }
+        }
+        root.addView(btn)
+        root.addView(hint)
     }
 
     private fun agentPasscode(prefs: Prefs): String? {

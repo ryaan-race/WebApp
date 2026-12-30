@@ -101,6 +101,8 @@ public class Device
     public string? SimFingerprint { get; set; }
     /// <summary>The SIM fingerprint accepted as normal (first one seen, or accepted by an admin).</summary>
     public string? SimBaseline { get; set; }
+    /// <summary>The SIM fingerprint theft protection last auto-acted on, so it fires once per new SIM (Feature 2).</summary>
+    public string? TheftProtectedSim { get; set; }
 
     // Lost mode
     public bool LostMode { get; set; }
