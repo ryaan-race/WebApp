@@ -415,10 +415,11 @@ const navVisible = k => !PAGE_PERM[k] || (PAGE_PERM[k] === 'admin' ? isAdmin() :
 const navGroups = () => NAV_GROUPS.map(([g, items]) => [g, items.filter(([k]) => navVisible(k))]).filter(([, items]) => items.length);
 
 function renderShell() {
+  document.body.classList.remove('drawer-open');
   const initial = esc((state.me.displayName || '?').trim().charAt(0).toUpperCase());
   const themeItem = (key, label, ic) => `<button type="button" data-theme-set="${key}">${ic}<span>${label}</span><i class="tick">${ICONS.check}</i></button>`;
   const alertCount = '<em class="count" data-alert-count hidden></em>';
-  $('#app').innerHTML = `<div class="shell">
+  $('#app').innerHTML = `<button type="button" class="skip-link" id="skip-link">Skip to content</button><div class="shell">
     <aside class="side" id="side">
       <div class="brand">${brandMark()}<div class="brand-txt">${esc(brandName())}<small id="org-name">${esc(state.org)}</small></div>
         <button class="icon-btn drawer-close" id="menu-close" aria-label="Close menu">${ICONS.close}</button></div>
@@ -428,8 +429,8 @@ function renderShell() {
     <div class="side-scrim" id="side-scrim"></div>
     <div class="content">
       <header class="topbar">
-        <button class="icon-btn" id="menu-btn" aria-label="Open menu" aria-expanded="false">${ICONS.menu}</button>
-        <button class="icon-btn" id="side-toggle">${ICONS.sidebar}</button>
+        <button class="icon-btn" id="menu-btn" aria-label="Open menu" aria-controls="side" aria-expanded="false">${ICONS.menu}</button>
+        <button class="icon-btn" id="side-toggle" aria-label="Sidebar" aria-controls="side">${ICONS.sidebar}</button>
         <a class="topbar-brand" href="#/overview">${brandMark('sm')}<span>${esc(brandName())}</span></a>
         <div class="crumbs" id="crumbs"></div>
         <button class="search-btn" id="search-btn">${ICONS.search}<span>Search devices and pages</span><kbd>${/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ K' : 'Ctrl K'}</kbd></button>
@@ -444,16 +445,35 @@ function renderShell() {
           <button type="button" id="user-tour">${ICONS.support}<span>Take a tour</span></button>
           <button type="button" id="logout">${ICONS.logout}<span>Sign out</span></button>`)}
       </header>
-      <main class="main" id="view"></main>
+      <main class="main" id="view" tabindex="-1"></main>
     </div>
     <nav class="tabbar" aria-label="Shortcuts">${[['overview', 'Overview'], ['devices', 'Devices'], ['map', 'Map'], ['alerts', 'Alerts']].filter(([k]) => navVisible(k)).map(([k, l]) =>
-      `<a href="#/${k}" data-tab="${k}">${ICONS[navIcon[k]]}<span>${l}</span>${k === 'alerts' ? alertCount : ''}</a>`).join('')}<button type="button" id="tab-more">${ICONS.more}<span>More</span></button></nav>
+      `<a href="#/${k}" data-tab="${k}">${ICONS[navIcon[k]]}<span>${l}</span>${k === 'alerts' ? alertCount : ''}</a>`).join('')}<button type="button" id="tab-more" aria-controls="side" aria-expanded="false">${ICONS.more}<span>More</span></button></nav>
   </div>`;
   $('#menu-btn').addEventListener('click', () => setDrawer(true));
   $('#tab-more').addEventListener('click', () => setDrawer(true));
   $('#menu-close').addEventListener('click', () => setDrawer(false));
   $('#side-scrim').addEventListener('click', () => setDrawer(false));
-  $('.nav').addEventListener('click', e => { if (e.target.closest('a')) setDrawer(false); });
+  $('.nav').addEventListener('click', e => {
+    const a = e.target.closest('a');
+    if (!a || !drawerOpen() || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    // Take the place of the menu's own history entry, so Back returns to the page before.
+    e.preventDefault();
+    const same = a.hash === location.hash;
+    setDrawer(false, same);
+    if (!same) location.replace(a.href);
+  });
+  // Swipe left to close the menu.
+  let touch = null;
+  for (const el of [$('#side'), $('#side-scrim')]) {
+    el.addEventListener('touchstart', e => { touch = e.touches.length === 1 ? [e.touches[0].clientX, e.touches[0].clientY] : null; }, { passive: true });
+    el.addEventListener('touchend', e => {
+      if (!touch) return;
+      const dx = e.changedTouches[0].clientX - touch[0], dy = e.changedTouches[0].clientY - touch[1]; touch = null;
+      if (dx < -60 && Math.abs(dy) < 50) setDrawer(false);
+    }, { passive: true });
+  }
+  $('#skip-link').addEventListener('click', () => $('#view').focus());
   $('#side-toggle').addEventListener('click', () => setSideHidden(!document.body.classList.contains('side-hidden')));
   $('#search-btn').addEventListener('click', openSearch);
   $('#user-tour').addEventListener('click', () => startTour());
@@ -465,16 +485,47 @@ function renderShell() {
   refreshAlertCount();
   maybeAutoTour();
 }
-function setDrawer(open) {
+const drawerOpen = () => document.body.classList.contains('drawer-open');
+let drawerOpener = null;
+/** Opens or closes the menu on phones and tablets. While it is open, only the menu can be used. */
+function setDrawer(open, goBack = true) {
+  const side = $('#side'); if (!side || open === drawerOpen()) return;
+  if (open) drawerOpener = document.activeElement;
   document.body.classList.toggle('drawer-open', open);
-  const b = $('#menu-btn'); if (b) b.setAttribute('aria-expanded', String(open));
+  for (const b of [$('#menu-btn'), $('#tab-more')]) b.setAttribute('aria-expanded', String(open));
+  for (const el of [$('.content'), $('.tabbar'), $('#skip-link')]) el.inert = open;
+  if (open) {
+    side.setAttribute('role', 'dialog'); side.setAttribute('aria-modal', 'true'); side.setAttribute('aria-label', 'Menu');
+    // The phone's Back button then closes the menu instead of leaving the page.
+    history.pushState({ drawer: true }, '');
+    showActiveNav();
+    $('#menu-close').focus({ preventScroll: true });
+  } else {
+    for (const a of ['role', 'aria-modal', 'aria-label']) side.removeAttribute(a);
+    if (goBack && history.state && history.state.drawer) history.back();
+    if (drawerOpener && drawerOpener.isConnected) drawerOpener.focus({ preventScroll: true });
+    drawerOpener = null;
+  }
+}
+window.addEventListener('popstate', () => setDrawer(false, false));
+// Turning a tablet can switch to the desktop layout, which has no separate menu.
+window.matchMedia('(max-width: 960px)').addEventListener('change', e => { if (!e.matches) setDrawer(false); });
+/** Scrolls the sidebar, not the page, so that the current page's item is visible. */
+function showActiveNav() {
+  const side = $('#side'), a = $('.nav a.active'); if (!a || !a.offsetHeight) return;
+  const s = side.getBoundingClientRect(), r = a.getBoundingClientRect();
+  if (r.top < s.top + 76 || r.bottom > s.bottom - 36) side.scrollTop += r.top - s.top - (s.height - r.height) / 2;
 }
 /** Full show/hide of the sidebar on desktop, remembered in this browser. */
 function setSideHidden(h) {
   document.body.classList.toggle('side-hidden', h);
   try { localStorage.setItem('mdm.sideHidden', h ? '1' : '0'); } catch { }
-  const t = $('#side-toggle'), label = h ? 'Show sidebar' : 'Hide sidebar';
-  if (t) { t.setAttribute('aria-label', label); t.title = label + ' (Ctrl+B)'; }
+  const t = $('#side-toggle'); if (!t) return;
+  t.setAttribute('aria-expanded', String(!h));
+  t.title = `${h ? 'Show' : 'Hide'} sidebar (${/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ B' : 'Ctrl+B'})`;
+  if (h && $('#side').contains(document.activeElement)) t.focus();
+  if (!h) showActiveNav();
+  window.dispatchEvent(new Event('resize')); // maps on the page fill the new width
 }
 // Keyboard shortcuts. Registered once, because renderShell runs again after branding changes.
 window.addEventListener('keydown', e => {
@@ -484,9 +535,9 @@ window.addEventListener('keydown', e => {
   const key = e.key.toLowerCase();
   if (key === 'k') { e.preventDefault(); if (!$('#modal-root').innerHTML) openSearch(); return; }
   const el = e.target;
-  if (key !== 'b' || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName || '') || el.isContentEditable) return;
+  if (key !== 'b' || $('#modal-root').innerHTML || $('#search-pop') || $('.tour') || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName || '') || el.isContentEditable) return;
   e.preventDefault();
-  if (window.matchMedia('(max-width: 960px)').matches) setDrawer(!document.body.classList.contains('drawer-open'));
+  if (window.matchMedia('(max-width: 960px)').matches) setDrawer(!drawerOpen());
   else setSideHidden(!document.body.classList.contains('side-hidden'));
 });
 /** Where you are, in the top bar. `parent` is [label, href]. */
@@ -590,6 +641,7 @@ async function route() {
   const params = new URLSearchParams(query || '');
   const section = path.split('/')[1];
   $$('.nav a').forEach(a => { const on = a.dataset.nav === section; a.classList.toggle('active', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+  showActiveNav();
   const tabs = $$('.tabbar a'); tabs.forEach(a => a.classList.toggle('active', a.dataset.tab === section));
   $('#tab-more') && $('#tab-more').classList.toggle('active', !tabs.some(a => a.classList.contains('active')));
   for (const [g, items] of NAV_GROUPS) for (const [k, l] of items) if (k === section) setCrumbs([g], l);
@@ -2165,9 +2217,10 @@ on('/broadcast', async view => {
     t = setTimeout(async () => {
       try {
         const r = await api('/api/commands/broadcast/preview', { method: 'POST', body: { ...target(), type: f.cmd.value } });
+        if (!$('#bcprev', view)) return; // the page was left meanwhile
         $('#bcprev', view).textContent = `${r.count} device${r.count === 1 ? '' : 's'} will receive this`;
         $('#bcprev', view).classList.toggle('bad', r.count === 0);
-      } catch (e) { $('#bcprev', view).textContent = (e && e.message) || 'Pick a target'; $('#bcprev', view).classList.add('bad'); }
+      } catch (e) { if (!$('#bcprev', view)) return; $('#bcprev', view).textContent = (e && e.message) || 'Pick a target'; $('#bcprev', view).classList.add('bad'); }
     }, 200);
   };
   ['change', 'input'].forEach(ev => f.addEventListener(ev, () => { sync(); preview(); }));
@@ -3089,13 +3142,16 @@ function startTour(steps = TOUR_STEPS) {
   if (!steps.length) return;
   let i = 0;
   const mobile = window.innerWidth <= 960;
+  // The tour points at menu items, so a hidden sidebar is shown until it ends.
+  const wasHidden = !mobile && document.body.classList.contains('side-hidden');
+  if (wasHidden) document.body.classList.remove('side-hidden');
   const root = document.createElement('div');
   root.className = 'tour';
   root.innerHTML = `<div class="tour-scrim"></div><div class="tour-ring" hidden></div><div class="tour-pop"></div>`;
   document.body.appendChild(root);
   const ring = $('.tour-ring', root), pop = $('.tour-pop', root), scrim = $('.tour-scrim', root);
   const onKey = e => { if (e.key === 'Escape') end(); if (e.key === 'ArrowRight') next(); };
-  const end = () => { root.remove(); if (mobile) document.body.classList.remove('drawer-open'); window.removeEventListener('keydown', onKey); try { localStorage.setItem('mdm.tourDone', '1'); } catch { } };
+  const end = () => { root.remove(); if (wasHidden) document.body.classList.add('side-hidden'); if (mobile) document.body.classList.remove('drawer-open'); window.removeEventListener('keydown', onKey); try { localStorage.setItem('mdm.tourDone', '1'); } catch { } };
   const next = () => { if (i >= steps.length - 1) end(); else { i++; show(); } };
   const show = () => {
     const s = steps[i];
