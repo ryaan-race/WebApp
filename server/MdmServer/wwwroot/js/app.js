@@ -199,6 +199,7 @@ const ICONS = {
   alerts: icon('<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/>'),
   settings: icon('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'),
   menu: icon('<path d="M3 6h18M3 12h18M3 18h18"/>'),
+  back: icon('<path d="m15 18-6-6 6-6"/>'),
   close: icon('<path d="M18 6L6 18M6 6l12 12"/>'),
   geofence: icon('<path d="M12 21s-6-5.3-6-10a6 6 0 1 1 12 0c0 4.7-6 10-6 10z"/><circle cx="12" cy="11" r="2.2"/>'),
   groups: icon('<path d="M12 2l9 5-9 5-9-5 9-5z"/><path d="M3 12l9 5 9-5"/><path d="M3 17l9 5 9-5"/>'),
@@ -355,7 +356,7 @@ function sectionNav(view, sections, current, basePath) {
     const act = $('button.active', nav);
     if (act && nav.scrollWidth > nav.clientWidth) nav.scrollLeft = act.offsetLeft - 14;
     // replaceState does not fire hashchange, so unsaved edits in other sections survive.
-    if (remember) history.replaceState(null, '', `#${basePath}?s=${key}`);
+    if (remember) history.replaceState(history.state, '', `#${basePath}?s=${key}`);
   };
   nav.innerHTML = sections.map(([k, label, ic]) => `<button type="button" data-go="${k}">${ic}<span>${label}</span><em hidden></em></button>`).join('');
   $$('button', nav).forEach(b => { badge[b.dataset.go] = $('em', b); b.addEventListener('click', () => show(b.dataset.go)); });
@@ -431,6 +432,7 @@ function renderShell() {
       <header class="topbar">
         <button class="icon-btn" id="menu-btn" aria-label="Open menu" aria-controls="side" aria-expanded="false">${ICONS.menu}</button>
         <button class="icon-btn" id="side-toggle" aria-label="Sidebar" aria-controls="side">${ICONS.sidebar}</button>
+        <button type="button" class="back-btn" id="back-btn" hidden>${ICONS.back}<span class="back-word">Back</span><span class="back-to"></span></button>
         <a class="topbar-brand" href="#/overview">${brandMark('sm')}<span>${esc(brandName())}</span></a>
         <div class="crumbs" id="crumbs"></div>
         <button class="search-btn" id="search-btn">${ICONS.search}<span>Search devices and pages</span><kbd>${/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ K' : 'Ctrl K'}</kbd></button>
@@ -450,6 +452,7 @@ function renderShell() {
     <nav class="tabbar" aria-label="Shortcuts">${[['overview', 'Overview'], ['devices', 'Devices'], ['map', 'Map'], ['alerts', 'Alerts']].filter(([k]) => navVisible(k)).map(([k, l]) =>
       `<a href="#/${k}" data-tab="${k}">${ICONS[navIcon[k]]}<span>${l}</span>${k === 'alerts' ? alertCount : ''}</a>`).join('')}<button type="button" id="tab-more" aria-controls="side" aria-expanded="false">${ICONS.more}<span>More</span></button></nav>
   </div>`;
+  $('#back-btn').addEventListener('click', goBack);
   $('#menu-btn').addEventListener('click', () => setDrawer(true));
   $('#tab-more').addEventListener('click', () => setDrawer(true));
   $('#menu-close').addEventListener('click', () => setDrawer(false));
@@ -628,6 +631,54 @@ async function refreshAlertCount() {
   } catch { }
 }
 
+// ---------- back button ----------
+// Each history entry carries its position (history.state.i); `trail` holds the page at each position.
+let trail = [], trailPos = -1, edited = false;
+try { trail = JSON.parse(sessionStorage.getItem('mdm.trail')) || []; } catch { }
+if (!Array.isArray(trail) || trail.length > history.length) trail = [];
+trailPos = trail.length - 1;
+const pathOf = h => h.split('?')[0], sectionOf = h => h.split('/')[1].split('?')[0];
+const isSubpage = h => pathOf(h).split('/').length > 2;
+
+/** The page the back button opens: the one before this in the console, or else the page above it. */
+function backTarget() {
+  const here = trail[trailPos];
+  for (let i = trailPos - 1; i >= 0; i--) {
+    const h = trail[i];
+    if (pathOf(h) === pathOf(here) || pathOf(h).endsWith('/new')) continue;
+    // From a list, do not step back into its own detail pages: they may be finished or deleted.
+    if (!isSubpage(here) && sectionOf(h) === sectionOf(here)) continue;
+    return { hash: h, steps: i - trailPos };
+  }
+  const up = !isSubpage(here) ? '/overview' : here.startsWith('/access/plan/') ? '/access?s=plans' : '/' + sectionOf(here);
+  return { hash: up, steps: 0 };
+}
+function trackPage(hash) {
+  edited = false;
+  if (!drawerOpen()) {
+    const i = history.state && history.state.i;
+    if (Number.isInteger(i)) trailPos = i;
+    else { trailPos++; trail.length = trailPos; history.replaceState({ i: trailPos }, ''); }
+    trail[trailPos] = hash;
+    try { sessionStorage.setItem('mdm.trail', JSON.stringify(trail)); } catch { }
+  }
+  const b = $('#back-btn'), show = sectionOf(hash) !== 'overview';
+  b.hidden = !show; document.body.classList.toggle('has-back', show);
+  if (!show) return;
+  const to = backTarget().hash, key = sectionOf(to);
+  const page = isSubpage(to) ? { devices: 'Device', policies: 'Policy' }[key] : null;
+  const label = page || (NAV_GROUPS.flatMap(g => g[1]).find(([k]) => k === key) || [])[1] || 'Overview';
+  $('.back-to', b).textContent = label;
+  b.title = `Back to ${label}`; b.setAttribute('aria-label', b.title);
+}
+async function goBack() {
+  if (edited && !await confirmDialog('Leave without saving?', 'Your changes on this page will be lost.', 'Leave page', true)) return;
+  const t = backTarget();
+  if (t.steps) history.go(t.steps); else go(t.hash);
+}
+// Policies, access plans and users are edited in place, so ask before leaving a changed form.
+document.addEventListener('input', e => { if (/^#\/(policies|access)\/./.test(location.hash) && e.target.closest('#view')) edited = true; });
+
 // ---------- router ----------
 const routes = [];
 const on = (pattern, fn) => routes.push([new RegExp('^' + pattern + '$'), fn]);
@@ -645,6 +696,7 @@ async function route() {
   const tabs = $$('.tabbar a'); tabs.forEach(a => a.classList.toggle('active', a.dataset.tab === section));
   $('#tab-more') && $('#tab-more').classList.toggle('active', !tabs.some(a => a.classList.contains('active')));
   for (const [g, items] of NAV_GROUPS) for (const [k, l] of items) if (k === section) setCrumbs([g], l);
+  trackPage(hash);
   if (!navVisible(section)) { $('#view').innerHTML = '<div class="panel empty">You do not have access to this page. Ask an admin if you need it.</div>'; return; }
   for (const [re, fn] of routes) {
     const m = path.match(re);
@@ -967,7 +1019,7 @@ on('/devices', async (view, params) => {
   $('#status').addEventListener('click', e => {
     const b = e.target.closest('[data-status]'); if (!b) return;
     status = b.dataset.status;
-    history.replaceState(null, '', '#/devices' + (status ? '?status=' + status : ''));
+    history.replaceState(history.state, '', '#/devices' + (status ? '?status=' + status : ''));
     load().catch(fail);
   });
   $('#group').addEventListener('change', load);
@@ -1111,7 +1163,6 @@ on('/devices/([0-9a-f-]+)', async (view, params, id) => {
       ${(d.kioskPackage ? cmd('KIOSK_OFF', 'system', 'Exit kiosk') : cmd('KIOSK_ON', 'system', 'Kiosk mode…'))}
       ${d.lostMode ? '' : cmd('LOST_MODE_ON', 'geofence', 'Lost mode…', 'danger sm-only')}${(`${cmd('RETIRE', 'close', 'Remove management', 'danger sm-only')}${cmd('WIPE', 'root', 'Factory reset', 'danger sm-only')}`)}`;
     view.innerHTML = `
-      <div class="crumb"><a href="#/devices">‹ Devices</a></div>
       <div class="panel dev-head">
         <div class="dev-id"><span class="dev-ic">${ICONS.devices}</span>
           <div class="dev-name"><h1>${esc(d.name)} ${d.isDemo ? '<span class="badge" title="Sample device, not a real phone">Demo</span>' : ''}</h1>
@@ -1566,7 +1617,6 @@ on('/policies/(new|\\d+)', async (view, params, id) => {
   const title = isNew ? 'New policy' : policy.name;
   setCrumbs(['Policies', '#/policies'], title);
   view.innerHTML = `
-    <div class="crumb"><a href="#/policies">‹ Policies</a></div>
     ${pageHead(esc(title), isNew ? 'Name it, choose the rules, then save.' : `Version ${policy.version} · ${policy.deviceCount} device${policy.deviceCount === 1 ? '' : 's'}`, allow('policies.manage', !isNew && !policy.isDefault ? '<button class="danger" id="del">Delete</button>' : ''))}
     <form id="pf" class="split">
     <div class="sec-nav" role="group" aria-label="Policy sections"></div>
@@ -2649,7 +2699,7 @@ on('/app-events', async (view, params) => {
 
 // ---------- settings ----------
 on('/settings', async (view, params) => {
-  if (params.get('s') === 'users') return go('/access');
+  if (params.get('s') === 'users') return location.replace('#/access');
   const [s, he, apiKeys] = await Promise.all([api('/api/settings'), isAdmin() ? api('/api/health-report/settings') : Promise.resolve(null), isAdmin() ? api('/api/api-keys') : Promise.resolve(null)]);
   const ro = isAdmin() ? '' : 'disabled';
   const fb = s.firebase;
@@ -2982,8 +3032,7 @@ on('/access/plan/(new|\\d+|Admin|Helpdesk|Viewer)', async (view, params, id) => 
   if (!plan) { view.innerHTML = '<div class="panel empty">That plan no longer exists.</div>'; return; }
   const ro = plan.role ? 'disabled' : '', chosen = new Set(plan.permissions);
   setCrumbs(['Users and access', '#/access?s=plans'], isNew ? 'New plan' : plan.name);
-  view.innerHTML = `<div class="crumb"><a href="#/access?s=plans">‹ Access plans</a></div>
-    ${pageHead(esc(isNew ? 'New access plan' : plan.name), ro ? 'A built-in plan cannot be changed. Make a copy to adjust it.' : isNew ? 'Name it, tick what it allows, then save.' : `${plural(plan.userCount, 'user')} on this plan. Changes reach them at once.`,
+  view.innerHTML = `${pageHead(esc(isNew ? 'New access plan' : plan.name), ro ? 'A built-in plan cannot be changed. Make a copy to adjust it.' : isNew ? 'Name it, tick what it allows, then save.' : `${plural(plan.userCount, 'user')} on this plan. Changes reach them at once.`,
       plan.role && plan.role !== 'Admin' ? `<a class="btn primary" href="#/access/plan/new?from=${plan.role}">Make a copy</a>` : !isNew && !ro ? '<button class="danger" id="del">Delete</button>' : '')}
     <form id="planf">
       ${formStep(1, 'Plan details', 'A clear name helps you pick the right plan later.', `<div class="grid cols-2">
@@ -3034,8 +3083,7 @@ on('/access/user/(new|\\d+)', async (view, params, id) => {
   const keys = v => cat.map(p => p.key).filter(k => rule[k] === v);
   const planValue = u.accessPlanId ? String(u.accessPlanId) : u.role;
   setCrumbs(['Users and access', '#/access'], isNew ? 'New user' : u.displayName);
-  view.innerHTML = `<div class="crumb"><a href="#/access">‹ Users</a></div>
-    ${pageHead(esc(isNew ? 'New user' : u.displayName), isNew ? 'Create the account, then choose what this person can do.' : `${esc(u.username)} · last sign-in ${ago(u.lastLoginAt).toLowerCase()}`, isNew || me ? '' : '<button class="danger" id="del">Remove user</button>')}
+  view.innerHTML = `${pageHead(esc(isNew ? 'New user' : u.displayName), isNew ? 'Create the account, then choose what this person can do.' : `${esc(u.username)} · last sign-in ${ago(u.lastLoginAt).toLowerCase()}`, isNew || me ? '' : '<button class="danger" id="del">Remove user</button>')}
     <form id="userf" class="user-form"><div class="user-steps">
       ${formStep(1, 'Account', isNew ? 'The name and password this person signs in with.' : 'Name, email and password.', `<div class="grid ${isNew ? 'cols-2' : 'cols-3'}">
         ${isNew ? '<label class="field"><span>Username</span><input name="username" required minlength="3" autocomplete="off"><small>At least 3 characters.</small></label>' : ''}
