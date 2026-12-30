@@ -10,10 +10,11 @@ namespace MdmServer.Api;
 public static class DevicesApi
 {
     public record UpdateDeviceRequest(string? Name, string? Group, string? Notes, int? PolicyId, bool ClearPolicy = false,
-        string? Tags = null, string? OwnerName = null, string? OwnerEmail = null);
-    public record CommandRequest(string Type, JsonObject? Payload);
+        string? Tags = null, string? OwnerName = null, string? OwnerEmail = null,
+        string? AssetTag = null, string? PurchaseDate = null, string? PurchasePrice = null, string? WarrantyUntil = null, string? IssueCondition = null);
+    public record CommandRequest(string Type, JsonObject? Payload, string? Reason = null);
     public record BulkCommandRequest(List<Guid> DeviceIds, string Type, JsonObject? Payload);
-    public record BroadcastRequest(string TargetType, string? TargetValue, string? Type, JsonObject? Payload);
+    public record BroadcastRequest(string TargetType, string? TargetValue, string? Type, JsonObject? Payload, string? Reason = null);
 
     public static bool IsOnline(Device d) =>
         d.LastSeenAt.HasValue &&
@@ -68,8 +69,14 @@ public static class DevicesApi
         d.LostMode, d.LostModeMessage, d.LostModePhone, d.LostModeSince, PushEnabled = d.FcmToken != null, d.FcmTokenAt,
         // The code lets its holder lock and ring the phone, so only people who may hand it out see it.
         PortalCode = user.Can(Permissions.Portal) ? d.PortalCode : null, d.IsDemo,
+        d.AssetTag, d.PurchaseDate, d.PurchasePrice, d.WarrantyUntil, d.AssignedSince, d.IssueCondition,
         InstalledApps = string.IsNullOrEmpty(d.InstalledAppsJson) || !user.Can(Permissions.Activity) ? null : JsonNode.Parse(d.InstalledAppsJson)
     };
+
+    /// <summary>Parses a yyyy-MM-dd date from the console (date input). Blank clears it.</summary>
+    static DateTime? ParseDate(string? s) =>
+        string.IsNullOrWhiteSpace(s) ? null : DateTime.TryParse(s, System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.AssumeUniversal | System.Globalization.DateTimeStyles.AdjustToUniversal, out var dt) ? dt : null;
 
     /// <summary>One command for the console. A new passcode is never sent back, and a located position needs the location permission.</summary>
     public static object ToDto(Command c, ClaimsPrincipal user) => new
@@ -299,7 +306,7 @@ public static class DevicesApi
             var movesPolicy = req.ClearPolicy ? d.PolicyId != null : req.PolicyId.HasValue && req.PolicyId != d.PolicyId;
             if (movesPolicy && !user.Can(Permissions.PoliciesAssign))
                 return Results.Json(new { error = "You are not allowed to change a device's policy." }, statusCode: 403);
-            if (!user.Can(Permissions.DevicesEdit) && (req.Name ?? req.Group ?? req.Notes ?? req.Tags ?? req.OwnerName ?? req.OwnerEmail) != null)
+            if (!user.Can(Permissions.DevicesEdit) && (req.Name ?? req.Group ?? req.Notes ?? req.Tags ?? req.OwnerName ?? req.OwnerEmail ?? req.AssetTag ?? req.PurchaseDate ?? req.PurchasePrice ?? req.WarrantyUntil ?? req.IssueCondition) != null)
                 return Results.Json(new { error = "You are not allowed to edit devices." }, statusCode: 403);
             if (req.Group != null && !user.CanSeeGroup(req.Group.Trim() == "" ? null : req.Group.Trim()))
                 return Results.BadRequest(new { error = "You can only move devices into your own groups." });
@@ -311,6 +318,11 @@ public static class DevicesApi
             var owner = (d.OwnerName, d.OwnerEmail);
             if (req.OwnerName != null) d.OwnerName = req.OwnerName.Trim() == "" ? null : req.OwnerName.Trim();
             if (req.OwnerEmail != null) d.OwnerEmail = req.OwnerEmail.Trim() == "" ? null : req.OwnerEmail.Trim();
+            if (req.AssetTag != null) d.AssetTag = req.AssetTag.Trim() == "" ? null : req.AssetTag.Trim();
+            if (req.PurchasePrice != null) d.PurchasePrice = req.PurchasePrice.Trim() == "" ? null : req.PurchasePrice.Trim();
+            if (req.IssueCondition != null) d.IssueCondition = req.IssueCondition.Trim() == "" ? null : req.IssueCondition.Trim();
+            if (req.PurchaseDate != null) d.PurchaseDate = ParseDate(req.PurchaseDate);
+            if (req.WarrantyUntil != null) d.WarrantyUntil = ParseDate(req.WarrantyUntil);
             if (req.ClearPolicy) d.PolicyId = null;
             else if (req.PolicyId.HasValue)
             {
@@ -451,6 +463,14 @@ public static class DevicesApi
             var d = await db.Devices.FindAsync(id);
             if (!user.CanAccess(d)) return Results.NotFound();
             if (!user.MaySend(req.Type ?? "")) return Results.Json(new { error = "You are not allowed to send that command." }, statusCode: 403);
+            if (Approvals.Needs(req.Type ?? "") && await Approvals.Enabled(db))
+            {
+                var pa = Approvals.QueueCommand(db, d!, req.Type!, req.Payload, req.Reason, user.UserName());
+                audit.Log("approval.requested", d!.Name, req.Type);
+                await db.SaveChangesAsync();
+                live.Publish("approval", new { id = pa.Id }, null);
+                return Results.Ok(new { pending = true, approvalId = pa.Id });
+            }
             var (cmd, error) = await CreateCommand(db, d!, req.Type!, req.Payload, user.UserName());
             if (error != null) return Results.BadRequest(new { error });
             audit.Log($"command.{req.Type!.ToLowerInvariant()}", d!.Name, Redact(req.Payload));
@@ -494,6 +514,14 @@ public static class DevicesApi
             var (devices, label, error) = await ResolveBroadcast(db, user, req);
             if (error != null) return Results.BadRequest(new { error });
             if (devices.Count == 0) return Results.BadRequest(new { error = "No active devices match that target." });
+            if (await Approvals.Enabled(db))
+            {
+                var pa = Approvals.QueueBroadcast(db, req, $"{label}: {devices.Count} device{(devices.Count == 1 ? "" : "s")}", req.Reason, user.UserName());
+                audit.Log("approval.requested", $"broadcast {label}", req.Type);
+                await db.SaveChangesAsync();
+                live.Publish("approval", new { id = pa.Id }, null);
+                return Results.Ok(new { pending = true, approvalId = pa.Id, target = label });
+            }
             foreach (var d in devices)
             {
                 var (_, cmdErr) = await CreateCommand(db, d, req.Type!, req.Payload, user.UserName());

@@ -155,6 +155,7 @@ public static class AgentApi
                         TemperatureC = req.BatteryTemperatureC, VoltageMv = req.BatteryVoltageMv, Health = req.BatteryHealth
                     });
             }
+            await alerts.LowBatteryCheck(device);
             device.StorageTotal = req.StorageTotal ?? device.StorageTotal;
             device.StorageFree = req.StorageFree ?? device.StorageFree;
             device.RamTotal = req.RamTotal ?? device.RamTotal;

@@ -12,6 +12,20 @@ public class Alerts(MdmDb db, LiveHub live, IHttpClientFactory http, SettingsSto
 {
     static readonly Dictionary<string, int> Rank = new() { ["info"] = 0, ["warning"] = 1, ["critical"] = 2 };
 
+    /// <summary>Raises a low-battery alert when enabled and the device is below the set level and not charging,
+    /// at most once per device per day. Called on check-in.</summary>
+    public async Task LowBatteryCheck(Device device)
+    {
+        if (await store.Get(SettingKeys.LowBatteryEnabled) != "1") return;
+        if (device.Charging == true || device.BatteryLevel is not int level) return;
+        var threshold = int.TryParse(await store.Get(SettingKeys.LowBatteryThreshold), out var t) ? Math.Clamp(t, 1, 100) : 15;
+        if (level > threshold) return;
+        var since = DateTime.UtcNow.AddHours(-20);
+        var alreadyWarned = await db.Alerts.AnyAsync(a => a.DeviceId == device.Id && a.Title == "Low battery" && a.At > since);
+        if (alreadyWarned) return;
+        await Raise("warning", "Low battery", $"Battery is at {level}% and not charging.", device);
+    }
+
     public async Task Raise(string severity, string title, string? details, Device? device)
     {
         var alert = new Alert

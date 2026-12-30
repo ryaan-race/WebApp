@@ -459,6 +459,12 @@ namespace MdmServer.Data.Migrations
                     b.Property<int>("AppliedPolicyVersion")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("AssetTag")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("AssignedSince")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("BatteryHealth")
                         .HasColumnType("TEXT");
 
@@ -512,6 +518,9 @@ namespace MdmServer.Data.Migrations
 
                     b.Property<bool?>("IsRooted")
                         .HasColumnType("INTEGER");
+
+                    b.Property<string>("IssueCondition")
+                        .HasColumnType("TEXT");
 
                     b.Property<string>("KioskPackage")
                         .HasColumnType("TEXT");
@@ -577,6 +586,12 @@ namespace MdmServer.Data.Migrations
                     b.Property<string>("PortalCode")
                         .HasColumnType("TEXT");
 
+                    b.Property<DateTime?>("PurchaseDate")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PurchasePrice")
+                        .HasColumnType("TEXT");
+
                     b.Property<long?>("RamTotal")
                         .HasColumnType("INTEGER");
 
@@ -616,6 +631,9 @@ namespace MdmServer.Data.Migrations
 
                     b.Property<string>("TokenHash")
                         .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("WarrantyUntil")
                         .HasColumnType("TEXT");
 
                     b.Property<string>("WifiSsid")
@@ -760,6 +778,42 @@ namespace MdmServer.Data.Migrations
                     b.ToTable("GeofenceEvents");
                 });
 
+            modelBuilder.Entity("MdmServer.Data.HandoverEvent", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("At")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("By")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Condition")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("DeviceId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Note")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Person")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DeviceId", "At");
+
+                    b.ToTable("Handovers");
+                });
+
             modelBuilder.Entity("MdmServer.Data.LocationPoint", b =>
                 {
                     b.Property<long>("Id")
@@ -870,6 +924,60 @@ namespace MdmServer.Data.Migrations
                     b.ToTable("Files");
                 });
 
+            modelBuilder.Entity("MdmServer.Data.PendingAction", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("BroadcastJson")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CommandType")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("DecidedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("DecidedBy")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("DeviceId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PayloadJson")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Reason")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("RequestedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RequestedBy")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Target")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Status", "RequestedAt");
+
+                    b.ToTable("PendingActions");
+                });
+
             modelBuilder.Entity("MdmServer.Data.Policy", b =>
                 {
                     b.Property<int>("Id")
@@ -899,6 +1007,42 @@ namespace MdmServer.Data.Migrations
                     b.HasKey("Id");
 
                     b.ToTable("Policies");
+                });
+
+            modelBuilder.Entity("MdmServer.Data.PolicyVersion", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("At")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ChangedBy")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("PolicyId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("SettingsJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Summary")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PolicyId", "Version");
+
+                    b.ToTable("PolicyVersions");
                 });
 
             modelBuilder.Entity("MdmServer.Data.ScheduledTask", b =>
@@ -987,6 +1131,37 @@ namespace MdmServer.Data.Migrations
                     b.HasKey("Id");
 
                     b.ToTable("SmartGroups");
+                });
+
+            modelBuilder.Entity("MdmServer.Data.UserSession", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Ip")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("LastSeenAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("RevokedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UserAgent")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "RevokedAt");
+
+                    b.ToTable("UserSessions");
                 });
 
             modelBuilder.Entity("MdmServer.Data.Device", b =>

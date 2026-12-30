@@ -142,6 +142,11 @@ public static class SettingKeys
     public const string AlertDigestMinSeverity = "AlertDigestMinSeverity"; // info | warning | critical
     public const string AlertDigestSkipEmpty = "AlertDigestSkipEmpty";   // "1" = don't send when there are no open alerts
     public const string AlertDigestLastAt = "AlertDigestLastAt";         // UTC of the last digest sent
+    // --- Low-battery alert ---
+    public const string LowBatteryEnabled = "LowBatteryEnabled";   // "1" = raise an alert when battery is low
+    public const string LowBatteryThreshold = "LowBatteryThreshold"; // percent (default 15)
+    // --- Second-admin approval for risky actions ---
+    public const string ApprovalsEnabled = "ApprovalsEnabled";     // "1" = erase/retire/broadcast need a second admin
 }
 
 public static class AgentInfo
