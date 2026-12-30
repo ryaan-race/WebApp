@@ -17,12 +17,13 @@ const ICONS = {
   call: icon('<path d="M5 3h4l2 5-2.5 1.5a11 11 0 0 0 6 6L16 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 5a2 2 0 0 1 2-2z"/>'),
   mail: icon('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>')
 };
+// In the order to try them. "I found my phone" comes first when the phone is marked as lost.
 const ACTIONS = {
-  RING: { icon: 'ring', title: 'Play a sound', desc: 'Rings loudly, even on silent', done: 'The phone rang' },
-  LOCATE: { icon: 'pin', title: 'Update location', desc: 'Gets where the phone is now', done: 'Location updated' },
-  LOCK: { icon: 'lock', title: 'Lock the phone', desc: 'Locks the screen right away', done: 'The phone is locked' },
-  LOST_MODE_ON: { icon: 'lost', title: 'Mark as lost', desc: 'Locks it, shows a message', done: 'The phone is marked as lost', warn: true },
-  LOST_MODE_OFF: { icon: 'check', title: 'I found my phone', desc: 'Turns off lost mode', done: 'Lost mode is off' }
+  LOST_MODE_OFF: { icon: 'check', title: 'I found my phone', desc: 'Turns off lost mode', done: 'Lost mode is off', good: true },
+  RING: { icon: 'ring', title: 'Play a sound', desc: 'If it is nearby, even on silent', done: 'The phone rang' },
+  LOCATE: { icon: 'pin', title: 'Update location', desc: 'If you do not know where it is', done: 'Location updated' },
+  LOCK: { icon: 'lock', title: 'Lock the phone', desc: 'If someone else could use it', done: 'The phone is locked' },
+  LOST_MODE_ON: { icon: 'lost', title: 'Mark as lost', desc: 'If you cannot find it', done: 'The phone is marked as lost', warn: true }
 };
 const CODE_LENGTH = 8;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -139,24 +140,24 @@ function showDevice(d) {
   $('#signout').hidden = false;
   view.innerHTML = `
     <div id="notes"></div>
-    <div class="p-grid" id="grid">
-      <div class="p-col">
-        <section class="p-card o-dev">
-          <div class="p-dev"><span class="p-dev-ico">${ICONS.phone}</span><div><h1 id="name" tabindex="-1"></h1><p id="seen"></p></div><span class="p-pill" id="pill"></span></div>
-          <div class="p-facts" id="facts"></div>
-        </section>
-        <section class="p-card p-mapcard o-map" id="mapcard" hidden><div class="p-map" id="map"></div><div class="p-where" id="where"></div></section>
-      </div>
-      <div class="p-col">
-        <section class="p-card o-steps" id="steps" aria-live="polite" hidden></section>
-        <section class="p-card o-acts" id="acts"></section>
-        <section class="p-card p-help o-help" id="help" hidden></section>
-      </div>
-    </div>`;
+    <section class="p-card p-dev">
+      <span class="p-dev-ico">${ICONS.phone}</span>
+      <div class="p-dev-name"><h1 id="name" tabindex="-1"></h1><p id="seen"></p></div>
+      <span class="p-pill" id="pill"></span>
+      <div class="p-facts" id="facts"></div>
+    </section>
+    <section class="p-card p-progress" id="steps" aria-live="polite" hidden></section>
+    <div class="p-grid">
+      <section class="p-card p-acts" id="acts"></section>
+      <section class="p-card p-mapcard" id="mapcard"><div class="p-map" id="map"></div><div class="p-where" id="where"></div></section>
+    </div>
+    <section class="p-card p-help" id="help" hidden></section>`;
   $('#acts').addEventListener('click', e => {
     const b = e.target.closest('[data-act]');
     if (b) choose(b.dataset.act);
   });
+  mapSize.disconnect();
+  mapSize.observe($('#map'));
   update(d);
   $('#name').focus({ preventScroll: true });
   schedule();
@@ -170,19 +171,20 @@ function update(d) {
   $('#pill').className = 'p-pill ' + (d.lostMode ? 'lost' : d.online ? 'on' : '');
   const bat = d.batteryLevel;
   put($('#facts'), `
-    <div><span>Battery</span><b>${bat == null ? 'Unknown' : `${bat}%${d.charging ? ', charging' : ''}`}</b>${bat == null ? '' : `<div class="p-bat ${bat <= 20 ? 'low' : ''}"><i style="width:${Math.min(100, Math.max(0, bat))}%"></i></div>`}</div>
+    <div><span>Battery${d.charging ? ', charging' : ''}</span><b>${bat == null ? 'Unknown' : `${bat}%<i class="p-bat ${bat <= 20 ? 'low' : ''}"><i style="width:${Math.min(100, Math.max(0, bat))}%"></i></i>`}</b></div>
     <div><span>Screen lock</span><b>${d.screenLock == null ? 'Unknown' : d.screenLock ? 'Set' : 'Not set'}</b></div>`);
   put($('#notes'),
     (d.active ? '' : `<div class="p-note off">${ICONS.lost}<div><b>This phone is no longer managed</b>Actions are not available for it.</div></div>`)
     + (d.lostMode ? `<div class="p-note lost">${ICONS.lost}<div><b>This phone is marked as lost</b>It is locked and shows a message to whoever finds it.</div></div>` : '')
     + (d.active && !d.online ? `<div class="p-note off">${ICONS.clock}<div><b>This phone is not connected right now</b>You can still send an action. It runs as soon as the phone is back online.</div></div>` : ''));
   $('#acts').hidden = !d.actions.length;
-  put($('#acts'), '<h2>What do you want to do?</h2>' + d.actions.filter(t => ACTIONS[t]).map(t => {
+  put($('#acts'), '<h2>What do you want to do?</h2>' + Object.keys(ACTIONS).filter(t => d.actions.includes(t)).map(t => {
     const a = ACTIONS[t];
-    return `<button type="button" class="p-act ${a.warn ? 'warn' : ''}" data-act="${t}"><span class="ic">${ICONS[a.icon]}</span><span class="tx"><b>${a.title}</b><small>${a.desc}</small></span>${ICONS.next}</button>`;
+    return `<button type="button" class="p-act ${a.warn ? 'warn' : a.good ? 'good' : ''}" data-act="${t}"><span class="ic">${ICONS[a.icon]}</span><span class="tx"><b>${a.title}</b><small>${a.desc}</small></span>${ICONS.next}</button>`;
   }).join(''));
   drawSteps(d);
-  drawMap(d.location);
+  $('#mapcard').hidden = !d.active;
+  if (d.active) drawMap(d.location);
   const it = d.itContact || {}, tel = (it.phone || '').replace(/[^\d+]/g, '');
   $('#help').hidden = !tel && !it.email;
   put($('#help'), `<div><h2>Need help?</h2><p>${it.name ? `Contact ${esc(it.name)}` : 'Contact your IT team'}</p></div><div class="btn-row">
@@ -196,7 +198,6 @@ function drawSteps(d, error) {
   // Finished actions stay visible for a while, then the card goes away.
   const recent = info && (isWaiting(a) || Date.now() - new Date(a.completedAt || a.createdAt).getTime() < 10 * 60000);
   el.hidden = !recent && !error;
-  $('#grid').classList.toggle('busy', !el.hidden);
   if (error) { put(el, `<p class="p-err" role="alert">${esc(error)}</p>`); return; }
   if (!recent) return;
   const step = (kind, title, note) => `<li><span class="p-dot ${kind}">${kind === 'wait' ? '' : kind === 'fail' ? ICONS.cross : ICONS.check}</span><div>${esc(title)}${note ? `<small>${esc(note)}</small>` : ''}</div></li>`;
@@ -213,13 +214,19 @@ function drawSteps(d, error) {
 }
 
 function drawMap(loc) {
-  $('#mapcard').hidden = !loc;
-  if (!loc) { map?.remove(); map = null; return; }
+  if (!loc) {
+    map?.remove();
+    map = null;
+    put($('#map'), `<div class="p-nomap">${ICONS.pin}<b>No location yet</b>Tap "Update location" to find the phone.</div>`);
+    put($('#where'), '');
+    return;
+  }
   const at = [loc.latitude, loc.longitude], acc = loc.accuracy > 0 ? Math.round(loc.accuracy) : null;
   const link = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(at.join(','))}`;
   put($('#where'), `<div><h2>Last known location</h2><p>Updated ${ago(loc.at)}${acc ? `, accurate to about ${acc} m` : ''}</p></div><a class="btn" href="${esc(link)}" target="_blank" rel="noopener noreferrer">Open in Google Maps</a>`);
   if (typeof L === 'undefined') { $('#map').hidden = true; return; }
   if (!map) {
+    put($('#map'), '');
     map = L.map($('#map'), { scrollWheelZoom: false, dragging: !L.Browser.mobile }).setView(at, 17);
     map.attributionControl.setPrefix(false);
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map);
@@ -233,8 +240,10 @@ function drawMap(loc) {
   map.area.setRadius(acc || 1);
   map.key = at.join();
   map.acc = acc;
-  if (acc > 150) map.fitBounds(map.area.getBounds()); else map.setView(at, Math.max(map.getZoom(), 15));
+  if (acc > 100) map.fitBounds(map.area.getBounds()); else map.setView(at, Math.max(map.getZoom(), 15));
 }
+// The map fills the space next to the actions, so tell it whenever that space changes.
+const mapSize = new ResizeObserver(() => map?.invalidateSize());
 
 // ---- Keep it fresh: quickly while an action is on its way, slowly otherwise ----
 function schedule(delay) {
@@ -250,7 +259,10 @@ async function refresh() {
   try {
     const d = await post('/api/portal/device', { code });
     if (mine !== session) return;
+    const was = device.lastAction, now = d.lastAction;
     update(d);
+    // On a phone the map is further down, so bring the new location into view.
+    if (now?.type === 'LOCATE' && now.status === 'Succeeded' && was?.id === now.id && isWaiting(was)) $('#mapcard').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     schedule();
   } catch (e) {
     if (mine !== session) return;
