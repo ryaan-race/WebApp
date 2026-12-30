@@ -63,6 +63,6 @@ Open **Device Management** on the phone and enter the server URL and the enrollm
 | Usage & health | Per-app foreground-time stats (one-time "Usage access" grant) and a battery health/temperature trend, reported on check-in. |
 | Certificates & VPN | Installs CA certificates and sets an always-on VPN from the policy. |
 | Kiosk | Lock task mode with the agent as persistent home activity that relaunches the kiosk app. |
-| Updates | Upload a newer, same-key agent APK under **Settings → Android agent**. Every enrolled phone installs it by itself, within about 2 hours, and retries a failed install up to 5 times. Test it on one phone first. |
+| Updates | Upload a newer, same-key agent APK under **Settings → Android agent**. Every enrolled phone installs it by itself, within about 2 hours, and retries a failed install up to 5 times. Test it on one phone first: add the APK to the **app catalog** as `com.webapp.mdmagent` and use **Install app** on that phone. |
 
 Passcode reset needs the user to unlock the phone once after a passcode is first set (Android's reset-token rule).

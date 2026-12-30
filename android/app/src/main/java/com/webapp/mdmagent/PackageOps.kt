@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
+import android.os.Build
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -27,11 +28,20 @@ object PackageOps {
                 val actual = withContext(Dispatchers.IO) { sha256(file) }
                 if (!actual.equals(sha256, ignoreCase = true)) return false to "Checksum mismatch; download corrupted."
             }
+            // Updating the agent itself ends this process before it can report the result, so the server sends the
+            // command again. Without this check the agent would reinstall itself over and over.
+            if (packageName == context.packageName && archiveVersion(context, file) == BuildConfig.VERSION_CODE.toLong())
+                return true to "Already installed"
             return install(context, file, packageName)
         } finally {
             file.delete()
         }
     }
+
+    private fun archiveVersion(context: Context, apk: File): Long? =
+        context.packageManager.getPackageArchiveInfo(apk.absolutePath, 0)?.let {
+            if (Build.VERSION.SDK_INT >= 28) it.longVersionCode else @Suppress("DEPRECATION") it.versionCode.toLong()
+        }
 
     suspend fun install(context: Context, apk: File, packageName: String): Pair<Boolean, String> {
         val installer = context.packageManager.packageInstaller
