@@ -106,7 +106,10 @@ class MainActivity : Activity() {
         card(
             "What your organization can see and do",
             "• Device model, serial number, Android version and battery\n" +
-                "• Installed apps\n• Location, if the policy turns it on\n" +
+                "• SIM card and network, including the Wi-Fi name\n" +
+                "• Installed apps, and how long each app is used per day\n" +
+                "• Location: regularly if the policy turns it on, and whenever IT looks up this phone or marks it as lost\n" +
+                "• Your screen, only after you approve Android's prompt each time\n" +
                 "• Lock, ring, reset the passcode or erase this device\n" +
                 "• Install, hide or remove apps and set restrictions\n\n" +
                 "It cannot read your messages, photos, or browsing history."

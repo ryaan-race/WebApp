@@ -13,11 +13,12 @@ import java.security.MessageDigest
  * Over-the-air self-update. On check-in the server sends the checksum + version of the APK the
  * console currently holds. When that checksum differs from the one we last evaluated, we download
  * the APK, verify its checksum, and — only if its versionCode is strictly newer than the running
- * build — install it silently (we are the device owner). This can never downgrade a device, and a
- * device re-evaluates a given APK only once, so there is no reinstall loop.
+ * build — install it silently (we are the device owner). This can never downgrade a device. A failed
+ * install is tried again at the next check, up to MAX_TRIES times per APK, so there is no endless loop.
  */
 object OtaUpdater {
     private const val MIN_INTERVAL_MS = 2 * 60 * 60_000L // check at most every 2 hours
+    private const val MAX_TRIES = 5
 
     suspend fun maybeUpdate(context: Context, api: ApiClient, serverUrl: String, update: org.json.JSONObject?) {
         if (update == null) return
@@ -39,15 +40,21 @@ object OtaUpdater {
             if (info == null) { Log.w(MdmApp.TAG, "OTA: could not read downloaded APK"); return }
             val candidate = if (Build.VERSION.SDK_INT >= 28) info.longVersionCode
                 else @Suppress("DEPRECATION") info.versionCode.toLong()
-            // Mark this APK evaluated regardless of outcome, so we don't re-download it next time.
-            prefs.otaSeenSha = sha
             if (candidate <= BuildConfig.VERSION_CODE) {
+                prefs.otaSeenSha = sha   // done with this APK: don't download it again
                 Log.i(MdmApp.TAG, "OTA: server APK v$candidate not newer than ${BuildConfig.VERSION_CODE}")
                 return
             }
+            // Count the attempt first: a successful install replaces this process before it can return.
+            val tries = if (prefs.otaTrySha == sha) prefs.otaTries + 1 else 1
+            prefs.otaTrySha = sha
+            prefs.otaTries = tries
             Log.i(MdmApp.TAG, "OTA: updating ${BuildConfig.VERSION_CODE} -> $candidate")
             val (ok, msg) = PackageOps.install(context, file, context.packageName)
-            if (!ok) Log.w(MdmApp.TAG, "OTA: install failed: $msg")
+            if (!ok) {
+                Log.w(MdmApp.TAG, "OTA: install attempt $tries of $MAX_TRIES failed: $msg")
+                if (tries >= MAX_TRIES) prefs.otaSeenSha = sha   // give up until another APK is uploaded
+            }
         } catch (e: Exception) {
             Log.w(MdmApp.TAG, "OTA: update check failed", e)
         } finally {

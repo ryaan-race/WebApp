@@ -2,6 +2,7 @@ package com.webapp.mdmagent
 
 import android.content.Context
 import android.location.Location
+import android.os.SystemClock
 import android.util.Log
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -66,12 +67,14 @@ object Agent {
             prefs.rejected = false
             res.optString("deviceName").takeIf { it.isNotEmpty() }?.let { prefs.deviceName = it }
             res.optString("organizationName").takeIf { it.isNotEmpty() && it != "null" }?.let { prefs.organizationName = it }
-            Push.configure(context, res.optJSONObject("firebase"))
-
-            val policy = res.getJSONObject("policy")
-            applyPolicy(context, api, policy)
+            // Android itself keeps the applied policy across a restart, so changes can wait for the first unlock.
+            val unlocked = DirectBoot.isUnlocked(context)
+            if (unlocked) {
+                Push.configure(context, res.optJSONObject("firebase"))
+                applyPolicy(context, api, res.getJSONObject("policy"))
+            }
             runCommands(context, api, res.optJSONArray("commands") ?: JSONArray())
-            if (Dpm.isDeviceOwner(context))
+            if (unlocked && Dpm.isDeviceOwner(context))
                 OtaUpdater.maybeUpdate(context, api, prefs.serverUrl!!, res.optJSONObject("agentUpdate"))
         } catch (e: ApiException) {
             if (e.code == 401) prefs.rejected = true
@@ -102,15 +105,18 @@ object Agent {
         val root = SecurityChecks.rootReason(context)
         json.put("isRooted", root != null)
         json.put("rootReason", root ?: JSONObject.NULL)
-        SecurityChecks.sim(context)?.let { (info, fingerprint) ->
+        // Right after a restart the SIM is still being read, which would look like a changed SIM.
+        if (SystemClock.elapsedRealtime() > 3 * 60_000) SecurityChecks.sim(context)?.let { (info, fingerprint) ->
             json.put("simInfo", info)
             json.put("simFingerprint", fingerprint)
         }
 
         // App inventory: only when it changed, or every 6 hours.
-        val apps = Telemetry.installedApps(context)
+        // Before the first unlock Android hides part of the apps, which would look like they were removed.
+        val unlocked = DirectBoot.isUnlocked(context)
+        val apps = if (unlocked) Telemetry.installedApps(context) else JSONArray()
         val hash = Telemetry.sha256(apps.toString())
-        if (hash != prefs.appsHash || System.currentTimeMillis() - prefs.appsSentAt > 6 * 3600_000) {
+        if (unlocked && (hash != prefs.appsHash || System.currentTimeMillis() - prefs.appsSentAt > 6 * 3600_000)) {
             json.put("installedApps", apps)
             prefs.appsHash = hash
             prefs.appsSentAt = System.currentTimeMillis()
@@ -130,7 +136,7 @@ object Agent {
         loc?.let { json.put("location", LocationHelper.toJson(it)) }
 
         // App usage (foreground time): sent at most every 15 minutes, covering the last 7 days.
-        if (System.currentTimeMillis() - prefs.usageSentAt > 15 * 60_000) {
+        if (unlocked && System.currentTimeMillis() - prefs.usageSentAt > 15 * 60_000) {
             val usage = UsageStats.collect(context, 7)
             if (usage.length() > 0) {
                 json.put("appUsage", usage)
@@ -179,6 +185,8 @@ object Agent {
             val c = commands.getJSONObject(i)
             val id = c.getLong("id")
             val type = c.getString("type")
+            // No result is reported, so the server sends it again; it runs once the phone is unlocked.
+            if (type !in DirectBoot.COMMANDS && !DirectBoot.isUnlocked(context)) continue
             if (id.toString() in prefs.executedCommands) {
                 results.put(JSONObject().put("id", id).put("status", "Succeeded").put("message", "Already done"))
                 continue
@@ -191,6 +199,7 @@ object Agent {
             outcome.after?.let { afterActions += it }
             if (type == "LOCATE" || type.endsWith("_APP") || type.startsWith("KIOSK") || type.startsWith("LOST_MODE")) needsResync = true
         }
+        if (results.length() == 0) return
         // Store results first, so they survive if sending fails or the device reboots.
         prefs.pendingResults = (0 until results.length()).map { results.getJSONObject(it).toString() }.toSet()
         try {

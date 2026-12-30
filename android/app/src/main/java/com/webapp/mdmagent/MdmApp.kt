@@ -22,7 +22,9 @@ class MdmApp : Application() {
                 NotificationChannel(CHANNEL_SCREEN, getString(R.string.channel_screen), NotificationManager.IMPORTANCE_HIGH)
             )
         }.onFailure { Log.w(TAG, "Channel setup failed", it) }
-        runCatching { Push.init(this) }
+        // Before the first unlock only the check-in service can run; BootReceiver starts the rest after it.
+        val unlocked = DirectBoot.isUnlocked(this)
+        if (unlocked) runCatching { Push.init(this) }
         // Only start the service once enrollment is complete. During the provisioning window
         // (device owner set, but not yet enrolled) starting a foreground service can crash the
         // process; EnrollWorker starts it afterwards instead.
@@ -30,10 +32,10 @@ class MdmApp : Application() {
             if (Dpm.isDeviceOwner(this)) {
                 val prefs = Prefs(this)
                 if (prefs.isEnrolled) MdmService.start(this)
-                else EnrollWorker.kick(this)   // finish enrollment promptly after provisioning
+                else if (unlocked) EnrollWorker.kick(this)   // finish enrollment promptly after provisioning
             }
         }
-        runCatching { CheckInWorker.schedule(this) }
+        if (unlocked) runCatching { CheckInWorker.schedule(this) }
         runCatching { if (Dpm.isDeviceOwner(this) && Prefs(this).isEnrolled) Heartbeat.schedule(this) }
     }
 
