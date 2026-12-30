@@ -4,7 +4,7 @@ Operations manual for the Prime Fixel Mobile Device Management system: how it is
 how to run it, and step-by-step standard operating procedures for everyday tasks.
 
 - **Admin console:** https://mdm.primefixel.com
-- **Server:** Google Cloud VM `mdm-server` (Ubuntu 22.04, Always-Free e2-micro, region us-central1)
+- **Server:** Google Cloud VM `mdm-server` (Debian 13, Always-Free e2-micro, region us-central1)
 - **Agent package:** `com.webapp.mdmagent` (Android Device Owner)
 - **Source:** https://github.com/ryaan-race/WebApp
 
@@ -83,8 +83,9 @@ curl -fsSL https://raw.githubusercontent.com/ryaan-race/WebApp/claude/project-th
 ```
 This **snapshots the current app + database first** (to `/opt/mdm/releases/<timestamp>/`), downloads the
 latest build, installs the .NET runtime it needs if that is missing (older runtimes stay, for rollback), restarts, health-checks it, and **automatically rolls back** (binaries *and* database) if the
-new build fails to come up. Your data, settings, uploaded APK, logo and certificate are untouched. Keeps the
-last 5 snapshots. To undo the last upgrade manually: `sudo bash upgrade.sh --rollback`.
+new build fails to come up. Your data, `appsettings.json`, uploaded APK, logo and certificate are kept. The site's account can write only to
+`/opt/mdm/data`; everything else in `/opt/mdm` belongs to root. Keeps the
+last 5 snapshots. To undo the last upgrade manually: `curl -fsSL https://raw.githubusercontent.com/ryaan-race/WebApp/claude/project-thread-5dggm7/deploy/upgrade.sh | sudo bash -s -- --rollback`.
 
 The older full-installer re-run (`deploy/oracle-setup.sh … | sudo bash -s -- mdm.primefixel.com <email>`) still
 works and also preserves `/opt/mdm/data`, but it has no snapshot/rollback — prefer `upgrade.sh`.
@@ -125,7 +126,8 @@ Manage users in **Users and access** (access plans, plus allow or block single p
    Actions *Android agent APK* build if needed).
 2. **Settings → Public base URL** = `https://mdm.primefixel.com`.
 3. **Enrollment → New enrollment token** → name it → a **QR code** appears.
-4. On the phone, either:
+4. On the phone, either (use **adb** for Android 15 Motorola phones, where QR is blocked):
+   - **One-click script (recommended):** the console's **Support** page has the steps; details in **docs/ENROLL-ADB.md**. **OR**
    - **QR:** factory-reset → on the Welcome screen tap 6× → scan the QR. The phone installs the
      agent as Device Owner and enrolls. **OR**
    - **adb (test/no Google account):** `adb shell dpm set-device-owner com.webapp.mdmagent/.AdminReceiver`,
@@ -155,7 +157,8 @@ Manage users in **Users and access** (access plans, plus allow or block single p
 ### SOP-6 · Update the agent APK
 1. Trigger/download the latest **Android agent APK** build from GitHub Actions.
 2. **Settings → Android agent → upload** the new `.apk` (bump the version field).
-3. New enrollments use it immediately; push the update to existing devices via the app catalog if needed.
+3. New enrollments use it immediately, and **every enrolled phone installs it by itself** at its next check-ins
+   (within about 2 hours) if its version is newer. Test a new version on one phone before you upload it.
 
 ### SOP-7 · Add / change an admin or helpdesk user
 1. **Users and access → Add user** → choose an access plan (Admin, Helpdesk, Viewer or one of your own).
@@ -166,7 +169,10 @@ Manage users in **Users and access** (access plans, plus allow or block single p
 Use the built-in **Disaster recovery** page (admin only) rather than manual tars:
 1. **Disaster recovery** (left nav, System) → **Create backup now**, or turn on **Automatic backups**
    (choose interval + how many to keep). Backups are stored in `/opt/mdm/data/backups/`.
-2. **Download** the latest package and keep a copy off the VM (GCP SSH → gear → Download file, or Cloud Storage).
+2. Off-site copies: `deploy/offsite-enable.sh` ships the newest package every night, and the health report shows
+   **Off-site backup**. Encrypt them with `sudo bash /opt/mdm/offsite-backup.sh --set-password`, and keep that password
+   somewhere other than the server.
+3. **Download** the latest package and keep a copy off the VM (GCP SSH → gear → Download file, or Cloud Storage).
    Each package is a portable `.zip` with the database, uploads (APK, Firebase keys, logo), config, and a
    `RESTORE.md`.
 
@@ -180,7 +186,7 @@ Let the person who has a phone locate/ring/lock/report-it-lost without a console
 2. **Copy link + code** and give it to the holder. They open `https://mdm.primefixel.com/portal`, enter the
    code, see the phone on a map, and can **ring, locate, lock, mark lost (with a message and number), or turn
    lost mode off** — nothing destructive. Anyone with the code can do this, so share it only with the holder.
-3. **Regenerate** to invalidate the old code, or **Turn off** to disable the portal for that device.
+3. The code is cancelled by itself when the phone is erased, enrolled again or given a new owner. **Regenerate** to invalidate the old code, or **Turn off** to disable the portal for that device.
 
 ### SOP-10 · Enable instant push (optional)
 To deliver commands instantly instead of waiting for the 60 s poll, set up Firebase Cloud Messaging:

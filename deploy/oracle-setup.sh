@@ -54,11 +54,26 @@ ln -sf "$DOTNET/dotnet" /usr/local/bin/dotnet
 export DOTNET_CLI_TELEMETRY_OPTOUT=1
 
 echo "==> [4/8] Download the pre-built app"
+# Re-running on an existing server keeps its settings file.
+KEEP_SETTINGS=""
+if [[ -f "$APP/appsettings.json" ]]; then KEEP_SETTINGS="$(mktemp)"; cp "$APP/appsettings.json" "$KEEP_SETTINGS"; fi
 rm -rf "$APP"; mkdir -p "$APP" "$DATA"
 curl -fsSL "$RAW/deploy/mdm-app.tar.gz" -o /tmp/mdm-app.tar.gz
 tar xzf /tmp/mdm-app.tar.gz -C "$APP"
 rm -f /tmp/mdm-app.tar.gz
-chown -R www-data:www-data /opt/mdm
+if [[ -n "$KEEP_SETTINGS" ]]; then cp "$KEEP_SETTINGS" "$APP/appsettings.json"; rm -f "$KEEP_SETTINGS"; fi
+# The service account may write to the data folder only. Programs and scripts belong to root, because
+# root runs some of them (the nightly off-site copy) and a break-in to the site must not reach those.
+own_files() {
+  chown root:root /opt/mdm && chmod 755 /opt/mdm
+  find /opt/mdm -mindepth 1 -maxdepth 1 ! -path "$DATA" -exec chown -R root:root {} +
+  chmod -R u+rwX,go+rX,go-w "$APP"
+  if [[ -f "$APP/appsettings.json" ]]; then chown root:www-data "$APP/appsettings.json"; chmod 640 "$APP/appsettings.json"; fi
+  if [[ -d /opt/mdm/releases ]]; then chmod 700 /opt/mdm/releases; fi
+  if [[ -f /opt/mdm/offsite-backup.sh ]]; then chmod 755 /opt/mdm/offsite-backup.sh; fi
+  chown -R www-data:www-data "$DATA" && chmod 750 "$DATA"
+}
+own_files
 
 echo "==> [5/8] systemd service (Kestrel on 127.0.0.1:5000)"
 cat >/etc/systemd/system/mdm.service <<EOF

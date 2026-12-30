@@ -19,7 +19,7 @@
 
 .PARAMETER Token
     The enrollment token/code. Generate a FRESH one in the console:
-      Enrollment > create token. Tokens are single-use and expire.
+      Enrollment > create token. A token works until it expires or reaches its device limit.
 
 .PARAMETER Server
     MDM server base URL. Defaults to https://mdm.primefixel.com
@@ -53,7 +53,12 @@ if ([string]::IsNullOrWhiteSpace($Adb)) {
     $AdbExe = $Adb
 }
 
-function Invoke-Adb { & $AdbExe @args }
+# Windows PowerShell turns anything adb writes to stderr into a script-stopping error while
+# $ErrorActionPreference is "Stop". Collect it as plain text instead, so every step can report it.
+function Invoke-Adb {
+    $ErrorActionPreference = "Continue"
+    & $AdbExe @args 2>&1 | ForEach-Object { "$_" }
+}
 function Fail($msg) { Write-Host "`n[FAILED] $msg" -ForegroundColor Red; exit 1 }
 
 Write-Host "MDM one-click enrollment" -ForegroundColor Cyan
@@ -74,7 +79,7 @@ Write-Host "[1/6] Device connected." -ForegroundColor Green
 # 2. Install the APK.
 if (-not (Test-Path $Apk)) { Fail "APK not found at '$Apk'. Download it from CI (artifact mdm-agent-apk) and put it here, or pass -Apk." }
 Write-Host "[2/6] Installing agent..."
-$out = (Invoke-Adb install -r "$Apk" 2>&1) | Out-String
+$out = (Invoke-Adb install -r "$Apk") | Out-String
 if ($out -notmatch "Success") { Fail "Install did not report Success:`n$out" }
 $listed = (Invoke-Adb shell pm list packages) | Select-String -SimpleMatch $pkg
 if (-not $listed) { Fail "Package $pkg not present after install." }
@@ -90,11 +95,22 @@ Write-Host "[3/6] No accounts on device." -ForegroundColor Green
 # 4. Clear the provisioned flags so set-device-owner is allowed on an already-set-up phone,
 #    set the device owner, then restore the flags.
 Write-Host "[4/6] Setting device owner..."
-Invoke-Adb shell settings put global device_provisioned 0   | Out-Null
-Invoke-Adb shell settings put secure user_setup_complete 0  | Out-Null
-$set = (Invoke-Adb shell dpm set-device-owner "$component" 2>&1) | Out-String
-Invoke-Adb shell settings put global device_provisioned 1   | Out-Null
-Invoke-Adb shell settings put secure user_setup_complete 1  | Out-Null
+$set = ""
+try {
+    Invoke-Adb shell settings put global device_provisioned 0   | Out-Null
+    Invoke-Adb shell settings put secure user_setup_complete 0  | Out-Null
+    $set = (Invoke-Adb shell dpm set-device-owner "$component") | Out-String
+} finally {
+    # Always put these back, whatever happened above: a phone left at 0 behaves as if setup never finished.
+    Invoke-Adb shell settings put global device_provisioned 1   | Out-Null
+    Invoke-Adb shell settings put secure user_setup_complete 1  | Out-Null
+}
+$flags = ((Invoke-Adb shell settings get global device_provisioned) + (Invoke-Adb shell settings get secure user_setup_complete)) -replace "\s", ""
+if ($flags -ne "11") {
+    Write-Host "[!] The phone is still marked as 'not set up'. Reconnect the cable and run:" -ForegroundColor Yellow
+    Write-Host "      .\adb shell settings put global device_provisioned 1"
+    Write-Host "      .\adb shell settings put secure user_setup_complete 1"
+}
 if ($set -notmatch "Success") {
     Fail "set-device-owner did not report Success:`n$set`nUsually means an account is present or a profile/device owner already exists."
 }

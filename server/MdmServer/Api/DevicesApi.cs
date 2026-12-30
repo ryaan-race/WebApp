@@ -308,6 +308,7 @@ public static class DevicesApi
             if (req.Notes != null) d.Notes = req.Notes;
             if (req.Tags != null)
                 d.Tags = NormalizeTags(req.Tags);
+            var owner = (d.OwnerName, d.OwnerEmail);
             if (req.OwnerName != null) d.OwnerName = req.OwnerName.Trim() == "" ? null : req.OwnerName.Trim();
             if (req.OwnerEmail != null) d.OwnerEmail = req.OwnerEmail.Trim() == "" ? null : req.OwnerEmail.Trim();
             if (req.ClearPolicy) d.PolicyId = null;
@@ -316,10 +317,11 @@ public static class DevicesApi
                 if (await db.Policies.FindAsync(req.PolicyId.Value) == null) return Results.BadRequest(new { error = "Unknown policy." });
                 d.PolicyId = req.PolicyId;
             }
+            var codeRevoked = owner != (d.OwnerName, d.OwnerEmail) && PortalApi.Revoke(d, audit, "owner changed");
             audit.Log("device.updated", d.Name, JsonSerializer.Serialize(req));
             await db.SaveChangesAsync();
             live.Publish("device", new { id = d.Id }, d.Group);
-            return Results.Ok();
+            return Results.Ok(new { codeRevoked });
         });
 
         // Removes the record only. Use the RETIRE or WIPE command to act on the phone itself.

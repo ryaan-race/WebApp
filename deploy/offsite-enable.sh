@@ -60,6 +60,7 @@ echo "==> Scheduling daily at ${HOUR}:30 -> $DEST (keep $KEEP)"
 echo "==> Running one off-site copy now to verify..."
 if /bin/bash "$SCRIPT" "$DEST" "$KEEP"; then
   echo "Off-site backups are ON. Daily at ${HOUR}:30, log: $LOG"
+  [[ -s /etc/mdm-backup-password ]] || echo "The copies are not encrypted yet. To encrypt them: sudo bash $SCRIPT --set-password"
 else
   echo "Scheduled, but the first copy failed — check the destination/credentials above, then it will retry on schedule."
 fi
