@@ -19,6 +19,7 @@
       'login.noCodeTitle': "Don't have a code?",
       'login.noCode': 'Ask your IT team for one. They can give it to you by phone.',
       'login.enterAll': 'Enter all 8 letters and numbers of your code.',
+      'login.unknown': "We couldn't find a device for that code.",
       'login.badCode': 'This code no longer works. Ask your IT team for a new one.',
 
       'dev.yourPhone': 'Your phone',
@@ -121,6 +122,7 @@
       'login.noCodeTitle': 'कोड नहीं है?',
       'login.noCode': 'अपनी IT टीम से एक माँगें। वे आपको फ़ोन पर दे सकते हैं।',
       'login.enterAll': 'अपने कोड के सभी 8 अक्षर और अंक डालें।',
+      'login.unknown': 'इस कोड से कोई फ़ोन नहीं मिला। कोड जाँचकर फिर कोशिश करें।',
       'login.badCode': 'यह कोड अब काम नहीं करता। अपनी IT टीम से नया कोड माँगें।',
 
       'dev.yourPhone': 'आपका फ़ोन',
@@ -223,6 +225,7 @@
       'login.noCodeTitle': 'कोड नाही?',
       'login.noCode': 'तुमच्या IT टीमकडून एक मागा. ते तुम्हाला फोनवर देऊ शकतात.',
       'login.enterAll': 'तुमच्या कोडची सर्व 8 अक्षरे आणि अंक टाका.',
+      'login.unknown': 'या कोडसाठी फोन सापडला नाही. कोड तपासा आणि पुन्हा प्रयत्न करा.',
       'login.badCode': 'हा कोड आता चालत नाही. तुमच्या IT टीमकडून नवीन कोड मागा.',
 
       'dev.yourPhone': 'तुमचा फोन',

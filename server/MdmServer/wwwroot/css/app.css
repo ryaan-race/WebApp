@@ -855,3 +855,7 @@ label.perm-row:hover { background: var(--sunk); }
   body { background: #fff; }
   .panel, .tile { box-shadow: none; break-inside: avoid; }
 }
+
+.tab-body { margin-top: 16px; }
+.offline { min-height: 100vh; display: grid; place-items: center; padding: 20px; }
+.offline .panel { max-width: 420px; text-align: center; }

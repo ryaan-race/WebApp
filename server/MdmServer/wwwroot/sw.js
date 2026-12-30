@@ -1,9 +1,9 @@
 /* Prime Shield console service worker (Feature 15: installable phone app).
  * Conservative by design: it only ever touches same-origin GET requests, never the API,
  * never anything but GET, so it cannot interfere with sign-in, uploads or live data.
- * It precaches the app shell so the console opens instantly and still loads when offline;
- * API calls always go to the network. Bump CACHE when shell files change. */
-const CACHE = 'prime-shield-v1';
+ * It keeps a copy of the app shell so the console can still open, and say so, when offline.
+ * Files and API calls always come from the network when it is reachable. */
+const CACHE = 'prime-shield-v2';
 const SHELL = [
   '/',
   '/index.html',
@@ -16,6 +16,7 @@ const SHELL = [
   '/icons/icon-192.png',
   '/icons/icon-512.png',
   '/icons/apple-touch-icon.png',
+  '/vendor/inter/inter-latin.woff2',
   '/vendor/leaflet/leaflet.css',
   '/vendor/leaflet/leaflet.js'
 ];
@@ -39,32 +40,23 @@ self.addEventListener('activate', (e) => {
 
 self.addEventListener('fetch', (e) => {
   const req = e.request;
-  if (req.method !== 'GET') return;                       // never touch POST/PUT/etc. (sign-in, uploads, commands)
+  if (req.method !== 'GET') return;
   const url = new URL(req.url);
-  if (url.origin !== self.location.origin) return;        // let cross-origin (map tiles) go straight to network
-  if (url.pathname.startsWith('/api/')) return;           // live data: always the network, never cached
-  if (req.headers.has('range')) return;                   // range requests (media) bypass the cache
+  // Only the console's own shell files. Everything else (API, phone app download, staff page, logo, map) is left alone.
+  if (url.origin !== self.location.origin || !SHELL.includes(url.pathname)) return;
 
-  // Navigations: network first so a signed-in user always gets the live shell; fall back to the cached
-  // shell when offline so the app still opens.
-  if (req.mode === 'navigate') {
-    e.respondWith(
-      fetch(req).catch(() => caches.match('/index.html').then((r) => r || caches.match('/')))
-    );
-    return;
-  }
-
-  // Static assets: serve from cache for instant loads, refresh the copy in the background.
-  e.respondWith(
-    caches.match(req).then((cached) => {
-      const network = fetch(req).then((res) => {
-        if (res && res.ok && res.type === 'basic') {
-          const copy = res.clone();
-          caches.open(CACHE).then((c) => c.put(req, copy));
-        }
-        return res;
-      }).catch(() => cached);
-      return cached || network;
-    })
-  );
+  // Always ask the server first ('no-cache' = check for a newer copy), so an upgrade shows on the next load.
+  // The saved copy is only for when the server cannot be reached.
+  e.respondWith((async () => {
+    const cache = await caches.open(CACHE);
+    try {
+      const res = await fetch(req.mode === 'navigate' ? req.url : req, { cache: 'no-cache' });
+      if (res.ok) e.waitUntil(cache.put(url.pathname, res.clone()));
+      return res;
+    } catch (err) {
+      const saved = await cache.match(url.pathname);
+      if (saved) return saved;
+      throw err;
+    }
+  })());
 });

@@ -108,6 +108,7 @@ class CommandExecutor(private val context: Context, private val api: ApiClient) 
             "RETIRE" -> CommandOutcome(true, "Management removed") {
                 ScreenCapture.stop(context)
                 if (prefs.lostMode) LostMode.disable(context)
+                Contacts.clear(context)
                 PolicyEnforcer.clearAll(context)
                 prefs.clearEnrollment()
                 @Suppress("DEPRECATION")
