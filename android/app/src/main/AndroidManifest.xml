@@ -30,7 +30,7 @@
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@style/AppTheme"
-        android:usesCleartextTraffic="true"
+        android:usesCleartextTraffic="${cleartext}"
         tools:targetApi="35">
 
         <receiver
@@ -99,6 +99,7 @@
 
         <service
             android:name=".MdmService"
+            android:directBootAware="true"
             android:exported="false"
             android:foregroundServiceType="specialUse">
             <property
@@ -120,8 +121,11 @@
 
         <receiver
             android:name=".BootReceiver"
+            android:directBootAware="true"
             android:exported="true">
             <intent-filter>
+                <!-- Sent after a restart, before the first unlock. BOOT_COMPLETED follows once unlocked. -->
+                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
@@ -129,6 +133,7 @@
 
         <activity
             android:name=".LostModeActivity"
+            android:directBootAware="true"
             android:enabled="false"
             android:excludeFromRecents="true"
             android:exported="true"
@@ -153,11 +158,13 @@
 
         <receiver
             android:name=".PackageResultReceiver"
+            android:directBootAware="true"
             android:exported="false" />
 
         <!-- Handles the "Acknowledge" action on a message that requires a read receipt. -->
         <receiver
             android:name=".AckReceiver"
+            android:directBootAware="true"
             android:exported="false" />
 
         <!-- One-shot ADB enrollment helper: a technician script pushes server URL + token here.
@@ -173,6 +180,7 @@
         <!-- Self-rescheduling heartbeat alarm: keeps the device looking online between polls. -->
         <receiver
             android:name=".HeartbeatReceiver"
+            android:directBootAware="true"
             android:exported="false" />
 
         <!-- Nudges a quick check-in when an app is added or removed, so the console sees it fast. -->

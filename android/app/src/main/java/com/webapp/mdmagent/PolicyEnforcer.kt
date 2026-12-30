@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.admin.DevicePolicyManager
 import android.app.admin.SystemUpdatePolicy
 import android.content.Context
+import android.content.pm.PackageManager
 import android.net.wifi.WifiConfiguration
 import android.net.wifi.WifiManager
 import android.os.Build
@@ -208,7 +209,12 @@ object PolicyEnforcer {
         runCatching { dpm.setDeviceOwnerLockScreenInfo(admin, null) }
         for (r in RESTRICTIONS.values) runCatching { dpm.clearUserRestriction(admin, r) }
         if (Build.VERSION.SDK_INT >= 29) runCatching { dpm.clearUserRestriction(admin, UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES_GLOBALLY) }
-        for (pkg in Prefs(context).hiddenByPolicy) runCatching { dpm.setApplicationHidden(admin, pkg, false) }
+        // Apps can be hidden by the policy or one by one from the console; the user could not get either back later.
+        runCatching {
+            context.packageManager.getInstalledPackages(PackageManager.MATCH_UNINSTALLED_PACKAGES).map { it.packageName }
+        }.getOrDefault(Prefs(context).hiddenByPolicy.toList()).forEach { pkg ->
+            runCatching { if (dpm.isApplicationHidden(admin, pkg)) dpm.setApplicationHidden(admin, pkg, false) }
+        }
         if (Build.VERSION.SDK_INT >= 29) runCatching { dpm.setAlwaysOnVpnPackage(admin, null, false) }
         for (pkg in FILTERED_BROWSERS) runCatching { dpm.setApplicationRestrictions(admin, pkg, Bundle()) }
         val prefs = Prefs(context)

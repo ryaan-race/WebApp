@@ -54,7 +54,7 @@ Open **Device Management** on the phone and enter the server URL and the enrollm
 
 | Area | Implementation |
 |---|---|
-| Check-in | Foreground service polls `/api/agent/checkin` (interval from policy); WorkManager every 15 min restarts it if killed; starts on boot. |
+| Check-in | Foreground service polls `/api/agent/checkin` (interval from policy); WorkManager every 15 min restarts it if killed; starts on boot. After a restart it also checks in before the first unlock, with a reduced set of commands: sync, lock, reboot, wipe, retire, passcode reset, ring, locate, message and lost mode. The rest runs after the unlock. |
 | Push | Firebase Cloud Messaging, configured at runtime from the server (no `google-services.json` in the APK). A push only triggers a check-in. |
 | Lost mode | Full-screen message pinned with lock task mode, status bar off, location on every check-in (at most every 60 s). |
 | Security signals | Root/tamper heuristics (su binaries, Magisk/SuperSU apps, test-keys or debuggable builds) and a SIM fingerprint, reported each check-in. |
@@ -63,6 +63,6 @@ Open **Device Management** on the phone and enter the server URL and the enrollm
 | Usage & health | Per-app foreground-time stats (one-time "Usage access" grant) and a battery health/temperature trend, reported on check-in. |
 | Certificates & VPN | Installs CA certificates and sets an always-on VPN from the policy. |
 | Kiosk | Lock task mode with the agent as persistent home activity that relaunches the kiosk app. |
-| Updates | Upload a newer, same-key agent APK under **Settings → Android agent**. Every enrolled phone installs it by itself, within about 2 hours. Test it on one phone first. |
+| Updates | Upload a newer, same-key agent APK under **Settings → Android agent**. Every enrolled phone installs it by itself, within about 2 hours, and retries a failed install up to 5 times. Test it on one phone first. |
 
 Passcode reset needs the user to unlock the phone once after a passcode is first set (Android's reset-token rule).

@@ -5,6 +5,7 @@ import android.app.admin.DevicePolicyManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.PersistableBundle
 import android.util.Log
 import androidx.work.CoroutineWorker
@@ -101,7 +102,8 @@ class EnrollWorker(context: Context, params: WorkerParameters) : CoroutineWorker
     companion object {
         fun kick(context: Context) {
             val req = OneTimeWorkRequestBuilder<EnrollWorker>()
-                .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+                // Before Android 12 expedited work must show its own notification, or it crashes the app.
+                .apply { if (Build.VERSION.SDK_INT >= 31) setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST) }
                 .build()
             WorkManager.getInstance(context)
                 .enqueueUniqueWork("enroll", ExistingWorkPolicy.REPLACE, req)
@@ -164,7 +166,12 @@ class PackageChangeReceiver : BroadcastReceiver() {
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (Dpm.isDeviceOwner(context)) MdmService.start(context)
-        CheckInWorker.schedule(context)
+        if (DirectBoot.isUnlocked(context)) {
+            runCatching { Push.init(context) }
+            runCatching { CheckInWorker.schedule(context) }.onFailure { Log.w(MdmApp.TAG, "CheckInWorker schedule failed", it) }
+            // Catch up on what had to wait for the first unlock.
+            if (Dpm.isDeviceOwner(context)) MdmService.syncSoon(context)
+        }
         if (Dpm.isDeviceOwner(context) && Prefs(context).isEnrolled) Heartbeat.schedule(context)
     }
 }

@@ -18,6 +18,8 @@ android {
         targetSdk = 35
         versionCode = (System.getenv("MDM_VERSION_CODE") ?: "1").toInt()
         versionName = System.getenv("MDM_VERSION_NAME") ?: "1.0.0"
+        // The agent talks to its server over HTTPS only. Debug builds may use a local http:// test server.
+        manifestPlaceholders["cleartext"] = "false"
     }
 
     signingConfigs {
@@ -37,6 +39,7 @@ android {
     }
 
     buildTypes {
+        debug { manifestPlaceholders["cleartext"] = "true" }
         release {
             isMinifyEnabled = false
             signingConfig = if (keystorePath != null) signingConfigs.getByName("release") else signingConfigs.getByName("debug")

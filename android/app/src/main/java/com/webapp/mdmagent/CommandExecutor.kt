@@ -7,6 +7,7 @@ import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.RingtoneManager
+import android.media.ToneGenerator
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -141,14 +142,18 @@ class CommandExecutor(private val context: Context, private val api: ApiClient) 
         runCatching { dpm.setMasterVolumeMuted(admin, false) }
         am.setStreamVolume(AudioManager.STREAM_ALARM, am.getStreamMaxVolume(AudioManager.STREAM_ALARM), 0)
         val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM) ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
-        val player = MediaPlayer().apply {
+        val player = runCatching { MediaPlayer().apply {
             setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build())
             setDataSource(context, uri)
             isLooping = true
             prepare()
             start()
-        }
-        Handler(Looper.getMainLooper()).postDelayed({ runCatching { player.stop(); player.release() } }, seconds.coerceIn(5, 120) * 1000L)
+        } }.getOrNull()
+        val ms = seconds.coerceIn(5, 120) * 1000
+        // The alarm sound can be unreadable before the first unlock; Android's built-in tone always works.
+        val tone = if (player == null) ToneGenerator(AudioManager.STREAM_ALARM, ToneGenerator.MAX_VOLUME)
+            .apply { startTone(ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, ms) } else null
+        Handler(Looper.getMainLooper()).postDelayed({ runCatching { player?.stop(); player?.release(); tone?.release() } }, ms.toLong())
         return CommandOutcome(true, "Ringing for ${seconds}s")
     }
 
