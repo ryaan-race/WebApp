@@ -59,7 +59,7 @@ public static class PoliciesApi
             return Results.Ok(ToDto(p, await db.Devices.CountAsync(d => d.PolicyId == id)));
         }).RequireAuthorization(Permissions.Policies);
 
-        g.MapPost("/", async (PolicyRequest req, MdmDb db, Audit audit) =>
+        g.MapPost("/", async (PolicyRequest req, MdmDb db, Audit audit, System.Security.Claims.ClaimsPrincipal user) =>
         {
             var error = Validate(req);
             if (error != null) return Results.BadRequest(new { error });
@@ -72,15 +72,18 @@ public static class PoliciesApi
             db.Policies.Add(p);
             audit.Log("policy.created", p.Name);
             await db.SaveChangesAsync();
+            Snapshot(db, p, "Created", user.UserName());
+            await db.SaveChangesAsync();
             return Results.Ok(ToDto(p, 0));
         }).RequireAuthorization(Permissions.PoliciesManage);
 
-        g.MapPut("/{id:int}", async (int id, PolicyRequest req, MdmDb db, Audit audit, Firebase fcm, LiveHub live) =>
+        g.MapPut("/{id:int}", async (int id, PolicyRequest req, MdmDb db, Audit audit, Firebase fcm, LiveHub live, System.Security.Claims.ClaimsPrincipal user) =>
         {
             var p = await db.Policies.FindAsync(id);
             if (p == null) return Results.NotFound();
             var error = Validate(req);
             if (error != null) return Results.BadRequest(new { error });
+            var before = Parse(p);
             if (req.IsDefault && !p.IsDefault) await db.Policies.ExecuteUpdateAsync(s => s.SetProperty(x => x.IsDefault, false));
             p.Name = req.Name.Trim();
             p.Description = req.Description;
@@ -89,6 +92,8 @@ public static class PoliciesApi
             p.Version++;
             p.UpdatedAt = DateTime.UtcNow;
             audit.Log("policy.updated", p.Name, $"version {p.Version}");
+            await db.SaveChangesAsync();
+            Snapshot(db, p, SummarizeChange(before, req.Settings), user.UserName());
             await db.SaveChangesAsync();
             // Wake devices on this policy so they apply it now rather than at their next check-in.
             var tokens = await db.Devices.Where(d => d.Status == DeviceStatus.Active && (d.PolicyId == id || (d.PolicyId == null && p.IsDefault)))
@@ -109,5 +114,75 @@ public static class PoliciesApi
             await db.SaveChangesAsync();
             return Results.Ok();
         }).RequireAuthorization(Permissions.PoliciesManage);
+
+        // History of saved versions, newest first.
+        g.MapGet("/{id:int}/versions", async (int id, MdmDb db) =>
+        {
+            if (await db.Policies.FindAsync(id) == null) return Results.NotFound();
+            var rows = await db.PolicyVersions.Where(v => v.PolicyId == id)
+                .OrderByDescending(v => v.Version).Take(100)
+                .Select(v => new { v.Id, v.Version, v.Name, v.Summary, v.ChangedBy, v.At }).ToListAsync();
+            return Results.Ok(rows);
+        }).RequireAuthorization(Permissions.Policies);
+
+        // The full settings of one saved version, for viewing or comparing.
+        g.MapGet("/{id:int}/versions/{version:int}", async (int id, int version, MdmDb db) =>
+        {
+            var v = await db.PolicyVersions.FirstOrDefaultAsync(x => x.PolicyId == id && x.Version == version);
+            return v == null ? Results.NotFound() : Results.Ok(new { v.Version, v.Name, v.At, v.ChangedBy, Settings = JsonSerializer.Deserialize<PolicySettings>(v.SettingsJson, Json) });
+        }).RequireAuthorization(Permissions.Policies);
+
+        // Restore an older version: writes its settings back as a new current version.
+        g.MapPost("/{id:int}/restore/{version:int}", async (int id, int version, MdmDb db, Audit audit, Firebase fcm, LiveHub live, System.Security.Claims.ClaimsPrincipal user) =>
+        {
+            var p = await db.Policies.FindAsync(id);
+            if (p == null) return Results.NotFound();
+            var v = await db.PolicyVersions.FirstOrDefaultAsync(x => x.PolicyId == id && x.Version == version);
+            if (v == null) return Results.NotFound();
+            p.SettingsJson = v.SettingsJson;
+            p.Version++;
+            p.UpdatedAt = DateTime.UtcNow;
+            audit.Log("policy.restored", p.Name, $"from version {version}");
+            await db.SaveChangesAsync();
+            Snapshot(db, p, $"Restored version {version}", user.UserName());
+            await db.SaveChangesAsync();
+            var tokens = await db.Devices.Where(d => d.Status == DeviceStatus.Active && (d.PolicyId == id || (d.PolicyId == null && p.IsDefault)))
+                .Select(d => d.FcmToken).ToListAsync();
+            fcm.WakeInBackground(tokens);
+            live.Publish("policy", new { id });
+            return Results.Ok(ToDto(p, await db.Devices.CountAsync(d => d.PolicyId == id)));
+        }).RequireAuthorization(Permissions.PoliciesManage);
+
+        // Make a copy of a policy (not the default flag, no devices attached).
+        g.MapPost("/{id:int}/duplicate", async (int id, MdmDb db, Audit audit, System.Security.Claims.ClaimsPrincipal user) =>
+        {
+            var src = await db.Policies.FindAsync(id);
+            if (src == null) return Results.NotFound();
+            var name = $"{src.Name} (copy)";
+            for (var i = 2; await db.Policies.AnyAsync(p => p.Name == name); i++) name = $"{src.Name} (copy {i})";
+            var p = new Policy { Name = name, Description = src.Description, IsDefault = false, SettingsJson = src.SettingsJson };
+            db.Policies.Add(p);
+            audit.Log("policy.duplicated", name, $"from {src.Name}");
+            await db.SaveChangesAsync();
+            Snapshot(db, p, $"Copied from \"{src.Name}\"", user.UserName());
+            await db.SaveChangesAsync();
+            return Results.Ok(ToDto(p, 0));
+        }).RequireAuthorization(Permissions.PoliciesManage);
+    }
+
+    /// <summary>Records the policy's current settings as a history row.</summary>
+    static void Snapshot(MdmDb db, Policy p, string? summary, string? by) =>
+        db.PolicyVersions.Add(new PolicyVersion { PolicyId = p.Id, Version = p.Version, Name = p.Name, SettingsJson = p.SettingsJson, Summary = summary, ChangedBy = by });
+
+    /// <summary>A short human summary of which settings changed between two versions.</summary>
+    static string SummarizeChange(PolicySettings a, PolicySettings b)
+    {
+        var changed = typeof(PolicySettings).GetProperties()
+            .Where(pi => JsonSerializer.Serialize(pi.GetValue(a), Json) != JsonSerializer.Serialize(pi.GetValue(b), Json))
+            .Select(pi => System.Text.RegularExpressions.Regex.Replace(pi.Name, "(?<=.)([A-Z])", " $1").ToLowerInvariant())
+            .ToList();
+        if (changed.Count == 0) return "No setting changes";
+        var shown = string.Join(", ", changed.Take(3));
+        return changed.Count > 3 ? $"{shown} and {changed.Count - 3} more" : shown;
     }
 }

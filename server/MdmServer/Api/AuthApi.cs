@@ -44,7 +44,7 @@ public static class AuthApi
                 await settings.Set(SettingKeys.OrganizationName, req.OrganizationName.Trim());
             audit.Log("setup.completed", user.Username, actor: user.Username);
             await db.SaveChangesAsync();
-            await SignIn(ctx, user);
+            await StartSession(ctx, db, user);
             return Results.Ok(ToDto(user));
         });
 
@@ -76,7 +76,7 @@ public static class AuthApi
             user.LastLoginAt = DateTime.UtcNow;
             audit.Log("login", username, actor: username);
             await db.SaveChangesAsync();
-            await SignIn(ctx, user, req.Remember);
+            await StartSession(ctx, db, user, req.Remember);
             return Results.Ok(ToDto(user));
         }).RequireRateLimiting("login");
 
@@ -159,12 +159,15 @@ public static class AuthApi
             user.LastLoginAt = DateTime.UtcNow;
             audit.Log("login.sso", user.Username, actor: user.Username);
             await db.SaveChangesAsync();
-            await SignIn(ctx, user);
+            await StartSession(ctx, db, user);
             return Results.Redirect("/");
         });
 
-        g.MapPost("/logout", async (HttpContext ctx) =>
+        g.MapPost("/logout", async (HttpContext ctx, ClaimsPrincipal principal, MdmDb db) =>
         {
+            if (principal.FindFirstValue(SessionClaim) is { } s && Guid.TryParse(s, out var sid))
+                await db.UserSessions.Where(x => x.Id == sid && x.RevokedAt == null)
+                    .ExecuteUpdateAsync(u => u.SetProperty(x => x.RevokedAt, DateTime.UtcNow));
             await ctx.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
             return Results.Ok();
         });
@@ -232,10 +235,13 @@ public static class AuthApi
     public static async Task RenewSession(HttpContext ctx, AdminUser user)
     {
         var current = await ctx.AuthenticateAsync(CookieAuthenticationDefaults.AuthenticationScheme);
-        await SignIn(ctx, user, current.Properties?.IsPersistent ?? false);
+        var sid = current.Principal?.FindFirstValue(SessionClaim) is { } s && Guid.TryParse(s, out var g) ? g : (Guid?)null;
+        await SignIn(ctx, user, current.Properties?.IsPersistent ?? false, sid);
     }
 
-    public static async Task SignIn(HttpContext ctx, AdminUser user, bool persistent = true)
+    public const string SessionClaim = "sid";
+
+    public static async Task SignIn(HttpContext ctx, AdminUser user, bool persistent = true, Guid? sessionId = null)
     {
         var claims = new List<Claim>
         {
@@ -245,8 +251,23 @@ public static class AuthApi
             new(Scope.GroupsClaim, user.AllowedGroups ?? ""),
             new(StampClaim, Stamp(user))
         };
+        if (sessionId is Guid sid) claims.Add(new Claim(SessionClaim, sid.ToString()));
         var identity = new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme);
         await ctx.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, new ClaimsPrincipal(identity),
             new AuthenticationProperties { IsPersistent = persistent });
+    }
+
+    /// <summary>Records a new sign-in session (for the "signed-in devices" list) and issues the cookie bound to it.</summary>
+    public static async Task StartSession(HttpContext ctx, MdmDb db, AdminUser user, bool persistent = true)
+    {
+        var session = new UserSession
+        {
+            UserId = user.Id,
+            UserAgent = ctx.Request.Headers.UserAgent.ToString() is { Length: > 0 } ua ? ua[..Math.Min(ua.Length, 400)] : null,
+            Ip = ctx.Connection.RemoteIpAddress?.ToString()
+        };
+        db.UserSessions.Add(session);
+        await db.SaveChangesAsync();
+        await SignIn(ctx, user, persistent, session.Id);
     }
 }

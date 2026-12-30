@@ -129,6 +129,82 @@ public class Device
     /// <summary>True for sample/demo devices created from the console (not a real enrolled phone).
     /// Shown with a "Demo" badge and always deletable, so they can be cleaned up after a demo.</summary>
     public bool IsDemo { get; set; }
+
+    // Asset register (manually entered by admins; not reported by the device)
+    /// <summary>Internal asset/inventory number, e.g. "PF-0042".</summary>
+    public string? AssetTag { get; set; }
+    public DateTime? PurchaseDate { get; set; }
+    /// <summary>Free text so any currency/format works, e.g. "₹13,499".</summary>
+    public string? PurchasePrice { get; set; }
+    public DateTime? WarrantyUntil { get; set; }
+    /// <summary>When the current holder (OwnerName) received the device.</summary>
+    public DateTime? AssignedSince { get; set; }
+    /// <summary>Condition noted when the device was last issued, e.g. "New, no marks".</summary>
+    public string? IssueCondition { get; set; }
+}
+
+/// <summary>One issue/return of a device to or from a staff member, kept as a handover trail.</summary>
+public class HandoverEvent
+{
+    public long Id { get; set; }
+    public Guid DeviceId { get; set; }
+    /// <summary>"Issued" or "Returned".</summary>
+    public string Type { get; set; } = "Issued";
+    public string Person { get; set; } = "";
+    public string? Note { get; set; }
+    /// <summary>Condition of the device at this handover, e.g. "New, no marks".</summary>
+    public string? Condition { get; set; }
+    public DateTime At { get; set; } = DateTime.UtcNow;
+    /// <summary>The admin who recorded this handover.</summary>
+    public string? By { get; set; }
+}
+
+/// <summary>A saved snapshot of a policy's settings at a point in time, for history and restore.</summary>
+public class PolicyVersion
+{
+    public long Id { get; set; }
+    public int PolicyId { get; set; }
+    public int Version { get; set; }
+    public string Name { get; set; } = "";
+    public string SettingsJson { get; set; } = "{}";
+    /// <summary>Short human summary of what changed, e.g. "Camera turned off".</summary>
+    public string? Summary { get; set; }
+    public string? ChangedBy { get; set; }
+    public DateTime At { get; set; } = DateTime.UtcNow;
+}
+
+/// <summary>A risky action waiting for a second admin to approve before it runs.</summary>
+public class PendingAction
+{
+    public long Id { get; set; }
+    /// <summary>"command" (one device) or "broadcast" (a group).</summary>
+    public string Kind { get; set; } = "command";
+    public string CommandType { get; set; } = "";
+    public Guid? DeviceId { get; set; }
+    /// <summary>Human description of the device or target group.</summary>
+    public string Target { get; set; } = "";
+    public string? PayloadJson { get; set; }
+    /// <summary>For a broadcast: the saved target descriptor, so it can be dispatched on approval.</summary>
+    public string? BroadcastJson { get; set; }
+    public string? Reason { get; set; }
+    public string RequestedBy { get; set; } = "";
+    public DateTime RequestedAt { get; set; } = DateTime.UtcNow;
+    /// <summary>Pending | Approved | Declined | Cancelled.</summary>
+    public string Status { get; set; } = "Pending";
+    public string? DecidedBy { get; set; }
+    public DateTime? DecidedAt { get; set; }
+}
+
+/// <summary>A console sign-in session, so a user can see where they are signed in and sign a device out.</summary>
+public class UserSession
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public int UserId { get; set; }
+    public string? UserAgent { get; set; }
+    public string? Ip { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public DateTime LastSeenAt { get; set; } = DateTime.UtcNow;
+    public DateTime? RevokedAt { get; set; }
 }
 
 /// <summary>A read-only API key that lets an external system pull device/alert data over HTTP.

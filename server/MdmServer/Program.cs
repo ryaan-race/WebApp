@@ -106,6 +106,21 @@ auth.AddCookie(o =>
                 await ctx.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
                 return;
             }
+            // Signed-in-devices: a cookie bound to a session is rejected once that session is signed out.
+            // Cookies issued before this feature carry no session id and keep working until they expire.
+            if (ctx.Principal?.FindFirstValue(AuthApi.SessionClaim) is { } sidStr && Guid.TryParse(sidStr, out var sid))
+            {
+                var session = await db.UserSessions.FirstOrDefaultAsync(s => s.Id == sid);
+                if (session == null || session.RevokedAt != null)
+                {
+                    ctx.RejectPrincipal();
+                    await ctx.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+                    return;
+                }
+                // Keep "last active" fresh without a write on every request.
+                if (DateTime.UtcNow - session.LastSeenAt > TimeSpan.FromMinutes(5))
+                    await db.UserSessions.Where(s => s.Id == sid).ExecuteUpdateAsync(u => u.SetProperty(x => x.LastSeenAt, DateTime.UtcNow));
+            }
             ctx.ReplacePrincipal(Permissions.With(ctx.Principal!, await Permissions.Load(db, user)));
         };
     });
@@ -286,6 +301,7 @@ HealthApi.Map(app);
 ScheduledTasksApi.Map(app);
 ReportsApi.Map(app);
 ApiKeysApi.Map(app);
+Stage1Api.Map(app);
 app.MapGet("/api/live", (HttpContext ctx, LiveHub hub, ClaimsPrincipal user) => hub.Stream(ctx, user)).RequireAuthorization();
 
 app.MapFallback(async ctx =>

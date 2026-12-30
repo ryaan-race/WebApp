@@ -77,6 +77,15 @@ function ago(iso) {
   return `${Math.floor(s / 86400)} d ago`;
 }
 const dt = iso => iso ? new Date(iso).toLocaleString() : '—';
+const dtDate = iso => iso ? new Date(iso).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : '—';
+const isoDate = iso => iso ? new Date(iso).toISOString().slice(0, 10) : '';
+/** Green/amber/expired badge for a warranty end date. */
+function warrantyBadge(iso) {
+  const days = Math.round((new Date(iso).getTime() - Date.now()) / 864e5);
+  if (days < 0) return '<span class="badge bad">Expired</span>';
+  const months = Math.round(days / 30);
+  return `<span class="badge ${days < 45 ? 'warn' : 'ok'}">${months >= 1 ? `${months} month${months === 1 ? '' : 's'} left` : `${days} days left`}</span>`;
+}
 function dur(sec) {
   sec = Math.round(sec || 0);
   if (sec < 60) return `${sec}s`;
@@ -103,7 +112,7 @@ const COMMAND_PERM = { SYNC: 'cmd.basic', LOCK: 'cmd.basic', RING: 'cmd.basic', 
   UNHIDE_APP: 'cmd.apps', CLEAR_APP_DATA: 'cmd.apps', PUSH_FILE: 'cmd.apps', KIOSK_ON: 'cmd.kiosk', KIOSK_OFF: 'cmd.kiosk', WIPE: 'cmd.wipe', RETIRE: 'cmd.wipe' };
 const maySend = type => can(COMMAND_PERM[type]);
 const SENDABLE = Object.keys(COMMAND_PERM);
-const deviceTabOpen = k => ({ overview: true, commands: true, apps: can('activity.view'), usage: can('activity.view'), history: can('activity.view'), location: can('location.view'), screen: can('cmd.screen') })[k];
+const deviceTabOpen = k => ({ overview: true, timeline: true, commands: true, apps: can('activity.view'), usage: can('activity.view'), history: can('activity.view'), location: can('location.view'), screen: can('cmd.screen') })[k];
 
 function onlineBadge(d) {
   if (d.status && d.status !== 'Active') return `<span class="badge">${esc(d.status)}</span>`;
@@ -243,9 +252,9 @@ const ICONS = {
 const NAV_GROUPS = [
   ['Monitor', [['overview', 'Overview'], ['devices', 'Devices'], ['map', 'Fleet map'], ['alerts', 'Alerts'], ['compliance', 'Compliance'], ['geofences', 'Geofences']]],
   ['Manage', [['policies', 'Policies'], ['smart-groups', 'Smart groups'], ['broadcast', 'Broadcast'], ['apps', 'Apps'], ['content', 'Content'], ['app-events', 'App activity'], ['schedules', 'Scheduled tasks'], ['enrollment', 'Enrollment']]],
-  ['System', [['reports', 'Reports'], ['audit', 'Audit log'], ['dr', 'Disaster recovery'], ['devicepolicy', 'Device-use policy'], ['support', 'Support'], ['access', 'Users and access'], ['settings', 'Settings']]]
+  ['System', [['reports', 'Reports'], ['audit', 'Audit log'], ['approvals', 'Approvals'], ['dr', 'Disaster recovery'], ['devicepolicy', 'Device-use policy'], ['support', 'Support'], ['access', 'Users and access'], ['settings', 'Settings']]]
 ];
-const navIcon = { overview: 'overview', devices: 'devices', map: 'map', alerts: 'alerts', compliance: 'compliance', geofences: 'geofence', policies: 'policies', 'smart-groups': 'groups', broadcast: 'broadcast', apps: 'apps', content: 'content', 'app-events': 'activity', schedules: 'schedule', enrollment: 'enroll', reports: 'report', audit: 'audit', dr: 'backup', settings: 'settings', support: 'support', devicepolicy: 'policydoc', access: 'users' };
+const navIcon = { overview: 'overview', devices: 'devices', map: 'map', alerts: 'alerts', compliance: 'compliance', geofences: 'geofence', policies: 'policies', 'smart-groups': 'groups', broadcast: 'broadcast', apps: 'apps', content: 'content', 'app-events': 'activity', schedules: 'schedule', enrollment: 'enroll', reports: 'report', audit: 'audit', dr: 'backup', settings: 'settings', support: 'support', devicepolicy: 'policydoc', access: 'users', approvals: 'check' };
 
 // ---------- auth screens ----------
 async function renderLogin() {
@@ -411,7 +420,7 @@ async function boot() {
 
 // The permission each page needs. 'admin' pages cannot be granted to anyone else.
 const PAGE_PERM = { map: 'location.view', geofences: 'location.view', alerts: 'alerts.view', compliance: 'compliance.view', policies: 'policies.view', broadcast: 'broadcast.send', apps: 'library.view',
-  content: 'library.view', 'app-events': 'activity.view', schedules: 'schedules.view', enrollment: 'enrollment.view', reports: 'reports.view', audit: 'audit.view', dr: 'admin', support: 'admin', devicepolicy: 'admin', access: 'admin' };
+  content: 'library.view', 'app-events': 'activity.view', schedules: 'schedules.view', enrollment: 'enrollment.view', reports: 'reports.view', audit: 'audit.view', dr: 'admin', support: 'admin', devicepolicy: 'admin', access: 'admin', approvals: 'admin' };
 const navVisible = k => !PAGE_PERM[k] || (PAGE_PERM[k] === 'admin' ? isAdmin() : can(PAGE_PERM[k]) && (k !== 'audit' || !state.me.allowedGroups));
 const navGroups = () => NAV_GROUPS.map(([g, items]) => [g, items.filter(([k]) => navVisible(k))]).filter(([, items]) => items.length);
 
@@ -420,12 +429,13 @@ function renderShell() {
   const initial = esc((state.me.displayName || '?').trim().charAt(0).toUpperCase());
   const themeItem = (key, label, ic) => `<button type="button" data-theme-set="${key}">${ic}<span>${label}</span><i class="tick">${ICONS.check}</i></button>`;
   const alertCount = '<em class="count" data-alert-count hidden></em>';
+  const approvalCount = '<em class="count" data-approval-count hidden></em>';
   $('#app').innerHTML = `<button type="button" class="skip-link" id="skip-link">Skip to content</button><div class="shell">
     <aside class="side" id="side">
       <div class="brand">${brandMark()}<div class="brand-txt">${esc(brandName())}<small id="org-name">${esc(state.org)}</small></div>
         <button class="icon-btn drawer-close" id="menu-close" aria-label="Close menu">${ICONS.close}</button></div>
       <nav class="nav" aria-label="Main">${navGroups().map(([g, items]) => `<div class="nav-group">${g}</div>` + items.map(([k, l]) =>
-        `<a href="#/${k}" data-nav="${k}">${ICONS[navIcon[k]]}<span class="nav-lbl">${l}</span>${k === 'alerts' ? alertCount : ''}</a>`).join('')).join('')}</nav>
+        `<a href="#/${k}" data-nav="${k}">${ICONS[navIcon[k]]}<span class="nav-lbl">${l}</span>${k === 'alerts' ? alertCount : k === 'approvals' ? approvalCount : ''}</a>`).join('')).join('')}</nav>
     </aside>
     <div class="side-scrim" id="side-scrim"></div>
     <div class="content">
@@ -486,6 +496,7 @@ function renderShell() {
   applyTheme();
   startLive();
   refreshAlertCount();
+  refreshApprovalCount();
   maybeAutoTour();
 }
 const drawerOpen = () => document.body.classList.contains('drawer-open');
@@ -620,6 +631,7 @@ function startLive() {
     if (a.severity !== 'info') toast(`Alert: ${a.title}`, a.severity === 'critical');
     kick(true);
   });
+  es.addEventListener('approval', () => { refreshApprovalCount(); if (location.hash.startsWith('#/approvals') && state.liveRefresh) kick(false); });
 }
 function stopLive() { if (state.live) { state.live.close(); state.live = null; } }
 async function refreshAlertCount() {
@@ -628,6 +640,13 @@ async function refreshAlertCount() {
     const list = await api('/api/alerts');
     const n = list.filter(a => a.severity !== 'info').length;
     $$('[data-alert-count]').forEach(el => { el.hidden = n === 0; el.textContent = n > 99 ? '99+' : n; });
+  } catch { }
+}
+async function refreshApprovalCount() {
+  if (!isAdmin()) return;
+  try {
+    const { pending } = await api('/api/approvals/count');
+    $$('[data-approval-count]').forEach(el => { el.hidden = !pending; el.textContent = pending > 99 ? '99+' : pending; });
   } catch { }
 }
 
@@ -862,6 +881,48 @@ on('/devicepolicy', async view => {
       <p>Device model / serial: ______________________</p>
     </div>`;
   $('#printpol')?.addEventListener('click', () => window.print());
+});
+
+// ---------- approvals (admin only): second-admin sign-off on risky actions ----------
+on('/approvals', async view => {
+  if (!isAdmin()) { view.innerHTML = '<div class="panel empty">Approvals are available to admins only.</div>'; return; }
+  const me = state.me.username;
+  const draw = async () => {
+    const rows = await api('/api/approvals');
+    refreshApprovalCount();
+    if (location.hash !== '#/approvals') return;
+    view.querySelector('#ap-list').innerHTML = rows.length ? rows.map(a => {
+      const mine = a.requestedBy === me;
+      const label = a.kind === 'broadcast' ? 'Broadcast a message' : (COMMAND_LABELS[a.commandType] || a.commandType || 'Action').replace(/ sent$/, '');
+      return `<div class="list-row top">
+        <span class="ic ${/wipe|erase/i.test(label) ? 'bad' : 'warn'}">${ICONS.alerts}</span>
+        <span class="lr-main"><b>${esc(label)} · ${esc(a.target || '')}</b>
+          <small>${a.reason ? esc(a.reason) + ' · ' : ''}Requested by ${esc(a.requestedBy)} · ${dt(a.requestedAt)}</small></span>
+        <span style="display:flex;gap:8px;align-items:center;margin-left:auto">${mine
+          ? `<span class="badge warn">Waiting for another admin</span><button class="ghost" data-cancel="${a.id}">Cancel</button>`
+          : `<button class="ghost" data-decline="${a.id}">Decline</button><button class="primary" data-approve="${a.id}">Approve</button>`}</span>
+      </div>`;
+    }).join('') : '<p class="empty">Nothing is waiting for approval.</p>';
+  };
+  view.innerHTML = `<div class="page-head"><div><h1>Approvals</h1><div class="sub">Risky actions wait here until a second admin approves them</div></div></div>
+    <div class="notice info">When second-admin approval is on, an erase, a remove-management, or a broadcast is held here until a different admin approves it. You can't approve your own request. Turn this on or off in <a href="#/settings?s=security">Settings → Security</a>.</div>
+    <div class="panel list" id="ap-list"></div>`;
+  state.liveRefresh = draw;
+  await draw();
+  view.addEventListener('click', async e => {
+    const ap = e.target.closest('[data-approve]'), dc = e.target.closest('[data-decline]'), cn = e.target.closest('[data-cancel]');
+    try {
+      if (ap) { await api(`/api/approvals/${ap.dataset.approve}/approve`, { method: 'POST' }); toast('Approved and sent'); }
+      else if (dc) {
+        const ok = await modal({ title: 'Decline this request', body: `<label class="field"><span>Reason (optional)</span><input id="dcr" placeholder="Why you're declining"></label>`,
+          actions: [{ label: 'Keep it' }, { label: 'Decline', cls: 'danger', handler: m => api(`/api/approvals/${dc.dataset.decline}/decline`, { method: 'POST', body: { reason: $('#dcr', m).value } }) }] });
+        if (!ok) return; toast('Declined');
+      }
+      else if (cn) { await api(`/api/approvals/${cn.dataset.cancel}/cancel`, { method: 'POST' }); toast('Cancelled'); }
+      else return;
+      await draw();
+    } catch (err) { toast(err.message || 'Could not do that', true); }
+  });
 });
 
 // ---------- overview ----------
@@ -1183,7 +1244,7 @@ on('/devices/([0-9a-f-]+)', async (view, params, id) => {
       ${d.isDemo && can('devices.delete') ? `<div class="notice">This is a <b>demo</b> device — sample data, not a real phone. <button class="small danger" id="delete">Delete demo device</button></div>` : ''}
       ${!d.isDemo && !active && can('devices.delete') ? `<div class="notice">This device is ${esc(d.status.toLowerCase())} and no longer checks in. <button class="small danger" id="delete">Delete record</button></div>` : ''}
       ${d.policyError ? `<div class="notice">The device reported a policy problem: ${esc(d.policyError)}</div>` : ''}
-      <div class="tabs">${[['overview', 'Overview'], ['apps', `Apps${d.installedApps ? `<span>${d.installedApps.filter(a => !a.system).length}</span>` : ''}`], ['usage', 'Usage'], ['history', 'App history'], ['commands', 'Commands'], ['location', 'Location'], ['screen', 'Screen']].filter(([k]) => deviceTabOpen(k))
+      <div class="tabs">${[['overview', 'Overview'], ['apps', `Apps${d.installedApps ? `<span>${d.installedApps.filter(a => !a.system).length}</span>` : ''}`], ['usage', 'Usage'], ['history', 'App history'], ['timeline', 'Timeline'], ['commands', 'Commands'], ['location', 'Location'], ['screen', 'Screen']].filter(([k]) => deviceTabOpen(k))
         .map(([k, l]) => `<a href="#/devices/${id}?tab=${k}" class="${k === tab ? 'active' : ''}">${l}</a>`).join('')}</div>
       <div id="tab"></div>`;
     $$('[data-cmd]', view).forEach(b => b.addEventListener('click', () => sendCommand(d, b.dataset.cmd, draw)));
@@ -1223,8 +1284,9 @@ async function sendCommand(d, type, after, payloadOverride) {
     if (type === 'REBOOT' && !await confirmDialog('Reboot', `Reboot ${esc(d.name)} now?`, 'Reboot')) return;
     const payload = payloadOverride ?? await commandPayload(type, d);
     if (payload === null) return;
-    await api(`/api/devices/${d.id}/commands`, { method: 'POST', body: { type, payload } });
-    toast(`${COMMAND_LABELS[type] || type} sent. ${d.pushEnabled ? 'The device was woken by push.' : d.online ? 'The device should act within a minute.' : 'It runs when the device next checks in.'}`);
+    const res = await api(`/api/devices/${d.id}/commands`, { method: 'POST', body: { type, payload } });
+    if (res && res.pending) toast(`Sent for approval. Another admin must approve this ${(COMMAND_LABELS[type] || type).toLowerCase()} before it runs.`);
+    else toast(`${COMMAND_LABELS[type] || type} sent. ${d.pushEnabled ? 'The device was woken by push.' : d.online ? 'The device should act within a minute.' : 'It runs when the device next checks in.'}`);
     after && after();
   } catch (e) { fail(e); }
 }
@@ -1249,6 +1311,64 @@ async function editDevice(d, policies, after) {
     }) }]
   });
   if (ok) { toast(ok.codeRevoked ? 'Saved. The self-service code was cancelled because the owner changed.' : 'Saved'); after(); }
+}
+
+async function loadHandovers(d) {
+  const el = $('#handovers'); if (!el) return;
+  try {
+    const rows = await api(`/api/devices/${d.id}/handovers`);
+    if (!$('#handovers')) return;
+    el.innerHTML = `<div class="panel-head"><h2>Handover history</h2></div>${rows.length ? rows.map(h => listRow({
+      icon: ICONS.user, tone: h.type === 'Issued' ? 'ok' : 'none',
+      title: `${h.type === 'Issued' ? 'Issued to' : 'Returned by'} ${esc(h.person)}`,
+      sub: [h.condition ? `“${esc(h.condition)}”` : '', esc(h.note || ''), h.by ? `by ${esc(h.by)}` : ''].filter(Boolean).join(' · '),
+      right: `<time>${dtDate(h.at)}</time>`
+    })).join('') : '<p class="muted" style="padding:0 20px 16px">No handovers recorded yet.</p>'}`;
+  } catch { if ($('#handovers')) el.innerHTML = '<div class="panel-head"><h2>Handover history</h2></div><p class="muted" style="padding:0 20px 16px">Could not load.</p>'; }
+}
+
+async function editAsset(d, after) {
+  const ok = await modal({
+    title: 'Asset details',
+    body: `<div class="grid cols-2">
+        <label class="field"><span>Asset tag</span><input id="at" value="${esc(d.assetTag || '')}" placeholder="e.g. PF-0042"></label>
+        <label class="field"><span>Price paid</span><input id="pp" value="${esc(d.purchasePrice || '')}" placeholder="e.g. ₹13,499"></label>
+        <label class="field"><span>Purchase date</span><input id="pd" type="date" value="${isoDate(d.purchaseDate)}"></label>
+        <label class="field"><span>Warranty until</span><input id="wu" type="date" value="${isoDate(d.warrantyUntil)}"></label>
+      </div>
+      <label class="field"><span>Condition at issue</span><input id="ic" value="${esc(d.issueCondition || '')}" placeholder="e.g. New, no marks"></label>`,
+    actions: [{ label: 'Cancel' }, { label: 'Save', cls: 'primary', handler: m => api('/api/devices/' + d.id, {
+      method: 'PATCH', body: { assetTag: $('#at', m).value, purchasePrice: $('#pp', m).value, purchaseDate: $('#pd', m).value, warrantyUntil: $('#wu', m).value, issueCondition: $('#ic', m).value }
+    }) }]
+  });
+  if (ok) { toast('Saved'); after(); }
+}
+
+async function handoverModal(d, after) {
+  const assigned = !!d.ownerName;
+  const ok = await modal({
+    title: 'Hand over or return',
+    body: `${assigned ? `<p class="muted">Currently with <b>${esc(d.ownerName)}</b>.</p>` : ''}
+      <label class="field"><span>Action</span><select id="ht">
+        <option value="Issued">Issue to a person</option>
+        <option value="Returned" ${assigned ? '' : 'disabled'}>Return from ${assigned ? esc(d.ownerName) : 'nobody'}</option>
+      </select></label>
+      <div id="hpwrap"><label class="field"><span>Person</span><input id="hp" placeholder="Staff member's name"></label></div>
+      <label class="field"><span>Condition</span><input id="hc" placeholder="e.g. New, no marks" value="${esc(d.issueCondition || '')}"></label>
+      <label class="field"><span>Note (optional)</span><input id="hn" placeholder="Anything worth recording"></label>`,
+    onOpen: m => {
+      const sync = () => { const ret = $('#ht', m).value === 'Returned'; $('#hpwrap', m).hidden = ret; if (ret) $('#hp', m).value = d.ownerName || ''; };
+      $('#ht', m).addEventListener('change', sync); sync();
+    },
+    actions: [{ label: 'Cancel' }, { label: 'Save', cls: 'primary', handler: async m => {
+      const type = $('#ht', m).value;
+      const person = type === 'Returned' ? (d.ownerName || $('#hp', m).value) : $('#hp', m).value.trim();
+      if (!person) { toast('Enter the person', true); return false; }
+      await api(`/api/devices/${d.id}/handover`, { method: 'POST', body: { type, person, condition: $('#hc', m).value, note: $('#hn', m).value } });
+      return true;
+    } }]
+  });
+  if (ok) { toast('Recorded'); after(); }
 }
 
 /**
@@ -1316,7 +1436,7 @@ function renderSelfService(d) {
 }
 
 const TABS = {
-  async overview(el, d) {
+  async overview(el, d, after) {
     const usedPct = d.storageTotal ? Math.round((d.storageTotal - d.storageFree) * 100 / d.storageTotal) : null;
     const patchDays = d.securityPatch ? Math.floor((Date.now() - new Date(d.securityPatch).getTime()) / 864e5) : null;
     const check = (ic, label, state3, sub) => listRow({ icon: ICONS[ic], tone: state3 == null ? 'none' : state3 ? 'ok' : 'bad', title: label, sub });
@@ -1360,10 +1480,26 @@ const TABS = {
         <dt>Check-in</dt><dd>Every ${d.checkInIntervalSeconds}s · last ${dt(d.lastSeenAt)}</dd>
         <dt>Push</dt><dd>${d.pushEnabled ? `<span class="badge ok">Registered</span> ${ago(d.fcmTokenAt)} ${isAdmin() ? `<button class="small" id="testpush" data-id="${d.id}">Send test push</button>` : ''}` : '<span class="badge">Not registered</span>'}</dd>
       </dl></div></div>
+      <div class="grid cols-2">
+      <div class="panel"><div class="panel-head"><h2>Ownership &amp; asset</h2>${allow('devices.edit', '<button class="small" id="edit-asset">Edit</button>')}</div>
+        <dl class="kv">
+          <dt>Assigned to</dt><dd>${d.ownerName ? esc(d.ownerName) + (d.assignedSince ? ` <span class="muted">· since ${dtDate(d.assignedSince)}</span>` : '') : '<span class="muted">Not assigned</span>'}</dd>
+          <dt>Asset tag</dt><dd>${d.assetTag ? esc(d.assetTag) : '—'}</dd>
+          <dt>Purchased</dt><dd>${d.purchaseDate ? dtDate(d.purchaseDate) : '—'}${d.purchasePrice ? ` · ${esc(d.purchasePrice)}` : ''}</dd>
+          <dt>Warranty until</dt><dd>${d.warrantyUntil ? `${dtDate(d.warrantyUntil)} ${warrantyBadge(d.warrantyUntil)}` : '—'}</dd>
+          <dt>Condition at issue</dt><dd>${d.issueCondition ? esc(d.issueCondition) : '—'}</dd>
+        </dl>
+        ${allow('devices.edit', `<div class="btn-row"><button class="small primary" id="handover">${ICONS.user}<span>Hand over / return</span></button></div>`)}
+      </div>
+      <div class="panel list" id="handovers"><div class="panel-head"><h2>Handover history</h2></div><p class="muted" style="padding:0 20px 16px">Loading…</p></div>
+      </div>
       <div class="grid ${can('portal.manage') ? 'cols-2' : ''}">
       <div class="panel" id="battery-trend"><h2>Battery health</h2><p class="muted">Loading…</p></div>
       ${can('portal.manage') ? '<div class="panel" id="selfservice"><h2>Self-service portal</h2><p class="muted">Loading…</p></div>' : ''}</div>`;
     if (d.latitude != null && $('#ov-map')) makeMap($('#ov-map'), [{ latitude: d.latitude, longitude: d.longitude, accuracy: d.locationAccuracy, at: d.locationAt }]);
+    $('#edit-asset') && $('#edit-asset').addEventListener('click', () => editAsset(d, after));
+    $('#handover') && $('#handover').addEventListener('click', () => handoverModal(d, after));
+    loadHandovers(d);
     loadBatteryTrend(d);
     if (can('portal.manage') && $('#selfservice')) renderSelfService(d);
     const tp = $('#testpush');
@@ -1470,6 +1606,22 @@ const TABS = {
       }
     });
     state.cleanup = () => { clearInterval(timer); mapCtl && mapCtl.destroy(); };
+  },
+
+  async timeline(el, d) {
+    const items = await api(`/api/devices/${d.id}/timeline`);
+    const TONE = { ok: 'ok', bad: 'bad', warn: 'warn', info: '', muted: '' };
+    const ICON = { command: 'bolt', alert: 'alerts', app: 'activity', geofence: 'geofence', compliance: 'alerts', handover: 'user' };
+    el.innerHTML = `<div class="panel list">
+      <div class="toolbar"><input type="search" id="tlq" placeholder="Filter the timeline…">
+        <select id="tlf"><option value="">All events</option><option value="command">Commands</option><option value="alert">Alerts</option><option value="app">Apps</option><option value="handover">Handovers</option></select></div>
+      <div id="tl-rows">${items.length ? items.map(it => `<div class="list-row top" data-kind="${it.kind}" data-text="${esc((it.title + ' ' + (it.sub || '')).toLowerCase())}">
+        <span class="ic ${TONE[it.tone] || ''}">${ICONS[ICON[it.kind] || 'activity']}</span>
+        <span class="lr-main"><b>${esc(it.title)}</b>${it.sub ? `<small>${esc(it.sub)}</small>` : ''}</span><time>${dt(it.at)}</time></div>`).join('')
+        : '<p class="empty">Nothing has happened on this phone yet.</p>'}</div></div>`;
+    const apply = () => { const q = $('#tlq').value.toLowerCase(), f = $('#tlf').value;
+      $$('#tl-rows .list-row').forEach(r => r.hidden = (f && r.dataset.kind !== f) || (q && !r.dataset.text.includes(q))); };
+    $('#tlq').addEventListener('input', apply); $('#tlf').addEventListener('change', apply);
   },
 
   async history(el, d) {
@@ -1617,7 +1769,7 @@ on('/policies/(new|\\d+)', async (view, params, id) => {
   const title = isNew ? 'New policy' : policy.name;
   setCrumbs(['Policies', '#/policies'], title);
   view.innerHTML = `
-    ${pageHead(esc(title), isNew ? 'Name it, choose the rules, then save.' : `Version ${policy.version} · ${policy.deviceCount} device${policy.deviceCount === 1 ? '' : 's'}`, allow('policies.manage', !isNew && !policy.isDefault ? '<button class="danger" id="del">Delete</button>' : ''))}
+    ${pageHead(esc(title), isNew ? 'Name it, choose the rules, then save.' : `Version ${policy.version} · ${policy.deviceCount} device${policy.deviceCount === 1 ? '' : 's'}`, isNew ? '' : allow('policies.manage', `<button id="dup">Duplicate</button>${policy.isDefault ? '' : '<button class="danger" id="del">Delete</button>'}`))}
     <form id="pf" class="split">
     <div class="sec-nav" role="group" aria-label="Policy sections"></div>
     <div class="sec-body">
@@ -1675,11 +1827,13 @@ on('/policies/(new|\\d+)', async (view, params, id) => {
             <small>Applied to Chrome on the device via managed configuration.</small></label>
           <label class="field"><span>URLs</span><textarea name="webFilterUrls" rows="4" placeholder="example.com&#10;https://*.company.com" ${ro}>${esc((s.webFilterUrls || []).join('\n'))}</textarea><small>One per line. Supports Chrome's allowlist/blocklist patterns (e.g. <code>example.com</code>, <code>https://*</code>).</small></label>
         </div>
+        ${isNew ? '' : `<div class="panel list" data-sec="history" id="pol-history"><div class="panel-head"><h2>Change history</h2></div><p class="muted" style="padding:0 20px 16px">Loading…</p></div>`}
         ${allow('policies.manage', `<div class="save-bar" id="savebar" ${isNew ? '' : 'hidden'}><span><b id="dirty">${isNew ? 'New policy' : ''}</b><span class="lg-only"> · reaches devices at their next check-in</span></span>
           <div class="btn-row"><button type="button" id="discard">${isNew ? 'Cancel' : 'Discard'}</button><button type="button" class="primary" id="save">Save policy</button></div></div>`)}
     </div></form>`;
   const sections = sectionNav(view, [['general', 'General', ICONS.settings], ['passcode', 'Passcode', ICONS.lock], ['restrictions', 'Restrictions', ICONS.policies], ['apps', 'Apps and kiosk', ICONS.apps],
-    ['updates', 'System updates', ICONS.sync], ['reporting', 'Reporting', ICONS.geofence], ['wifi', 'Wi-Fi networks', ICONS.wifi], ['certs', 'Certificates and VPN', ICONS.key], ['web', 'Web filtering', ICONS.globe]],
+    ['updates', 'System updates', ICONS.sync], ['reporting', 'Reporting', ICONS.geofence], ['wifi', 'Wi-Fi networks', ICONS.wifi], ['certs', 'Certificates and VPN', ICONS.key], ['web', 'Web filtering', ICONS.globe],
+    ...(isNew ? [] : [['history', 'Change history', ICONS.schedule]])],
     params.get('s') || 'general', '/policies/' + id);
   const wifi = s.wifiNetworks.map(w => ({ ...w }));
   const drawWifi = () => {
@@ -1753,6 +1907,27 @@ on('/policies/(new|\\d+)', async (view, params, id) => {
     if (!await confirmDialog('Delete policy', `Delete ${esc(policy.name)}?`, 'Delete', true)) return;
     try { await api('/api/policies/' + id, { method: 'DELETE' }); go('/policies'); } catch (e) { fail(e); }
   });
+  $('#dup') && $('#dup').addEventListener('click', async () => {
+    if (!await confirmDialog('Duplicate policy', `Make a copy of ${esc(policy.name)}? The copy has no devices and is not the default. You can edit it right away.`, 'Duplicate')) return;
+    try { const copy = await api('/api/policies/' + id + '/duplicate', { method: 'POST' }); toast('Copy created'); go('/policies/' + copy.id); } catch (e) { fail(e); }
+  });
+
+  if (!isNew) (async () => {
+    const host = $('#pol-history'); if (!host) return;
+    try {
+      const vers = await api('/api/policies/' + id + '/versions');
+      if (!$('#pol-history')) return;
+      host.innerHTML = `<div class="panel-head"><h2>Change history</h2></div>${vers.length ? vers.map(v => `<div class="list-row top">
+        <span class="ic">${ICONS.schedule}</span>
+        <span class="lr-main"><b>v${v.version} — ${esc(v.summary || 'Updated')}</b><small>${v.changedBy ? esc(v.changedBy) + ' · ' : ''}${dt(v.at)}</small></span>
+        ${can('policies.manage') && v.version !== policy.version ? `<button class="small" data-restore="${v.version}">Restore</button>` : (v.version === policy.version ? '<span class="badge info">Current</span>' : '')}</div>`).join('')
+        : '<p class="muted" style="padding:0 20px 16px">No history yet.</p>'}`;
+      $$('#pol-history [data-restore]').forEach(b => b.addEventListener('click', async () => {
+        if (!await confirmDialog('Restore version', `Restore version ${b.dataset.restore}? This becomes the new current version (v${policy.version + 1}) and reaches devices at their next check-in. Nothing is lost — the current settings stay in the history.`, 'Restore')) return;
+        try { await api(`/api/policies/${id}/restore/${b.dataset.restore}`, { method: 'POST' }); toast('Restored'); route(); } catch (e) { fail(e); }
+      }));
+    } catch { if ($('#pol-history')) host.innerHTML = '<div class="panel-head"><h2>Change history</h2></div><p class="muted" style="padding:0 20px 16px">Could not load.</p>'; }
+  })();
 });
 
 // ---------- apps ----------
@@ -1953,7 +2128,7 @@ on('/alerts', async (view, params) => {
     const list = tab === 'ack' ? all.filter(a => a.acknowledged) : tab === 'open' ? open : open.filter(a => a.severity === tab);
     let day = '';
     view.innerHTML = `${pageHead('Alerts', `Compliance problems, automatic actions and enrollments. ${adminOnly('Forward them to Teams or Slack in <a href="#/settings?s=notify">Settings</a>.')}`,
-        `${adminOnly('<button id="digest">Daily digest</button>')}${allow('alerts.ack', open.length ? '<button class="primary" id="ackall">Acknowledge all</button>' : '')}`)}
+        `${adminOnly('<button id="battery">Low-battery alert</button>')}${adminOnly('<button id="digest">Daily digest</button>')}${allow('alerts.ack', open.length ? '<button class="primary" id="ackall">Acknowledge all</button>' : '')}`)}
       <div class="panel list">
         <div class="tabs in-panel" role="group" aria-label="Filter alerts">${tabs.map(([k, l, c]) => `<button type="button" data-tab="${k}" class="${k === tab ? 'active' : ''}" aria-pressed="${k === tab}">${l}${c != null ? `<span>${c}</span>` : ''}</button>`).join('')}</div>
         ${list.map(a => { const g = dayName(a.at), head = g !== day ? `<div class="list-day">${g}</div>` : ''; day = g;
@@ -1968,11 +2143,28 @@ on('/alerts', async (view, params) => {
     $$('[data-ack]', view).forEach(b => b.addEventListener('click', () => ack([+b.dataset.ack])));
     $('#ackall') && $('#ackall').addEventListener('click', () => ack(open.map(a => a.id)));
     $('#digest') && $('#digest').addEventListener('click', () => editDigest().catch(fail));
+    $('#battery') && $('#battery').addEventListener('click', () => editBatteryAlert().catch(fail));
   };
   await draw();
   autoRefresh(draw, 60000, () => false);
   state.liveRefresh = draw; state.liveFilter = () => false; // alert events still refresh via kick(true)
 });
+
+async function editBatteryAlert() {
+  const fs = await api('/api/feature-settings');
+  const ok = await modal({
+    title: 'Low-battery alert',
+    body: `<p class="muted" style="margin-top:0">Raise a warning alert when a device's battery falls to or below a level while it isn't charging. At most one such alert per device per day, so it won't spam you.</p>
+      <form id="baf">
+        <label class="check"><input type="checkbox" name="on" ${fs.lowBatteryEnabled ? 'checked' : ''}><span>Alert me about low batteries</span></label>
+        <label class="field"><span>Warn at or below</span>
+          <select name="th">${[5, 10, 15, 20, 25, 30].map(v => `<option value="${v}" ${v === fs.lowBatteryThreshold ? 'selected' : ''}>${v}%</option>`).join('')}</select></label>
+      </form>`,
+    actions: [{ label: 'Cancel' }, { label: 'Save', cls: 'primary', handler: m => api('/api/feature-settings', {
+      method: 'POST', body: { lowBatteryEnabled: $('[name=on]', m).checked, lowBatteryThreshold: +$('[name=th]', m).value } }) }]
+  });
+  if (ok) toast('Saved');
+}
 
 async function editDigest() {
   const ad = await api('/api/alerts/digest');
@@ -2819,7 +3011,13 @@ on('/settings', async (view, params) => {
         <h3>Change password</h3><form id="pwf">
         <label class="field"><span>Current password</span><input type="password" name="currentPassword" autocomplete="current-password" required></label>
         <label class="field"><span>New password</span><input type="password" name="newPassword" autocomplete="new-password" minlength="10" required></label>
-        <button class="primary">Change password</button></form></div>
+        <button class="primary">Change password</button></form>
+        <h3>Signed-in devices</h3>
+        <p class="muted" style="margin-top:0">Every browser and device you're signed in on. Sign out any you don't recognise.</p>
+        <div class="list" id="sessions"><p class="muted">Loading…</p></div>
+        <p><button class="small" id="signout-others">Sign out all other devices</button></p></div>
+      ${adminOnly(`<div class="panel" data-sec="security"><h2>Security</h2>
+        <label class="switch-row"><span><b>Second-admin approval for risky actions</b><small>When on, a factory reset, remove-management, or broadcast waits in <a href="#/approvals">Approvals</a> until a different admin approves it. The person who requests it can't approve their own.</small></span><input type="checkbox" class="switch" id="approvals-toggle"></label></div>`)}
       ${adminOnly(`<div class="panel" data-sec="sso"><h2>Single sign-on</h2>
         <p>${s.sso.enabled ? `<span class="badge ok">On</span> Microsoft Entra ID tenant <code>${esc(s.sso.tenantId)}</code>. ${s.sso.autoProvisionRole ? `New users get the ${esc(s.sso.autoProvisionRole)} role.` : 'Only people added in <a href="#/access">Users and access</a> (matched by email) can sign in.'}`
           : '<span class="badge">Off</span> Set <code>Mdm:EntraId</code> in appsettings.json to let staff sign in with their Microsoft work account. See docs/DEPLOY-IIS.md.'}</p></div>`)}
@@ -2834,7 +3032,7 @@ on('/settings', async (view, params) => {
     </div></div>`;
   sectionNav(view, [['appearance', 'Appearance', ICONS.sun], ['org', 'Organization', ICONS.overview], ['company', 'Company', ICONS.content, 1], ['notify', 'Notifications', ICONS.alerts, 1], ['email', 'Email and SMTP', ICONS.mail, 1],
     ['health', 'Health email', ICONS.report, 1], ['push', 'Instant push', ICONS.bolt], ['agent', 'Android agent', ICONS.devices], ['account', 'Your account', ICONS.user],
-    ['sso', 'Single sign-on', ICONS.lock, 1], ['api', 'API keys', ICONS.key, 1]].filter(x => !x[3] || isAdmin()), params.get('s') || 'appearance', '/settings');
+    ['security', 'Security', ICONS.policies, 1], ['sso', 'Single sign-on', ICONS.lock, 1], ['api', 'API keys', ICONS.key, 1]].filter(x => !x[3] || isAdmin()), params.get('s') || 'appearance', '/settings');
   applyTheme();
 
   $('#sf').addEventListener('submit', async e => {
@@ -2932,6 +3130,32 @@ on('/settings', async (view, params) => {
     e.preventDefault();
     try { await api('/api/auth/password', { method: 'POST', body: Object.fromEntries(new FormData(e.target)) }); toast('Password changed'); e.target.reset(); } catch (err) { fail(err); }
   });
+  const loadSessions = async () => {
+    const host = $('#sessions'); if (!host) return;
+    try {
+      const rows = await api('/api/account/sessions');
+      if (!$('#sessions')) return;
+      host.innerHTML = rows.map(sn => `<div class="list-row top"><span class="ic ${sn.current ? 'ok' : ''}">${ICONS.devices}</span>
+        <span class="lr-main"><b>${esc(sn.browser)}${sn.current ? ' <span class="badge ok">This device</span>' : ''}</b>
+          <small>${sn.ip ? esc(sn.ip) + ' · ' : ''}signed in ${dt(sn.createdAt)} · last active ${ago(sn.lastSeenAt)}</small></span>
+        ${sn.current ? '' : `<button class="small" data-signout="${sn.id}">Sign out</button>`}</div>`).join('') || '<p class="muted">No other sessions.</p>';
+      $$('#sessions [data-signout]').forEach(b => b.addEventListener('click', async () => {
+        try { await api(`/api/account/sessions/${b.dataset.signout}/signout`, { method: 'POST' }); toast('Signed out'); loadSessions(); } catch (e) { fail(e); }
+      }));
+    } catch { if ($('#sessions')) host.innerHTML = '<p class="muted">Could not load.</p>'; }
+  };
+  loadSessions();
+  $('#signout-others') && $('#signout-others').addEventListener('click', async () => {
+    if (!await confirmDialog('Sign out other devices', 'Sign out everywhere except this device? You\'ll stay signed in here.', 'Sign out others')) return;
+    try { await api('/api/account/sessions/signout-others', { method: 'POST' }); toast('Other devices signed out'); loadSessions(); } catch (e) { fail(e); }
+  });
+  if ($('#approvals-toggle')) {
+    api('/api/feature-settings').then(fs => { const t = $('#approvals-toggle'); if (t) t.checked = fs.approvalsEnabled; }).catch(() => {});
+    $('#approvals-toggle').addEventListener('change', async e => {
+      try { await api('/api/feature-settings', { method: 'POST', body: { approvalsEnabled: e.target.checked } }); toast(e.target.checked ? 'Second-admin approval is on' : 'Second-admin approval is off'); }
+      catch (err) { e.target.checked = !e.target.checked; fail(err); }
+    });
+  }
   $('#tfa-on') && $('#tfa-on').addEventListener('click', async () => {
     try {
       const setup = await api('/api/auth/2fa/setup', { method: 'POST' });

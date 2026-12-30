@@ -26,6 +26,10 @@ public class MdmDb(DbContextOptions<MdmDb> options) : DbContext(options)
     public DbSet<BatterySample> BatterySamples => Set<BatterySample>();
     public DbSet<SmartGroup> SmartGroups => Set<SmartGroup>();
     public DbSet<ApiKey> ApiKeys => Set<ApiKey>();
+    public DbSet<HandoverEvent> Handovers => Set<HandoverEvent>();
+    public DbSet<PolicyVersion> PolicyVersions => Set<PolicyVersion>();
+    public DbSet<PendingAction> PendingActions => Set<PendingAction>();
+    public DbSet<UserSession> UserSessions => Set<UserSession>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder c)
     {
@@ -59,5 +63,9 @@ public class MdmDb(DbContextOptions<MdmDb> options) : DbContext(options)
         b.Entity<AppUsageDay>().HasIndex(u => new { u.DeviceId, u.Day, u.PackageName }).IsUnique();
         b.Entity<AppUsageDay>().HasIndex(u => new { u.DeviceId, u.Day });
         b.Entity<BatterySample>().HasIndex(s => new { s.DeviceId, s.At });
+        b.Entity<HandoverEvent>().HasIndex(h => new { h.DeviceId, h.At });
+        b.Entity<PolicyVersion>().HasIndex(v => new { v.PolicyId, v.Version });
+        b.Entity<PendingAction>().HasIndex(a => new { a.Status, a.RequestedAt });
+        b.Entity<UserSession>().HasIndex(s => new { s.UserId, s.RevokedAt });
     }
 }
