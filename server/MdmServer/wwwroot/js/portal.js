@@ -152,7 +152,7 @@ function showLogin(error) {
     try {
       const d = await post('/api/portal/device', { code });
       if (mine === session) showDevice(d);
-    } catch (err) { if (mine === session) showLogin(err.message); }
+    } catch (err) { if (mine === session) showLogin(err.status === 404 ? t('login.unknown') : err.message); }
   });
 }
 
@@ -230,7 +230,7 @@ function drawSteps(d, error) {
     html += step('', t('steps.received'), clock(a.sentAt));
     if (a.status === 'Sent') html += step('wait', t('steps.confirm'), t('steps.confirmNote'));
     else if (a.status === 'Succeeded') html += step('', t(info.key + '.done'), clock(a.completedAt));
-    else html += step('fail', t('steps.failed'), a.error || t('steps.failedNote'));
+    else html += step('fail', t('steps.failed'), (window.I18N.lang === 'en' && a.error) || t('steps.failedNote'));
   }
   put(el, `<h2>${esc(t(info.key + '.title'))}</h2><ol class="p-steps">${html}</ol>`);
 }

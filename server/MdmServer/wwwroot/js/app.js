@@ -410,12 +410,24 @@ async function refreshAccess() {
     renderShell(); route(); toast('Your access was changed by an admin.');
   } catch { stopLive(); state.me = null; renderLogin(); }
 }
+function renderOffline() {
+  $('#app').innerHTML = `<main class="offline"><div class="panel"><h1>You're offline</h1>
+    <p class="muted">Prime Shield can't reach the server. Check your internet connection. It opens by itself when the connection is back.</p>
+    <button class="primary" id="retry">Try again</button></div></main>`;
+  const again = () => { window.removeEventListener('online', again); boot(); };
+  $('#retry').addEventListener('click', again);
+  window.addEventListener('online', again);
+}
 async function boot() {
   try {
     const me = await api('/api/auth/me');
     setMe(me);
     await loadBranding();
-  } catch { return renderLogin(); }
+  } catch (e) {
+    // fetch() rejects with a TypeError when the server cannot be reached: that is not the same as signed out.
+    if (e instanceof TypeError) return renderOffline();
+    return renderLogin();
+  }
   if (location.hash.startsWith('#/login')) history.replaceState(null, '', '/#/overview');
   renderShell();
   route();
@@ -870,6 +882,9 @@ on('/devicepolicy', async view => {
       <ul>
         <li>See device details: model, serial/IMEI, Android and security-patch level, battery and storage, network, and whether encryption and a screen lock are on.</li>
         <li>See the list of installed apps, and how much time apps are used (foreground time only).</li>
+        <li>See how much mobile and Wi-Fi data the phone uses each day (totals only, not which sites or apps).</li>
+        <li>Add shared work contacts to the phone's address book.</li>
+        <li>Receive the help requests and SOS alerts you send from the phone. An SOS includes the phone's location.</li>
         <li>See the device's location, and get an alert if it leaves an assigned area.</li>
         <li>Enforce security rules: require a screen lock, control Wi-Fi, block or install specific apps, and run the device in single-app (kiosk) mode where needed.</li>
         <li>Act remotely when needed: lock, ring, send a message, reboot, reset the passcode, or wipe the device.</li>
@@ -880,6 +895,7 @@ on('/devicepolicy', async view => {
       <p>Prime Shield is a management tool, not surveillance. The company does <b>not</b>:</p>
       <ul>
         <li>Read the content of your messages — WhatsApp, SMS, email, or any chat or social app.</li>
+        <li>Read or copy your own contacts.</li>
         <li>Listen to or record calls, or read your call history.</li>
         <li>Take photos, video or audio from the device.</li>
         <li>Take hidden screenshots, or watch your screen without the on-screen consent and indicator described above.</li>
@@ -1029,7 +1045,7 @@ on('/contacts', async view => {
       </tbody></table>` : '<p class="empty">No work contacts yet. Add the numbers your staff should have — IT, their manager, support — and they appear in every managed phone\'s address book.</p>';
   };
   view.innerHTML = `${pageHead('Work contacts', 'Shared contacts pushed to every managed phone\'s address book', '<button class="primary" id="wc-add">Add contact</button>')}
-    <div class="notice info">These contacts are added to each phone automatically on its next check-in, in a "Work" set. Removing one here removes it from the phones too. The agent never reads staff members' own contacts.</div>
+    <div class="notice info">These contacts are added to each phone automatically on its next check-in. Removing one here removes it from the phones too. The agent never reads staff members' own contacts.</div>
     <div class="panel flush" id="wc-list"></div>`;
   $('#wc-add').addEventListener('click', () => form(null));
   await draw();
@@ -1772,7 +1788,7 @@ const TABS = {
         <select id="usage-days">${[[1, 'Today'], [7, 'Last 7 days'], [30, 'Last 30 days']].map(([v, l]) => `<option value="${v}" ${v === days ? 'selected' : ''}>${l}</option>`).join('')}</select>
         <span class="muted">Foreground time per app. No message content is collected.</span>
       </div></div>
-      <div id="usage-body"></div>`;
+      <div id="usage-body" class="tab-body"></div>`;
     $('#usage-days').addEventListener('change', e => { days = +e.target.value; render(); });
     await render();
   },
@@ -1805,7 +1821,7 @@ const TABS = {
         <select id="data-days">${[[7, 'Last 7 days'], [14, 'Last 14 days'], [30, 'Last 30 days']].map(([v, l]) => `<option value="${v}" ${v === days ? 'selected' : ''}>${l}</option>`).join('')}</select>
         <span class="muted">How much data this phone used. Totals only — no sites or content.</span>
       </div></div>
-      <div id="data-body"></div>`;
+      <div id="data-body" class="tab-body"></div>`;
     $('#data-days').addEventListener('change', e => { days = +e.target.value; render(); });
     await render();
   },

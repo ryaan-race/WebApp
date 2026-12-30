@@ -28,6 +28,13 @@ object Contacts {
             .onFailure { Log.w(MdmApp.TAG, "Work-contact sync failed", it) }
     }
 
+    /** Removes the work contacts when the phone leaves management. */
+    fun clear(context: Context) {
+        runCatching { rewrite(context, JSONArray()) }
+            .onFailure { Log.w(MdmApp.TAG, "Could not remove work contacts", it) }
+        Prefs(context).contactsHash = null
+    }
+
     private fun rewrite(context: Context, contacts: JSONArray) {
         val cr = context.contentResolver
 

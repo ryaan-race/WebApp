@@ -176,6 +176,8 @@ public static class AgentApi
                 device.SimFingerprint = req.SimFingerprint;
                 device.SimInfo = req.SimInfo;
                 device.SimBaseline ??= req.SimFingerprint;
+                // The usual SIM is back: protect again if the same other SIM is ever inserted a second time.
+                if (device.SimFingerprint == device.SimBaseline) device.TheftProtectedSim = null;
             }
             if (!string.IsNullOrEmpty(req.FcmToken) && req.FcmToken != device.FcmToken)
             {
