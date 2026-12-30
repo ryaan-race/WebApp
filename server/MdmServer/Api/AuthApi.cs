@@ -182,7 +182,7 @@ public static class AuthApi
             });
         }).RequireAuthorization();
 
-        g.MapPost("/password", async (ChangePasswordRequest req, ClaimsPrincipal principal, MdmDb db, Audit audit) =>
+        g.MapPost("/password", async (ChangePasswordRequest req, ClaimsPrincipal principal, MdmDb db, Audit audit, HttpContext ctx) =>
         {
             var user = await db.Users.FirstAsync(u => u.Username == principal.UserName());
             if (!Security.VerifyPassword(req.CurrentPassword, user.PasswordHash))
@@ -192,6 +192,7 @@ public static class AuthApi
             user.PasswordHash = Security.HashPassword(req.NewPassword);
             audit.Log("user.password_changed", user.Username);
             await db.SaveChangesAsync();
+            await RenewSession(ctx, user); // every other session is signed out
             return Results.Ok();
         }).RequireAuthorization();
     }
@@ -222,6 +223,18 @@ public static class AuthApi
         Allow = Permissions.Split(u.AllowPermissions), Block = Permissions.Split(u.BlockPermissions), TwoFactor = u.TotpEnabled, u.CreatedAt, u.LastLoginAt
     };
 
+    public const string StampClaim = "pwd_stamp";
+
+    /// <summary>Changes whenever the password does, which is what signs out the user's other sessions.</summary>
+    public static string Stamp(AdminUser user) => Security.Sha256Hex(user.PasswordHash)[..16];
+
+    /// <summary>Renews the current session after its own user changed the password, keeping "remember me" as it was.</summary>
+    public static async Task RenewSession(HttpContext ctx, AdminUser user)
+    {
+        var current = await ctx.AuthenticateAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+        await SignIn(ctx, user, current.Properties?.IsPersistent ?? false);
+    }
+
     public static async Task SignIn(HttpContext ctx, AdminUser user, bool persistent = true)
     {
         var claims = new List<Claim>
@@ -229,7 +242,8 @@ public static class AuthApi
             new(ClaimTypes.Name, user.Username),
             new(ClaimTypes.Role, user.Role),
             new("display_name", user.DisplayName),
-            new(Scope.GroupsClaim, user.AllowedGroups ?? "")
+            new(Scope.GroupsClaim, user.AllowedGroups ?? ""),
+            new(StampClaim, Stamp(user))
         };
         var identity = new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme);
         await ctx.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, new ClaimsPrincipal(identity),

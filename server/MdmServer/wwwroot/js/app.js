@@ -2369,7 +2369,7 @@ on('/dr', async view => {
           <p class="muted">Every package now bundles the scripts and a <code>DEPLOY.md</code> + <code>RESTORE.md</code> guide. Full reference: <a href="https://github.com/ryaan-race/WebApp/blob/${esc(DR_BRANCH)}/docs/DISASTER-RECOVERY.md" target="_blank" rel="noopener">docs/DISASTER-RECOVERY.md</a>.</p>
         </div>
         <div class="panel"><h2>Data retention</h2><form id="rtf">
-          <p class="muted" style="margin-top:0">Automatically trims old history so the database doesn't grow forever. Only prunes <b>location, battery, app-activity, app-usage and geofence history, and old command records</b> — never devices, policies, users, alerts or the audit log.</p>
+          <p class="muted" style="margin-top:0">Automatically trims old history so the database doesn't grow forever. Only prunes <b>location, battery, app-activity, app-usage and geofence history, and finished command records</b> — never devices, policies, users, alerts or the audit log.</p>
           <label class="check"><input type="checkbox" name="enabled" ${rt.enabled ? 'checked' : ''}><span>Prune old history automatically</span></label>
           <label class="field"><span>Keep history for (days)</span><input type="number" name="days" min="7" max="3650" step="1" value="${rt.days || 90}"><small>Records older than this many days are removed (7–3650). Runs about once a day.${rt.lastRunAt ? ` Last run ${ago(rt.lastRunAt)}.` : ''}</small></label>
           <div class="btn-row"><button class="primary">Save</button><button type="button" id="rt-run">Prune now</button></div>
@@ -2401,7 +2401,7 @@ on('/dr', async view => {
       catch (err) { fail(err); }
     });
     $('#rt-run').addEventListener('click', async e => {
-      if (!await confirmDialog('Prune old history', `Remove location, battery, app-activity, app-usage and geofence history, and command records older than ${$('input[name=days]', view).value} days? This cannot be undone.`, 'Prune now', true)) return;
+      if (!await confirmDialog('Prune old history', `Remove location, battery, app-activity, app-usage and geofence history, and finished command records older than ${$('input[name=days]', view).value} days? This cannot be undone.`, 'Prune now', true)) return;
       e.target.disabled = true; e.target.textContent = 'Pruning…';
       try { const r = await api('/api/dr/retention/run', { method: 'POST' }); toast(`Pruned ${r.total} old rows`); draw(); }
       catch (err) { fail(err); e.target.disabled = false; e.target.textContent = 'Prune now'; }

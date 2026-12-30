@@ -148,6 +148,19 @@ public static class DevicesApi
         };
     }
 
+    /// <summary>Removes everything recorded about one device. The audit log keeps its own entries.</summary>
+    static async Task DeleteHistory(MdmDb db, Guid id)
+    {
+        await db.Commands.Where(x => x.DeviceId == id).ExecuteDeleteAsync();
+        await db.Violations.Where(x => x.DeviceId == id).ExecuteDeleteAsync();
+        await db.Locations.Where(x => x.DeviceId == id).ExecuteDeleteAsync();
+        await db.AppUsage.Where(x => x.DeviceId == id).ExecuteDeleteAsync();
+        await db.BatterySamples.Where(x => x.DeviceId == id).ExecuteDeleteAsync();
+        await db.AppEvents.Where(x => x.DeviceId == id).ExecuteDeleteAsync();
+        await db.GeofenceEvents.Where(x => x.DeviceId == id).ExecuteDeleteAsync();
+        await db.Alerts.Where(x => x.DeviceId == id).ExecuteDeleteAsync();
+    }
+
     public static void Map(WebApplication app)
     {
         var g = app.MapGroup("/api").RequireAuthorization();
@@ -315,11 +328,7 @@ public static class DevicesApi
             var d = await db.Devices.FindAsync(id);
             if (!user.CanAccess(d)) return Results.NotFound();
             d = d!;
-            await db.Commands.Where(c => c.DeviceId == id).ExecuteDeleteAsync();
-            await db.Violations.Where(c => c.DeviceId == id).ExecuteDeleteAsync();
-            await db.Locations.Where(c => c.DeviceId == id).ExecuteDeleteAsync();
-            await db.AppUsage.Where(c => c.DeviceId == id).ExecuteDeleteAsync();
-            await db.BatterySamples.Where(c => c.DeviceId == id).ExecuteDeleteAsync();
+            await DeleteHistory(db, id);
             db.Devices.Remove(d);
             audit.Log("device.deleted", d.Name);
             await db.SaveChangesAsync();
@@ -346,11 +355,7 @@ public static class DevicesApi
             var ids = await db.Devices.Where(d => d.IsDemo).Select(d => d.Id).ToListAsync();
             foreach (var id in ids)
             {
-                await db.Commands.Where(c => c.DeviceId == id).ExecuteDeleteAsync();
-                await db.Violations.Where(c => c.DeviceId == id).ExecuteDeleteAsync();
-                await db.Locations.Where(c => c.DeviceId == id).ExecuteDeleteAsync();
-                await db.AppUsage.Where(c => c.DeviceId == id).ExecuteDeleteAsync();
-                await db.BatterySamples.Where(c => c.DeviceId == id).ExecuteDeleteAsync();
+                await DeleteHistory(db, id);
             }
             await db.Devices.Where(d => d.IsDemo).ExecuteDeleteAsync();
             audit.Log("device.demo_cleared", null, $"{ids.Count} removed");

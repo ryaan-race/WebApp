@@ -290,7 +290,7 @@ public static class AgentApi
             // The console polls the frame directly; no live-event fan-out (it would redraw the page per frame).
             screen.Put(device.Id, ms.ToArray());
             return Results.Ok();
-        }).RequireRateLimiting("agent");
+        }).RequireRateLimiting("screen").MaxBody(BodyLimits.Image);
 
         g.MapGet("/apps/{id:int}/download", async (int id, HttpContext ctx, MdmDb db, StoragePaths paths) =>
         {

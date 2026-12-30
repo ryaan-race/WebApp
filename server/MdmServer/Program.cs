@@ -91,7 +91,7 @@ auth.AddCookie(o =>
         // API: answer 401/403 instead of redirecting to a login page.
         o.Events.OnRedirectToLogin = ctx => { ctx.Response.StatusCode = 401; return Task.CompletedTask; };
         o.Events.OnRedirectToAccessDenied = ctx => { ctx.Response.StatusCode = 403; return Task.CompletedTask; };
-        // Sign out sessions whose user was deleted or whose role changed.
+        // Sign out sessions whose user was deleted, or whose role or password changed.
         o.Events.OnValidatePrincipal = async ctx =>
         {
             var db = ctx.HttpContext.RequestServices.GetRequiredService<MdmDb>();
@@ -99,7 +99,7 @@ auth.AddCookie(o =>
             var role = ctx.Principal?.FindFirstValue(ClaimTypes.Role);
             var groups = ctx.Principal?.FindFirstValue(Scope.GroupsClaim) ?? "";
             var user = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Username == name);
-            if (user == null || user.Disabled || user.Role != role || (user.AllowedGroups ?? "") != groups)
+            if (user == null || user.Disabled || user.Role != role || ctx.Principal?.FindFirstValue(AuthApi.StampClaim) != AuthApi.Stamp(user) || (user.AllowedGroups ?? "") != groups)
             {
                 ctx.RejectPrincipal();
                 await ctx.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
@@ -151,16 +151,22 @@ builder.Services.AddRateLimiter(o =>
     o.AddPolicy("agent", ctx => RateLimitPartition.GetFixedWindowLimiter(
         ctx.Request.Headers.Authorization.ToString() is { Length: > 0 } a ? a : ctx.Connection.RemoteIpAddress?.ToString() ?? "x",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(1) }));
+    // Live screen frames arrive about every 1.3 s (up to 46 a minute), so they get their own budget. Sharing the
+    // one above froze the picture and blocked the phone's check-ins while someone was viewing.
+    o.AddPolicy("screen", ctx => RateLimitPartition.GetFixedWindowLimiter(
+        ctx.Request.Headers.Authorization.ToString() is { Length: > 0 } a ? a : ctx.Connection.RemoteIpAddress?.ToString() ?? "x",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 90, Window = TimeSpan.FromMinutes(1) }));
     // Public self-service portal: the code is a bearer secret, so throttle guessing by IP.
     o.AddPolicy("portal", ctx => RateLimitPartition.GetFixedWindowLimiter(
         ctx.Connection.RemoteIpAddress?.ToString() ?? "x",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromMinutes(1) }));
 });
 
-// Uploads: APKs can be large.
+// Requests are small by default, because JSON bodies are read into memory and some endpoints (sign-in,
+// enrollment) are open to anyone. Upload endpoints raise the limit for themselves with .MaxBody(...).
 builder.Services.Configure<Microsoft.AspNetCore.Http.Features.FormOptions>(o => o.MultipartBodyLengthLimit = 512L * 1024 * 1024);
-builder.WebHost.ConfigureKestrel(o => o.Limits.MaxRequestBodySize = 512L * 1024 * 1024);
-builder.Services.Configure<IISServerOptions>(o => o.MaxRequestBodySize = 512L * 1024 * 1024);
+builder.WebHost.ConfigureKestrel(o => o.Limits.MaxRequestBodySize = BodyLimits.Default);
+builder.Services.Configure<IISServerOptions>(o => o.MaxRequestBodySize = BodyLimits.Default);
 
 builder.Services.Configure<ForwardedHeadersOptions>(o =>
 {
@@ -226,12 +232,12 @@ app.Use(async (ctx, next) =>
     h["Referrer-Policy"] = "strict-origin-when-cross-origin";
     // Content-Security-Policy: scripts only from our own origin (no inline script), so an
     // injected <script> cannot run. Styles allow inline because the UI sets style="" attributes;
-    // map tiles come from OpenStreetMap; the 2FA QR is a data: image.
+    // map tiles come from OpenStreetMap; the 2FA QR is a data: image and live screen frames are blob: images.
     h["Content-Security-Policy"] =
         "default-src 'self'; " +
         "script-src 'self'; " +
         "style-src 'self' 'unsafe-inline'; " +
-        "img-src 'self' data: https://*.tile.openstreetmap.org; " +
+        "img-src 'self' data: blob: https://*.tile.openstreetmap.org; " +
         "font-src 'self'; " +
         "connect-src 'self'; " +
         "frame-ancestors 'self'; base-uri 'self'; object-src 'none'; " +
