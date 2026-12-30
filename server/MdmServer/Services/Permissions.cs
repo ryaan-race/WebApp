@@ -51,7 +51,7 @@ public static class Permissions
         new(CmdWipe, Act, "Factory reset and remove management", "Erases the phone or ends management", []),
         new(Broadcast, Act, "Send to many phones", "Broadcast, and actions on several selected phones", []),
         new(AlertsAck, Act, "Acknowledge alerts", "Mark alerts as handled", [Alerts]),
-        new(Portal, Act, "Self-service codes", "Give a phone's holder a code for the self-service page", []),
+        new(Portal, Act, "Self-service codes", "A code for the self-service page, which shows the phone's location", [Location]),
 
         new(DevicesEdit, Manage, "Edit devices", "Name, group, owner, tags, notes and SIM changes", []),
         new(DevicesDelete, Manage, "Delete device records", "Removes a phone's history from the console", []),

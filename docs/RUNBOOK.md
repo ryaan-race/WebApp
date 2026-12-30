@@ -35,7 +35,7 @@ the console reads it live. All management is **transparent** — the device visi
 | **Geofences & scheduled tasks** | Map zones that alert on entry/exit; commands on a schedule (nightly sync, etc.) |
 | **Location & battery** | Live map + history; battery health trend |
 | **Remote screen** | Transparent screen view — the user approves Android's prompt and sees the recording indicator |
-| **Self-service portal** | Public `/portal` page where a device holder rings/locates/locks/reports-lost by a per-device code (no login, no destructive actions) |
+| **Self-service portal** | Public `/portal` page where a device holder sees the phone on a map and rings/locates/locks/marks it lost or found by a per-device code (no login, no destructive actions) |
 | **Monitoring & export** | Alerts (email / Slack / Teams), Reports + CSV/PDF export, **audit-log CSV + SIEM forwarding** |
 | **Branding** | Custom console name, logo and accent colour (Settings → Branding) |
 | **Disaster recovery** | Automatic backups + one-click portable package to redeploy on another server (DR page) |
@@ -178,7 +178,8 @@ re-enrollment if the hostname stays the same. Full guide: **docs/DISASTER-RECOVE
 Let the person who has a phone locate/ring/lock/report-it-lost without a console login:
 1. **Devices → open the device → Overview → Self-service portal → Create access code.**
 2. **Copy link + code** and give it to the holder. They open `https://mdm.primefixel.com/portal`, enter the
-   code, and can **ring, locate, lock, or mark lost** — nothing destructive.
+   code, see the phone on a map, and can **ring, locate, lock, mark lost (with a message and number), or turn
+   lost mode off** — nothing destructive. Anyone with the code can do this, so share it only with the holder.
 3. **Regenerate** to invalidate the old code, or **Turn off** to disable the portal for that device.
 
 ### SOP-10 · Enable instant push (optional)

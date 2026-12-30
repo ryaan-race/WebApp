@@ -3,64 +3,26 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Find my device</title>
+  <meta name="robots" content="noindex">
+  <title>Find my phone</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect x='6' y='2' width='12' height='20' rx='2.5' fill='%232563eb'/%3E%3Ccircle cx='12' cy='18' r='1.2' fill='white'/%3E%3C/svg%3E">
+  <script src="/js/theme-init.js"></script>
+  <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="/css/app.css">
-  <style>
-    body { min-height: 100vh; display: flex; align-items: flex-start; justify-content: center; padding: 24px 16px 48px; box-sizing: border-box; }
-    .portal { width: 100%; max-width: 460px; }
-    .portal-head { text-align: center; margin: 24px 0 20px; }
-    .portal-mark { display: inline-flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 700; color: var(--text); }
-    .portal-mark img { height: 34px; width: auto; border-radius: 8px; }
-    .portal-logo-tile { width: 34px; height: 34px; border-radius: 9px; background: var(--accent); color: #fff; display: inline-flex; align-items: center; justify-content: center; }
-    .portal-sub { color: var(--muted); margin-top: 6px; font-size: 13.5px; }
-    .card { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 22px; box-shadow: 0 1px 3px rgba(16,24,40,.04); }
-    .card h2 { margin: 0 0 4px; font-size: 18px; }
-    .card .hint { color: var(--muted); font-size: 13px; margin: 0 0 16px; }
-    label.fld { display: block; font-size: 12.5px; font-weight: 600; color: var(--muted); margin-bottom: 6px; }
-    input[type=text] { width: 100%; box-sizing: border-box; padding: 12px 14px; font-size: 18px; letter-spacing: .14em; text-transform: uppercase; border: 1px solid var(--border); border-radius: 9px; background: var(--panel); text-align: center; font-family: Consolas, "Cascadia Mono", monospace; }
-    input[type=text]:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
-    .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: 100%; box-sizing: border-box; padding: 12px 14px; font-size: 15px; font-weight: 600; border-radius: 9px; border: 1px solid var(--accent); background: var(--accent); color: #fff; cursor: pointer; }
-    .btn:disabled { opacity: .55; cursor: default; }
-    .btn.ghost { background: var(--panel); color: var(--text); border-color: var(--border); }
-    .err { background: var(--bad-soft); color: var(--bad); border-radius: 8px; padding: 10px 12px; font-size: 13px; margin-top: 14px; }
-    .ok { background: var(--ok-soft); color: var(--ok); border-radius: 8px; padding: 10px 12px; font-size: 13px; margin-top: 14px; }
-    .dev-top { display: flex; align-items: center; gap: 14px; }
-    .dev-ico { width: 46px; height: 46px; border-radius: 12px; background: var(--accent-soft); color: var(--accent); display: flex; align-items: center; justify-content: center; flex: 0 0 auto; }
-    .dev-name { font-size: 17px; font-weight: 700; }
-    .dev-model { color: var(--muted); font-size: 13px; }
-    .pill { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 999px; }
-    .pill.on { background: var(--ok-soft); color: var(--ok); }
-    .pill.off { background: var(--track); color: var(--muted); }
-    .pill.lost { background: var(--warn-soft); color: var(--warn); }
-    .facts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 18px 0; }
-    .fact { background: var(--bg); border-radius: 9px; padding: 10px 12px; }
-    .fact .k { font-size: 12.5px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .03em; }
-    .fact .v { font-size: 15px; font-weight: 650; margin-top: 2px; }
-    .actions { display: grid; gap: 10px; margin-top: 6px; }
-    .act { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; padding: 13px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel); cursor: pointer; font-size: 14px; }
-    .act:hover { border-color: var(--accent); }
-    .act:disabled { opacity: .5; cursor: default; }
-    .act .ai { width: 36px; height: 36px; border-radius: 9px; background: var(--accent-soft); color: var(--accent); display: flex; align-items: center; justify-content: center; flex: 0 0 auto; }
-    .act .at { font-weight: 650; }
-    .act .ad { color: var(--muted); font-size: 12.5px; }
-    .foot { text-align: center; color: var(--faint); font-size: 12px; margin-top: 20px; }
-    .back { margin-top: 16px; }
-    .spin { width: 16px; height: 16px; border: 2px solid rgba(255,255,255,.4); border-top-color: #fff; border-radius: 50%; animation: s .7s linear infinite; }
-    @keyframes s { to { transform: rotate(360deg); } }
-    svg { width: 22px; height: 22px; }
-  </style>
+  <link rel="stylesheet" href="/css/portal.css">
 </head>
-<body>
-  <div class="portal">
-    <div class="portal-head">
-      <div class="portal-mark" id="mark"></div>
-      <div class="portal-sub">Device self-service</div>
+<body class="portal">
+  <header class="p-bar">
+    <div class="p-brand" id="brand"></div>
+    <div class="p-tools">
+      <button class="icon-btn" id="theme" type="button" aria-label="Switch between light and dark"></button>
+      <button id="signout" type="button" hidden></button>
     </div>
-    <div id="view"></div>
-    <div class="foot">Secured self-service portal. Keep your access code private.</div>
-  </div>
-
-<script src="/js/portal.js"></script>
+  </header>
+  <main id="view"><noscript>This page needs JavaScript. Please turn it on in your browser.</noscript></main>
+  <footer class="p-foot">Keep your access code private. This page can never erase your phone.</footer>
+  <dialog class="p-dialog" id="dialog" aria-labelledby="dialog-title"></dialog>
+  <script src="/vendor/leaflet/leaflet.js"></script>
+  <script src="/js/portal.js"></script>
 </body>
 </html>
