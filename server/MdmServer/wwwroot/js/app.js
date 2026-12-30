@@ -1193,7 +1193,7 @@ function renderSelfService(d) {
   const portalUrl = location.origin + '/portal';
   const code = d.portalCode;
   el.innerHTML = `<h2>Self-service portal</h2>
-    <p class="muted">Give the device holder a one-time code so they can locate, ring, lock or report this phone lost from <a href="${esc(portalUrl)}" target="_blank" rel="noopener">${esc(portalUrl)}</a> — no login, no destructive actions.</p>
+    <p class="muted">Give the device holder an access code so they can see this phone on a map, ring it, lock it, mark it lost or turn lost mode off from <a href="${esc(portalUrl)}" target="_blank" rel="noopener">${esc(portalUrl)}</a> — no login, and it can never erase the phone. Anyone with the code can do this, so share it only with the holder.</p>
     ${code
       ? `<div class="kv-inline"><span class="muted">Access code</span> <code class="ss-code">${esc(code)}</code></div>
          <div class="btn-row"><button class="small" id="ss-copy">Copy link + code</button><button class="small" id="ss-regen">Regenerate</button><button class="small danger" id="ss-off">Turn off</button></div>`

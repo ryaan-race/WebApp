@@ -156,10 +156,12 @@ builder.Services.AddRateLimiter(o =>
     o.AddPolicy("screen", ctx => RateLimitPartition.GetFixedWindowLimiter(
         ctx.Request.Headers.Authorization.ToString() is { Length: > 0 } a ? a : ctx.Connection.RemoteIpAddress?.ToString() ?? "x",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 90, Window = TimeSpan.FromMinutes(1) }));
-    // Public self-service portal: the code is a bearer secret, so throttle guessing by IP.
+    // Public self-service portal: the code is a bearer secret, so throttle guessing by IP. The open page also
+    // refreshes itself (up to 15 a minute), and an office shares one IP. Guessing stays hopeless at this rate:
+    // there are 32^8 (about 10^12) codes.
     o.AddPolicy("portal", ctx => RateLimitPartition.GetFixedWindowLimiter(
         ctx.Connection.RemoteIpAddress?.ToString() ?? "x",
-        _ => new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromMinutes(1) }));
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 60, Window = TimeSpan.FromMinutes(1) }));
 });
 
 // Requests are small by default, because JSON bodies are read into memory and some endpoints (sign-in,
