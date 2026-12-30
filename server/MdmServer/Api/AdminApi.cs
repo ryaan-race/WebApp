@@ -107,7 +107,7 @@ public static class AdminApi
             return Results.Ok(AuthApi.ToDto(u));
         }).RequireAuthorization(Roles.Admin);
 
-        g.MapPut("/users/{id:int}", async (int id, UpdateUserRequest req, MdmDb db, Audit audit, ClaimsPrincipal me, LiveHub live) =>
+        g.MapPut("/users/{id:int}", async (int id, UpdateUserRequest req, MdmDb db, Audit audit, ClaimsPrincipal me, LiveHub live, HttpContext ctx) =>
         {
             var u = await db.Users.FindAsync(id);
             if (u == null) return Results.NotFound();
@@ -123,7 +123,10 @@ public static class AdminApi
             if (!string.IsNullOrEmpty(req.NewPassword)) u.PasswordHash = Security.HashPassword(req.NewPassword);
             audit.Log("user.updated", u.Username, $"{await DescribeAccess(u, db)}{(req.ResetTwoFactor ? ", 2FA reset" : "")}{(string.IsNullOrEmpty(req.NewPassword) ? "" : ", password reset")}");
             await db.SaveChangesAsync();
-            live.AccessChanged();
+            // An admin resetting their own password here stays signed in on this browser. No access event in that
+            // case: it would make this page re-check itself with the old cookie, before the new one arrives.
+            if (u.Username == me.UserName() && !string.IsNullOrEmpty(req.NewPassword)) await AuthApi.RenewSession(ctx, u);
+            else live.AccessChanged();
             return Results.Ok(AuthApi.ToDto(u));
         }).RequireAuthorization(Roles.Admin);
 
@@ -420,7 +423,7 @@ public static class AdminApi
             audit.Log("agent.uploaded", AgentInfo.PackageName, form["version"]);
             await db.SaveChangesAsync();
             return Results.Ok();
-        }).RequireAuthorization(Roles.Admin).DisableAntiforgery();
+        }).RequireAuthorization(Roles.Admin).DisableAntiforgery().MaxBody(BodyLimits.Apk);
 
         g.MapPost("/settings/branding-logo", async (HttpRequest request, StoragePaths paths, SettingsStore s, MdmDb db, Audit audit) =>
         {
@@ -436,7 +439,7 @@ public static class AdminApi
             audit.Log("branding.logo_updated");
             await db.SaveChangesAsync();
             return Results.Ok();
-        }).RequireAuthorization(Roles.Admin).DisableAntiforgery();
+        }).RequireAuthorization(Roles.Admin).DisableAntiforgery().MaxBody(BodyLimits.Image);
 
         g.MapDelete("/settings/branding-logo", async (StoragePaths paths, SettingsStore s, MdmDb db, Audit audit) =>
         {

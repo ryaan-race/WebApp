@@ -55,7 +55,7 @@ public static class ContentApi
             audit.Log("content.uploaded", name, $"{file.Length} bytes");
             await db.SaveChangesAsync();
             return Results.Ok(ToDto(entry));
-        }).RequireAuthorization(Permissions.LibraryManage).DisableAntiforgery();
+        }).RequireAuthorization(Permissions.LibraryManage).DisableAntiforgery().MaxBody(BodyLimits.Content);
 
         g.MapDelete("/{id:int}", async (int id, MdmDb db, StoragePaths paths, Audit audit) =>
         {

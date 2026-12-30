@@ -53,7 +53,7 @@ public static class AppsApi
             audit.Log("app.uploaded", $"{name} ({package})", entry.VersionName);
             await db.SaveChangesAsync();
             return Results.Ok(entry);
-        }).RequireAuthorization(Permissions.LibraryManage).DisableAntiforgery();
+        }).RequireAuthorization(Permissions.LibraryManage).DisableAntiforgery().MaxBody(BodyLimits.Apk);
 
         g.MapDelete("/{id:int}", async (int id, MdmDb db, StoragePaths paths, Audit audit) =>
         {

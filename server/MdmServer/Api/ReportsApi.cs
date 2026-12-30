@@ -147,7 +147,7 @@ public static class ReportsApi
             {
                 try
                 {
-                    var apps = System.Text.Json.JsonSerializer.Deserialize<List<AgentApi.AppInfo>>(d.InstalledAppsJson!);
+                    var apps = System.Text.Json.JsonSerializer.Deserialize<List<AgentApi.AppInfo>>(d.InstalledAppsJson!, PoliciesApi.Json);
                     foreach (var a in apps ?? new())
                     {
                         var cur = counts.GetValueOrDefault(a.PackageName);
