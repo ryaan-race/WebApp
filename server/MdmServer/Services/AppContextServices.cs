@@ -78,6 +78,10 @@ public static class SettingKeys
     public const string AgentApkSignatureChecksum = "AgentApkSignatureChecksum";
     public const string AgentApkVersion = "AgentApkVersion";
     public const string AgentApkUploadedAt = "AgentApkUploadedAt";
+    // Staged rollout of the agent APK (Feature 7). Stage is "staged" (only test devices update) or "all".
+    public const string AgentRolloutStage = "AgentRolloutStage";
+    public const string AgentRolloutTestDeviceIds = "AgentRolloutTestDeviceIds"; // comma-separated device GUIDs
+    public const string AgentRolloutStagedVersion = "AgentRolloutStagedVersion"; // the version the current stage applies to
     public const string WebhookUrl = "WebhookUrl";
     public const string WebhookType = "WebhookType"; // generic | slack | teams
     public const string AlertMinSeverity = "AlertMinSeverity"; // info | warning | critical

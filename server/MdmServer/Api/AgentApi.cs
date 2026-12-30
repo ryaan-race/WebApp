@@ -266,6 +266,22 @@ public static class AgentApi
             device.CheckInIntervalSeconds = settings.CheckInIntervalSeconds;
             var requiredApps = await db.Apps.Where(a => settings.RequiredAppIds.Contains(a.Id)).ToListAsync();
 
+            // Theft protection (Feature 2): a swapped SIM is a strong theft signal. When the policy turns
+            // this on, the phone is automatically locked, put in lost mode and asked to report its location,
+            // and a critical alert is raised — once per new SIM, so it doesn't repeat every check-in.
+            if (settings.TheftProtection
+                && device.SimBaseline != null && device.SimFingerprint != null
+                && device.SimBaseline != device.SimFingerprint
+                && device.TheftProtectedSim != device.SimFingerprint)
+            {
+                device.TheftProtectedSim = device.SimFingerprint;
+                await DevicesApi.CreateCommand(db, device, CommandTypes.LostModeOn,
+                    new JsonObject { ["message"] = "This device may be lost or stolen. Please return it.", ["reason"] = "theft-protection" }, "theft-protection");
+                await DevicesApi.CreateCommand(db, device, CommandTypes.Locate, new JsonObject(), "theft-protection");
+                await alerts.Raise("critical", "Possible theft: SIM changed",
+                    $"{device.Name} reported a new SIM ({device.SimInfo ?? "unknown"}). It has been locked and put in lost mode, and is reporting its location.", device);
+            }
+
             await compliance.Evaluate(device);
             await db.SaveChangesAsync();
             live.Publish("device", new { id = device.Id }, device.Group);
@@ -276,7 +292,14 @@ public static class AgentApi
             // versionCode is newer than what is running (so this can never downgrade a device).
             var apkSha = (await db.Settings.FindAsync(SettingKeys.AgentApkSha256))?.Value;
             var apkVer = (await db.Settings.FindAsync(SettingKeys.AgentApkVersion))?.Value;
-            var agentUpdate = (apkSha != null && System.IO.File.Exists(paths.AgentApk))
+            // Staged rollout (Feature 7): while a new APK is "staged", only the chosen test devices are
+            // offered the update; the rest wait until an admin releases it to all. "all" offers it to every device.
+            var rolloutStage = (await db.Settings.FindAsync(SettingKeys.AgentRolloutStage))?.Value;
+            var offerUpdate = rolloutStage != "staged"
+                || ((await db.Settings.FindAsync(SettingKeys.AgentRolloutTestDeviceIds))?.Value ?? "")
+                       .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                       .Contains(device.Id.ToString());
+            var agentUpdate = (apkSha != null && offerUpdate && System.IO.File.Exists(paths.AgentApk))
                 ? new { url = $"{baseUrl}/agent/agent.apk", sha256 = apkSha, version = apkVer }
                 : null;
 
@@ -362,6 +385,30 @@ public static class AgentApi
             return Results.Ok();
         });
 
+        // Feature 14: the device user pressed the SOS button in the agent app. Raise a critical alert
+        // (which fans out to the configured webhook/email) and record the device's location if sent.
+        g.MapPost("/sos", async (SosRequest req, HttpContext ctx, MdmDb db, Alerts alerts, LiveHub live, Geofencing geofencing) =>
+        {
+            var device = await Authenticate(ctx, db);
+            if (device == null) return Results.Unauthorized();
+            if (req.Location != null)
+            {
+                var at = DateTime.UtcNow;
+                device.Latitude = req.Location.Latitude;
+                device.Longitude = req.Location.Longitude;
+                device.LocationAccuracy = req.Location.Accuracy;
+                device.LocationAt = at;
+                db.Locations.Add(new LocationPoint { DeviceId = device.Id, Latitude = req.Location.Latitude, Longitude = req.Location.Longitude, Accuracy = req.Location.Accuracy, At = at });
+            }
+            var where = req.Location != null ? $" Location: {req.Location.Latitude:0.00000}, {req.Location.Longitude:0.00000}." : " No location available.";
+            var note = string.IsNullOrWhiteSpace(req.Message) ? "" : $" \u201C{req.Message.Trim()}\u201D";
+            await alerts.Raise("critical", "SOS from a device",
+                $"{(string.IsNullOrEmpty(device.OwnerName) ? device.Name : device.OwnerName)} pressed the SOS button on {device.Name}.{note}{where}", device);
+            await db.SaveChangesAsync();
+            live.Publish("device", new { id = device.Id }, device.Group);
+            return Results.Ok();
+        });
+
         // Lightweight provisioning breadcrumb. The agent hits this (fire-and-forget) at each setup
         // step so the server access log shows exactly how far QR enrollment got, even if the agent
         // later crashes. Anonymous and side-effect-free; the query string carries the detail.
@@ -376,6 +423,7 @@ public static class AgentApi
     }
 
     public record AckRequest(long Id);
+    public record SosRequest(LocationInfo? Location, string? Message);
 
     /// <summary>Upserts the device's daily per-app foreground time. Each entry is the running total for that day, so we overwrite.</summary>
     static async Task ApplyUsage(MdmDb db, Device device, List<AppUsageInfo> usage)

@@ -126,8 +126,10 @@ object Agent {
         val policy = prefs.policyJson?.let { JSONObject(it) }
         val tracking = policy?.optBoolean("locationTracking", true) ?: true
         val intervalMs = (policy?.optInt("locationIntervalMinutes", 15) ?: 15) * 60_000L
-        // In lost mode, report location on every check-in regardless of policy.
-        val due = if (prefs.lostMode) true else tracking && System.currentTimeMillis() - prefs.lastLocationAt >= intervalMs
+        // Feature 11: outside the policy's working hours, don't report location periodically (staff privacy).
+        val withinHours = WorkingHours.active(policy)
+        // In lost mode, report location on every check-in regardless of policy or working hours.
+        val due = if (prefs.lostMode) true else tracking && withinHours && System.currentTimeMillis() - prefs.lastLocationAt >= intervalMs
         val loc = pendingLocation ?: if (due) {
             prefs.lastLocationAt = System.currentTimeMillis()
             LocationHelper.current(context)

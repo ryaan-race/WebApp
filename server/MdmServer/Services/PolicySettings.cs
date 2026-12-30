@@ -56,6 +56,20 @@ public class PolicySettings
     public int LocationIntervalMinutes { get; set; } = 15;
     public int CheckInIntervalSeconds { get; set; } = 60;
 
+    // Working hours (Feature 11): outside these hours the agent stops periodic location reporting,
+    // so staff are not tracked on their own time. On-demand Locate and lost mode still work.
+    public bool WorkingHoursEnabled { get; set; }
+    /// <summary>Minutes after midnight (device local time) when work starts, e.g. 540 = 9:00.</summary>
+    public int WorkingHoursStart { get; set; } = 540;
+    /// <summary>Minutes after midnight when work ends, e.g. 1080 = 18:00.</summary>
+    public int WorkingHoursEnd { get; set; } = 1080;
+    /// <summary>Days work happens: 0 = Sunday … 6 = Saturday. Default Mon–Fri.</summary>
+    public List<int> WorkingDays { get; set; } = new() { 1, 2, 3, 4, 5 };
+
+    // Theft protection (Feature 2): if the SIM is swapped, automatically lock the phone, put it in
+    // lost mode and capture its location, and raise a critical alert — instead of only warning.
+    public bool TheftProtection { get; set; }
+
     // Wi-Fi networks pushed to the device
     public List<WifiConfig> WifiNetworks { get; set; } = new();
 

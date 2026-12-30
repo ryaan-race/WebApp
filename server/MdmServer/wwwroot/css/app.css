@@ -356,6 +356,10 @@ pre.code { background: #0f172a; color: #dbe4f3; padding: 12px 14px; border-radiu
 .notice { background: var(--warn-soft); color: var(--warn); border-radius: var(--radius-sm); padding: 10px 13px; margin-bottom: 14px; }
 .notice.info { background: var(--accent-soft); color: var(--accent-ink); }
 .notice.bad { background: var(--bad-soft); color: var(--bad); }
+.notice.ok { background: var(--ok-soft); color: var(--ok); }
+.day-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.day-row .daychk { display: inline-flex; align-items: center; gap: 6px; padding: 7px 11px; border: 1px solid var(--border); border-radius: 8px; font-size: 13px; cursor: pointer; background: var(--panel); }
+.day-row .daychk input { margin: 0; }
 li pre.code { margin-bottom: 8px; }
 ol.steps { padding-left: 20px; margin: 0; } ol.steps li { margin-bottom: 8px; }
 .stepper { list-style: none; counter-reset: s; margin: 4px 0 0; padding: 0; }
