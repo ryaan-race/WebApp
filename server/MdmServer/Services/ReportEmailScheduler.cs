@@ -105,7 +105,7 @@ public class ReportEmailSender(MdmDb db, SettingsStore settings, StoragePaths pa
         var android = devices.Where(d => d.AndroidVersion != null).GroupBy(d => d.AndroidVersion!)
             .Select(x => ($"Android {x.Key}", x.Count())).OrderByDescending(x => x.Item2).ToList();
         var openAlerts = await db.Alerts.CountAsync(a => !a.Acknowledged);
-        var org = await settings.Get(SettingKeys.OrganizationName) ?? "MDM";
+        var org = await settings.Get(SettingKeys.OrganizationName) ?? "Prime Shield";
         var baseUrl = await settings.Get(SettingKeys.PublicBaseUrl);
         return new ReportEmail.Snapshot(total, online, total - online, compliant, total - compliant,
             devices.Count(d => d.IsRooted == true), devices.Count(d => d.LostMode), openAlerts,

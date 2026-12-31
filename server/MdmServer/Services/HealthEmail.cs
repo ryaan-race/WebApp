@@ -38,14 +38,14 @@ public static class HealthEmail
         string BadBg, string BadFg, string BadDot, string InfoBg, string InfoFg, string InfoDot);
 
     public static readonly Theme Light = new(
-        Page: "#eef1f6", Card: "#ffffff", CardBorder: "#e4e8ef", Title: "#1f2733", Subtle: "#667085", Muted: "#98a2b3",
-        RowBorder: "#eef1f5", RowLabel: "#273040", TileBg: "#fbfcfe", TileBorder: "#e9edf3", LabelMuted: "#8a94a6", KpiVal: "#1f2733",
-        OkBg: "#e7f7f0", OkFg: "#0f805c", OkDot: "#12a56e", WarnBg: "#fdf0e1", WarnFg: "#b76e00", WarnDot: "#e8912d",
+        Page: "#eef1f6", Card: "#ffffff", CardBorder: "#e4e8ef", Title: "#1f2733", Subtle: "#556074", Muted: "#5f6b7f",
+        RowBorder: "#eef1f5", RowLabel: "#273040", TileBg: "#fbfcfe", TileBorder: "#e9edf3", LabelMuted: "#5f6b7f", KpiVal: "#1f2733",
+        OkBg: "#e7f7f0", OkFg: "#0f805c", OkDot: "#12a56e", WarnBg: "#fdf0e1", WarnFg: "#965a00", WarnDot: "#e8912d",
         BadBg: "#fdecee", BadFg: "#c0362c", BadDot: "#d64545", InfoBg: "#e8efff", InfoFg: "#2563eb", InfoDot: "#2563eb");
 
     public static readonly Theme Dark = new(
-        Page: "#0d1320", Card: "#161e2e", CardBorder: "#263149", Title: "#eef2f8", Subtle: "#9aa6ba", Muted: "#6f7c91",
-        RowBorder: "#222d42", RowLabel: "#e3e9f2", TileBg: "#1b2434", TileBorder: "#2a3650", LabelMuted: "#8793a8", KpiVal: "#eef2f8",
+        Page: "#0d1320", Card: "#161e2e", CardBorder: "#263149", Title: "#eef2f8", Subtle: "#9aa6ba", Muted: "#9aa6ba",
+        RowBorder: "#222d42", RowLabel: "#e3e9f2", TileBg: "#1b2434", TileBorder: "#2a3650", LabelMuted: "#a3aec0", KpiVal: "#eef2f8",
         OkBg: "#10291e", OkFg: "#4ade9f", OkDot: "#2fcf90", WarnBg: "#2d2410", WarnFg: "#f0b454", WarnDot: "#e8912d",
         BadBg: "#2e1618", BadFg: "#f28b8b", BadDot: "#e05d5d", InfoBg: "#16233f", InfoFg: "#6ea8ff", InfoDot: "#6ea8ff");
 
@@ -124,7 +124,7 @@ public static class HealthEmail
                 var br = i < heroStats.Count - 1 ? "border-right:1px solid rgba(255,255,255,.22);" : "";
                 cells.Append($@"<td width=""{100 / heroStats.Count}%"" style=""text-align:center;{br}"">
                   <div style=""font-size:25px;font-weight:800;color:#ffffff;line-height:1;"">{E(heroStats[i].Value)}</div>
-                  <div style=""font-size:10.5px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:rgba(255,255,255,.78);margin-top:6px;"">{E(heroStats[i].Label)}</div>
+                  <div style=""font-size:12px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:rgba(255,255,255,.78);margin-top:6px;"">{E(heroStats[i].Label)}</div>
                 </td>");
             }
             statsHtml = $@"<table role=""presentation"" width=""100%"" cellpadding=""0"" cellspacing=""0"" style=""margin-top:20px;""><tr>{cells}</tr></table>";
@@ -152,7 +152,7 @@ public static class HealthEmail
     </td></tr>
     {bodyHtml}
     {cta}
-    <tr><td style=""padding:16px 26px 24px;text-align:center;color:{th.Muted};font-size:11.5px;line-height:1.6;"">{footer}</td></tr>
+    <tr><td style=""padding:16px 26px 24px;text-align:center;color:{th.Muted};font-size:12px;line-height:1.6;"">{footer}</td></tr>
   </table>
   </td></tr></table>
 </body></html>";
@@ -179,9 +179,9 @@ public static class HealthEmail
     static string CardCell(Theme th, Card c) =>
         $@"<td width=""50%"" style=""padding:6px;vertical-align:top;"">
           <table role=""presentation"" width=""100%"" cellpadding=""0"" cellspacing=""0"" style=""background:{th.TileBg};border:1px solid {th.TileBorder};border-left:3px solid {c.Edge};border-radius:10px;""><tr><td style=""padding:12px 14px;"">
-            <div style=""font-size:10px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:{th.LabelMuted};"">{E(c.Label)}</div>
+            <div style=""font-size:12px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:{th.LabelMuted};"">{E(c.Label)}</div>
             <div style=""font-size:16px;font-weight:700;color:{c.ValueColor};margin-top:4px;line-height:1.2;"">{E(c.Value)}</div>
-            {(string.IsNullOrWhiteSpace(c.Sub) ? "" : $@"<div style=""font-size:11.5px;color:{th.Muted};margin-top:2px;"">{E(c.Sub!)}</div>")}
+            {(string.IsNullOrWhiteSpace(c.Sub) ? "" : $@"<div style=""font-size:12px;color:{th.Muted};margin-top:2px;"">{E(c.Sub!)}</div>")}
           </td></tr></table>
         </td>";
 

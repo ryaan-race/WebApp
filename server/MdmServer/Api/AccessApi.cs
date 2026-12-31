@@ -79,7 +79,7 @@ public static class AccessApi
         if (await db.AccessPlans.AnyAsync(x => x.Id != p.Id && x.Name.ToLower() == name.ToLower())) return "A plan with that name already exists.";
         p.Name = name;
         p.Description = string.IsNullOrWhiteSpace(req.Description) ? null : req.Description.Trim();
-        p.Permissions = Permissions.Join(Permissions.WithNeeds(req.Permissions ?? [])) ?? "";
+        p.Permissions = Permissions.Join(Permissions.WithNeeds((req.Permissions ?? []).Where(k => k != null))) ?? "";
         p.UpdatedAt = DateTime.UtcNow;
         return null;
     }

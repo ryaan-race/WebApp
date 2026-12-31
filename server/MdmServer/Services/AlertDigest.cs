@@ -46,7 +46,7 @@ public class AlertDigest
         {
             var sectionTitle = s.Alerts.Count < s.Total ? $"Open alerts (showing {s.Alerts.Count} of {s.Total})" : $"Open alerts ({s.Total})";
             var sb = new StringBuilder();
-            sb.Append($@"<tr><td style=""padding:18px 26px 2px;""><div style=""font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:{th.LabelMuted};"">{E(sectionTitle)}</div></td></tr>");
+            sb.Append($@"<tr><td style=""padding:18px 26px 2px;""><div style=""font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:{th.LabelMuted};"">{E(sectionTitle)}</div></td></tr>");
             sb.Append(@"<tr><td style=""padding:0;""><table role=""presentation"" width=""100%"" cellpadding=""0"" cellspacing=""0"">");
             foreach (var a in s.Alerts)
             {
@@ -57,10 +57,10 @@ public class AlertDigest
             <table role=""presentation"" width=""100%"" cellpadding=""0"" cellspacing=""0"" style=""border-bottom:1px solid {th.RowBorder};""><tr>
               <td width=""4"" style=""background:{bar};border-radius:3px;font-size:0;line-height:0;"">&nbsp;</td>
               <td style=""padding:12px 0 13px 13px;vertical-align:top;"">
-                <span style=""display:inline-block;background:{bg};color:{fg};font-size:10.5px;font-weight:700;letter-spacing:.03em;text-transform:uppercase;line-height:1;padding:4px 9px;border-radius:999px;"">{lbl}</span>
+                <span style=""display:inline-block;background:{bg};color:{fg};font-size:12px;font-weight:700;letter-spacing:.03em;text-transform:uppercase;line-height:1;padding:4px 9px;border-radius:999px;"">{lbl}</span>
                 <span style=""font-weight:600;color:{th.RowLabel};font-size:14px;"">&nbsp;{E(a.Title)}</span>
                 {(string.IsNullOrWhiteSpace(a.Details) ? "" : $@"<div style=""font-size:12.5px;color:{th.Subtle};margin-top:5px;line-height:1.45;"">{E(a.Details!)}</div>")}
-                {(string.IsNullOrWhiteSpace(meta) ? "" : $@"<div style=""font-size:11.5px;color:{th.Muted};margin-top:5px;"">{E(meta)}</div>")}
+                {(string.IsNullOrWhiteSpace(meta) ? "" : $@"<div style=""font-size:12px;color:{th.Muted};margin-top:5px;"">{E(meta)}</div>")}
               </td>
             </tr></table>
           </td></tr>");

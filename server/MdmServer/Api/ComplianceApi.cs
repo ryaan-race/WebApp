@@ -138,6 +138,7 @@ public static class ComplianceApi
         {
             var sev = (req.MinSeverity ?? "info").ToLowerInvariant();
             if (sev != "info" && sev != "warning" && sev != "critical") sev = "info";
+            if (Emails.Error(req.To, many: true) is { } mailError) return Results.BadRequest(new { error = mailError });
             await s.Set(SettingKeys.AlertDigestEnabled, req.Enabled ? "1" : "0");
             await s.Set(SettingKeys.AlertDigestTo, string.IsNullOrWhiteSpace(req.To) ? null : req.To.Trim());
             await s.Set(SettingKeys.AlertDigestHour, Math.Clamp(req.Hour ?? 8, 0, 23).ToString());

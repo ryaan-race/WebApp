@@ -71,6 +71,7 @@ public static class AppsApi
         {
             var a = await db.Apps.FindAsync(id);
             if (a == null) return Results.NotFound();
+            if (!File.Exists(Path.Combine(paths.Apps, a.FileName))) return Results.NotFound(new { error = "The file is no longer on the server. Please upload it again." });
             return Results.File(Path.Combine(paths.Apps, a.FileName), "application/vnd.android.package-archive", $"{a.PackageName}.apk");
         }).RequireAuthorization(Permissions.Library);
     }
