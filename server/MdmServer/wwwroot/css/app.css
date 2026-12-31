@@ -347,19 +347,26 @@ dl.kv dd { margin: 0; overflow-wrap: anywhere; }
 /* ---------- overview charts ---------- */
 .c-info { background: var(--c-info); } .c-warn { background: var(--c-warn); } .c-bad { background: var(--c-bad); } .c-rest { background: var(--c-rest); } .c-ok { background: var(--ok-mark); }
 .flow-panel { margin-top: 18px; }
-.flow { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 26px; }
-.flow li { position: relative; min-width: 0; }
-.flow li + li::before { content: ''; position: absolute; left: -20px; top: 50%; width: 11px; height: 11px; margin-top: -6px; border: solid var(--faint); border-width: 2px 2px 0 0; transform: rotate(45deg); }
-.flow-step { display: flex; flex-direction: column; height: 100%; padding: 15px; border: 1px solid var(--border); border-radius: 14px; background: var(--sunk); color: inherit; transition: border-color .16s ease, transform .16s ease; }
-.flow-step:hover { text-decoration: none; border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); transform: translateY(-2px); }
-.fs-top { display: flex; align-items: center; gap: 10px; margin-bottom: 9px; }
-.fs-top .ic { width: 34px; height: 34px; border-radius: 10px; } .fs-top .ic svg { width: 17px; height: 17px; }
-.fs-top b { font-size: 25px; font-weight: 720; line-height: 1; letter-spacing: -.02em; } .fs-top em { margin-left: auto; font-style: normal; font-size: 13.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.flow-step strong { font-size: 14.5px; font-weight: 650; } .flow-step small { color: var(--muted); line-height: 1.35; }
-.fs-bar { display: block; height: 8px; margin: auto 0 9px; border-radius: 4px; background: var(--track); overflow: hidden; } .flow-step small + .fs-bar { transform: translateY(0); }
-.fs-bar i { display: block; height: 100%; border-radius: 4px; background: var(--c-info); }
-.flow-step small { margin-bottom: 12px; }
-.fs-drop { font-size: 13px; color: var(--muted); } .fs-drop.has { color: var(--warn); font-weight: 600; }
+.flow-panel .panel-head { align-items: flex-start; gap: 10px 16px; flex-wrap: wrap; }
+.hf { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); grid-template-rows: auto auto 112px auto; }
+/* All five steps share the same rows, so the band stays level when a text wraps. */
+.hf li { min-width: 0; display: grid; grid-row: span 4; grid-template-rows: subgrid; } .hf li + li { border-left: 1px solid var(--border); }
+.hf a { display: grid; grid-row: span 4; grid-template-rows: subgrid; padding-bottom: 4px; color: inherit; border-radius: 10px; transition: background .16s ease; }
+.hf a:hover { text-decoration: none; background: color-mix(in srgb, var(--accent) 6%, transparent); }
+.hf-top, .hf-num, .hf-out { margin: 0 16px; }
+.hf-top { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 10px; align-content: start; padding-top: 6px; }
+.hf-top .ic { grid-row: 1 / 3; width: 36px; height: 36px; border-radius: 11px; } .hf-top .ic svg { width: 18px; height: 18px; }
+.hf-top strong { font-size: 14.5px; font-weight: 650; line-height: 1.3; } .hf-top small { color: var(--muted); font-size: 13px; line-height: 1.35; }
+.hf-num { margin-top: 12px; font-size: 32px; font-weight: 730; line-height: 1; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+.hf-band { position: relative; display: block; margin: 10px 0; }
+.hf-band svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; } .hf-band .hf-v { display: none; }
+.hf-band em { position: absolute; left: 72%; top: 50%; transform: translate(-50%, -50%); padding: 3px 10px; border-radius: 999px; background: var(--panel); color: var(--text); box-shadow: 0 2px 8px rgba(15, 23, 42, .22); font-style: normal; font-size: 13.5px; font-weight: 680; font-variant-numeric: tabular-nums; }
+.hf-c0, .hf-c1 { stop-color: var(--c-info); } .hf-c2 { stop-color: color-mix(in oklab, var(--c-info) 72%, var(--ok-mark)); } .hf-c3 { stop-color: color-mix(in oklab, var(--c-info) 45%, var(--ok-mark)); } .hf-c4 { stop-color: color-mix(in oklab, var(--c-info) 18%, var(--ok-mark)); } .hf-c5 { stop-color: var(--ok-mark); }
+.hf li:first-child .hf-h { clip-path: inset(4% 0 round 12px 0 0 12px); } .hf li:first-child .hf-v { clip-path: inset(0 4% round 12px 12px 0 0); }
+.hf-lost { stop-color: var(--c-warn); }
+.hf-out { justify-self: start; align-self: center; display: inline-flex; align-items: center; gap: 5px; min-height: 26px; font-size: 13px; color: var(--muted); }
+.hf-out svg { width: 14px; height: 14px; color: var(--ok-mark); }
+.hf-out.has { padding: 2px 10px; border-radius: 999px; background: var(--warn-soft); color: var(--warn); font-weight: 620; }
 
 .chart .panel-head { align-items: flex-start; }
 .chart-total { color: var(--muted); font-size: 13.5px; white-space: nowrap; } .chart-total b { color: var(--text); font-size: 20px; font-weight: 700; }
@@ -383,10 +390,16 @@ dl.kv dd { margin: 0; overflow-wrap: anywhere; }
 .hbar { display: grid; grid-template-columns: 104px minmax(0, 1fr) 104px; gap: 12px; align-items: center; font-size: 14px; }
 .hb-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .hb-val { text-align: right; color: var(--muted); font-size: 13.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .hb-track > div { display: flex; gap: 2px; height: 18px; border-radius: 0 4px 4px 0; overflow: hidden; }
-@media (max-width: 1180px) { .flow { grid-template-columns: minmax(0, 1fr); gap: 22px; }
-  .flow li + li::before { left: 50%; top: -16px; margin: 0 0 0 -5px; width: 9px; height: 9px; transform: rotate(135deg); }
-  .flow-step { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 2px 18px; align-items: center; padding: 13px 15px; }
-  .fs-top { grid-row: 1 / 3; margin: 0; } .flow-step small { margin: 0; } .flow-step strong { align-self: end; } .fs-bar { margin: 8px 0 0; } .fs-drop { margin-top: 5px; } }
+@media (max-width: 1180px) { .hf-top, .hf-num, .hf-out { margin-inline: 12px; } .hf-top { grid-template-columns: minmax(0, 1fr); } .hf-top .ic { grid-row: auto; margin-bottom: 8px; } }
+/* On a phone the band runs down the left side. */
+@media (max-width: 760px) { .hf { display: block; } .hf li { display: block; } .hf li + li { border: 0; }
+  .hf a { grid-template: "band top num" auto "band out num" auto / 62px minmax(0, 1fr) auto; column-gap: 14px; padding: 0; border-radius: 0; }
+  .hf-top, .hf-num, .hf-out { margin-inline: 0; }
+  .hf-top { grid-area: top; grid-template-columns: auto minmax(0, 1fr); padding-top: 14px; } .hf-top .ic { grid-row: 1 / 3; margin: 0; }
+  .hf-num { grid-area: num; align-self: center; margin: 0; font-size: 26px; }
+  .hf-band { grid-area: band; margin: 0; min-height: 104px; } .hf-band .hf-h { display: none; } .hf-band .hf-v { display: block; } .hf-band em { left: 50%; top: 70%; padding: 2px 7px; font-size: 12.5px; }
+  .hf-out { grid-area: out; margin: 6px 0 14px; }
+  .hf li + li a::before { content: ''; grid-row: 1; grid-column: 2 / 4; align-self: start; height: 1px; background: var(--border); } }
 @media (max-width: 640px) { .flow-panel { margin-top: 12px; } .cols-plot { height: 150px; } .hbar { grid-template-columns: 84px minmax(0, 1fr) 94px; gap: 9px; font-size: 13.5px; } }
 .demo-kv dd code { font-size: 15px; user-select: all; }
 

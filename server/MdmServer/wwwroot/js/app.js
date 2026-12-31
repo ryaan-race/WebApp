@@ -1141,15 +1141,26 @@ const alertIcon = a => /root|tamper/i.test(a.title) ? ICONS.root : /^(entered|le
 // ---------- overview charts (plain HTML, coloured by the theme tokens) ----------
 /** The fleet as steps from left to right. Each step counts only phones that passed the one before. */
 function fleetFlow(f) {
-  const steps = [['managed', 'Managed', 'devices', 'Phones in the console', '#/devices'], ['seen', 'In touch', 'sync', 'Checked in within 24 hours', '#/devices?status=offline'],
-    ['policy', 'Rules applied', 'policies', 'Newest policy is on the phone', '#/devices'], ['compliant', 'Compliant', 'compliance', 'Breaks no rule', '#/devices?status=noncompliant'], ['clear', 'All clear', 'check', 'Nothing needs attention', '#/devices']];
-  const lost = { seen: 'not in touch', policy: 'waiting for rules', compliant: 'not compliant', clear: 'need a look' };
-  return `<div class="panel flow-panel"><div class="panel-head"><h2>Fleet health flow</h2><span class="muted">From enrolled to all clear</span></div>
-    <ol class="flow">${steps.map(([k, label, ic, hint, href], i) => {
-      const n = f[k], drop = i ? f[steps[i - 1][0]] - n : 0, pct = f.managed ? Math.round(n * 100 / f.managed) : 0;
-      return `<li><a href="${href}" class="flow-step"><span class="fs-top"><span class="ic">${ICONS[ic]}</span><b>${n}</b><em>${pct}%</em></span><strong>${label}</strong><small>${hint}</small>
-        <span class="fs-bar"><i style="width:${pct}%"></i></span><span class="fs-drop ${drop ? 'has' : ''}">${i ? drop ? `${drop} ${lost[k]}` : 'Nobody dropped out' : 'Start'}</span></a></li>`;
-    }).join('')}</ol></div>`;
+  const steps = [['managed', 'Managed', 'devices', 'Phones in the console', '#/devices', ''], ['seen', 'In touch', 'sync', 'Checked in within 24 hours', '#/devices?status=offline', 'not in touch'],
+    ['policy', 'Rules applied', 'policies', 'Have the newest policy', '#/devices', 'waiting for rules'], ['compliant', 'Compliant', 'compliance', 'Break no rule', '#/devices?status=noncompliant', 'not compliant'],
+    ['clear', 'All clear', 'check', 'Need no attention', '#/devices', 'to look at']];
+  const share = k => f.managed ? f[k] / f.managed : 0, pct = k => Math.round(share(k) * 100);
+  const drops = steps.map(([k], i) => i ? f[steps[i - 1][0]] - f[k] : 0), worst = drops.indexOf(Math.max(...drops));
+  // One piece of the band per step: it starts as wide as the step before and narrows to its own share. Amber marks what falls away.
+  const piece = (k, i, down) => {
+    const w = n => Math.max(1.5, n * 46), from = w(i ? share(steps[i - 1][0]) : share(k)), to = w(share(k)), at = (x, y) => down ? `${50 + y} ${x}` : `${x} ${50 + y}`;
+    const side = (h0, h1) => `M${at(0, -h0)} C${at(22, -h0)} ${at(22, -h1)} ${at(44, -h1)} L${at(100.5, -h1)} L${at(100.5, h1)} L${at(44, h1)} C${at(22, h1)} ${at(22, h0)} ${at(0, h0)} Z`, id = `hf${down ? 'v' : 'h'}${i}`;
+    const grad = (n, c) => `<linearGradient id="${id}${n}" x1="0" y1="0" ${down ? 'x2="0" y2="1"' : 'x2="1" y2="0"'}>${c}</linearGradient>`;
+    return `<svg class="${down ? 'hf-v' : 'hf-h'}" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><defs>${grad('a', `<stop offset="0" class="hf-c${i}"/><stop offset="1" class="hf-c${i + 1}"/>`)}${grad('b', '<stop offset="0" class="hf-lost"/><stop offset=".8" class="hf-lost" stop-opacity="0"/>')}</defs>
+      ${drops[i] ? `<path fill="url(#${id}b)" d="${side(from, from)}"/>` : ''}<path fill="url(#${id}a)" d="${side(from, to)}"/></svg>`;
+  };
+  const note = !drops[worst] ? 'No phone falls out on the way' : `Biggest drop: ${drops[worst]} ${steps[worst][5]}`;
+  return `<div class="panel flow-panel"><div class="panel-head"><div><h2>Fleet health flow</h2><small class="muted">${f.clear === f.managed ? 'Every phone is all clear' : `${f.clear} of ${f.managed} phones are all clear`}</small></div>
+      <span class="badge ${drops[worst] ? 'warn' : 'ok'}">${note}</span></div>
+    <ol class="hf">${steps.map(([k, label, ic, hint, href, lost], i) => `<li><a href="${href}">
+      <span class="hf-top"><span class="ic">${ICONS[ic]}</span><strong>${label}</strong><small>${hint}</small></span><b class="hf-num">${f[k]}</b>
+      <span class="hf-band">${piece(k, i)}${piece(k, i, true)}<em>${pct(k)}%</em></span>
+      <span class="hf-out ${drops[i] ? 'has' : ''}">${!i ? 'Start' : drops[i] ? `${drops[i]} ${lost}` : `${ICONS.check}All passed`}</span></a></li>`).join('')}</ol></div>`;
 }
 /** Stacked columns, one per day. `series` is [key, label, colour class], drawn from the bottom up. */
 function columnChart(title, sub, days, series, empty) {
