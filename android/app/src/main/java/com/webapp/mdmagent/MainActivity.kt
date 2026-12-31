@@ -48,6 +48,7 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         Agent.listeners -= listener
+        typedPin = ""
         unlocked = false   // re-prompt for the PIN each time the screen is reopened
         super.onPause()
     }
@@ -83,6 +84,9 @@ class MainActivity : Activity() {
         // Admin-set PIN: the holder must enter it to see the management controls.
         val passcode = agentPasscode(prefs)
         if (passcode != null && !unlocked) {
+            // Asking for help must never need the admin's PIN.
+            addSosButton()
+            addHelpButton()
             renderLock(passcode)
             return
         }
@@ -131,10 +135,29 @@ class MainActivity : Activity() {
     }
 
     /** Feature 14: a prominent SOS button. Two taps (to avoid accidents) send location to IT. */
-    private var sosArmed = false
+    // Kept outside the button: this screen is redrawn after every check-in, which replaces the button.
+    private enum class SosState(val label: String) {
+        READY("SOS — send my location to IT"),
+        ARMED("Tap again to confirm SOS"),
+        SENDING("Sending…"),
+        SENT("SOS sent — IT has been alerted"),
+        FAILED("Couldn't send. Check the connection and retry.")
+    }
+    private var sosState = SosState.READY
+    private var sosButton: Button? = null
+    private val sosReset = Runnable { showSos(SosState.READY) }
+
+    private fun showSos(state: SosState, resetAfterMs: Long = 0) {
+        sosState = state
+        sosButton?.apply { text = state.label; isEnabled = state != SosState.SENDING }
+        root.removeCallbacks(sosReset)
+        if (resetAfterMs > 0) root.postDelayed(sosReset, resetAfterMs)
+    }
+
     private fun addSosButton() {
         val btn = Button(this).apply {
-            text = "SOS — send my location to IT"
+            text = sosState.label
+            isEnabled = sosState != SosState.SENDING
             setTextColor(Color.WHITE)
             background = GradientDrawable().apply { cornerRadius = dp(12).toFloat(); setColor(Color.rgb(200, 44, 44)) }
             setPadding(dp(16), dp(18), dp(16), dp(18))
@@ -143,21 +166,17 @@ class MainActivity : Activity() {
         val hint = text("Press twice. This alerts IT and shares where this phone is now. It never locks or wipes the phone.", 13f)
             .apply { setTextColor(Color.rgb(71, 84, 103)); setPadding(dp(4), 0, dp(4), dp(12)) }
         btn.setOnClickListener {
-            if (!sosArmed) {
-                sosArmed = true
-                btn.text = "Tap again to confirm SOS"
-                btn.postDelayed({ if (sosArmed) { sosArmed = false; btn.text = "SOS — send my location to IT" } }, 5000)
+            if (sosState != SosState.ARMED) {
+                showSos(SosState.ARMED, 5000)
                 return@setOnClickListener
             }
-            sosArmed = false
-            btn.isEnabled = false; btn.text = "Sending…"
+            showSos(SosState.SENDING)
             scope.launch {
                 val ok = withContext(Dispatchers.IO) { Sos.send(applicationContext, null) }
-                btn.isEnabled = true
-                btn.text = if (ok) "SOS sent — IT has been alerted" else "Couldn't send. Check the connection and retry."
-                btn.postDelayed({ btn.text = "SOS — send my location to IT" }, 6000)
+                showSos(if (ok) SosState.SENT else SosState.FAILED, 8000)
             }
         }
+        sosButton = btn
         root.addView(btn)
         root.addView(hint)
     }
@@ -203,20 +222,32 @@ class MainActivity : Activity() {
 
     private fun agentPasscode(prefs: Prefs): String? {
         val json = prefs.policyJson ?: return null
-        val value = runCatching { JSONObject(json).optString("agentPasscode") }.getOrNull()
+        val value = runCatching {
+            // A policy saved by an older version of this app can still hold an empty (null) PIN.
+            JSONObject(json).let { if (it.isNull("agentPasscode")) null else it.optString("agentPasscode") }
+        }.getOrNull()
         return if (value.isNullOrBlank()) null else value
     }
+
+    private var typedPin = ""
 
     private fun renderLock(passcode: String) {
         card("Protected", "Enter the PIN set by your organization to open the management screen.")
         val pin = EditText(this).apply {
             hint = "PIN"
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            // The screen is redrawn after each check-in; keep what was typed so far.
+            if (typedPin.isNotEmpty()) { setText(typedPin); setSelection(typedPin.length); requestFocus() }
+            addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+                override fun afterTextChanged(s: android.text.Editable?) { typedPin = s?.toString() ?: "" }
+            })
         }
         val error = text("", 14f).apply { setTextColor(Color.rgb(192, 54, 44)) }
         val button = Button(this).apply { text = "Unlock" }
         button.setOnClickListener {
-            if (pin.text.toString() == passcode) { unlocked = true; render() }
+            if (pin.text.toString() == passcode) { unlocked = true; typedPin = ""; render() }
             else { error.text = "Wrong PIN."; pin.setText("") }
         }
         listOf(pin, error, button).forEach { root.addView(it) }

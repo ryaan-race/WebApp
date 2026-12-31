@@ -26,7 +26,7 @@ class ApiClient(private val baseUrl: String, private val deviceToken: String?) {
             val msg = runCatching { JSONObject(text).optString("error") }.getOrNull()?.takeIf { it.isNotEmpty() } ?: "HTTP $code"
             throw ApiException(code, msg)
         }
-        if (text.isBlank() || text.trimStart().startsWith("[")) JSONObject() else JSONObject(text)
+        if (text.isBlank() || text.trimStart().startsWith("[")) JSONObject() else dropNulls(JSONObject(text))
     }
 
     suspend fun postArray(path: String, body: JSONArray) = post(path, body)
@@ -53,6 +53,24 @@ class ApiClient(private val baseUrl: String, private val deviceToken: String?) {
         if (code !in 200..299) throw ApiException(code, "Download failed: HTTP $code")
         conn.inputStream.use { input -> target.outputStream().use { input.copyTo(it) } }
         conn.disconnect()
+    }
+
+    /**
+     * Removes empty (null) fields. The server sends them for settings nobody has filled in, and Android's
+     * optString() turns a JSON null into the text "null", e.g. an app PIN of "null" that nobody can enter.
+     */
+    private fun dropNulls(json: JSONObject): JSONObject {
+        for (key in json.keys().asSequence().toList()) {
+            if (json.isNull(key)) json.remove(key) else dropNullsIn(json.get(key))
+        }
+        return json
+    }
+
+    private fun dropNullsIn(value: Any) {
+        when (value) {
+            is JSONObject -> dropNulls(value)
+            is JSONArray -> for (i in 0 until value.length()) dropNullsIn(value.get(i))
+        }
     }
 
     private fun open(url: String): HttpURLConnection {
