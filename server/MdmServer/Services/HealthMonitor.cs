@@ -138,7 +138,7 @@ public class HealthMonitor(MdmDb db, StoragePaths paths, SettingsStore settings,
         catch { /* best effort — cert often unreadable by the app user */ }
 
         var overall = checks.Aggregate(Level.Ok, (acc, c) => (Level)Math.Max((int)acc, (int)c.Level));
-        var org = await settings.Get(SettingKeys.OrganizationName) ?? "MDM";
+        var org = await settings.Get(SettingKeys.OrganizationName) ?? "Prime Shield";
         var url = await settings.Get(SettingKeys.PublicBaseUrl);
         return new Snapshot(overall, checks, DateTime.UtcNow, org, url);
     }

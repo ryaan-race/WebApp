@@ -44,7 +44,7 @@ public class ReportEmail
         {
             if (items.Count == 0) return "";
             var sb = new StringBuilder();
-            sb.Append($@"<tr><td style=""padding:16px 26px 2px;""><div style=""font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:{th.LabelMuted};"">{E(title)}</div></td></tr>");
+            sb.Append($@"<tr><td style=""padding:16px 26px 2px;""><div style=""font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:{th.LabelMuted};"">{E(title)}</div></td></tr>");
             sb.Append(@"<tr><td style=""padding:0;""><table role=""presentation"" width=""100%"" cellpadding=""0"" cellspacing=""0"">");
             foreach (var i in items.Take(8))
                 sb.Append($@"<tr><td style=""padding:0 26px;""><table role=""presentation"" width=""100%"" cellpadding=""0"" cellspacing=""0"" style=""border-bottom:1px solid {th.RowBorder};""><tr>

@@ -94,6 +94,7 @@ public static class AdminApi
             if (username.Length < 3) return Results.BadRequest(new { error = "Username must be at least 3 characters." });
             if (!AuthApi.IsStrongPassword(req.Password)) return Results.BadRequest(new { error = "Password must be at least 10 characters." });
             if (await db.Users.AnyAsync(u => u.Username == username)) return Results.Conflict(new { error = "That username is taken." });
+            if (Emails.Error(req.Email) is { } mailError) return Results.BadRequest(new { error = mailError });
             var u = new AdminUser
             {
                 Username = username, DisplayName = string.IsNullOrWhiteSpace(req.DisplayName) ? username : req.DisplayName.Trim(),
@@ -116,6 +117,7 @@ public static class AdminApi
                 return Results.BadRequest(new { error = "You cannot remove your own admin rights." });
             if (!string.IsNullOrEmpty(req.NewPassword) && !AuthApi.IsStrongPassword(req.NewPassword))
                 return Results.BadRequest(new { error = "Password must be at least 10 characters." });
+            if (Emails.Error(req.Email) is { } mailError) return Results.BadRequest(new { error = mailError });
             u.DisplayName = string.IsNullOrWhiteSpace(req.DisplayName) ? u.DisplayName : req.DisplayName.Trim();
             if (await SetAccess(u, db, req.Role, req.AccessPlanId, req.Allow, req.Block, req.AllowedGroups, req.Disabled) is { } error)
                 return Results.BadRequest(new { error });
@@ -296,6 +298,7 @@ public static class AdminApi
             var url = req.PublicBaseUrl?.Trim().TrimEnd('/');
             if (!string.IsNullOrEmpty(url) && !Uri.TryCreate(url, UriKind.Absolute, out _))
                 return Results.BadRequest(new { error = "Public URL must be a full address like https://mdm.example.com" });
+            if ((Emails.Error(req.SmtpFrom) ?? Emails.Error(req.SmtpTo, many: true)) is { } mailError) return Results.BadRequest(new { error = mailError });
             await s.Set(SettingKeys.OrganizationName, req.OrganizationName?.Trim());
             await s.Set(SettingKeys.PublicBaseUrl, string.IsNullOrEmpty(url) ? null : url);
             var hook = req.WebhookUrl?.Trim();
@@ -341,6 +344,7 @@ public static class AdminApi
             var web = req.Website?.Trim();
             if (!string.IsNullOrEmpty(web) && !(Uri.TryCreate(web, UriKind.Absolute, out var w) && (w.Scheme == "https" || w.Scheme == "http")))
                 return Results.BadRequest(new { error = "Website must be a full address like https://example.com" });
+            if (Emails.Error(req.Email) is { } mailError) return Results.BadRequest(new { error = mailError });
             await s.Set(SettingKeys.CompanyName, Blank(req.Name));
             await s.Set(SettingKeys.CompanyAddress, Blank(req.Address));
             await s.Set(SettingKeys.CompanyPhone, Blank(req.Phone));
@@ -354,6 +358,7 @@ public static class AdminApi
         // The person staff should contact about a lost device; printed on the device-use policy.
         g.MapPut("/settings/it-contact", async (ItContactRequest req, SettingsStore s, MdmDb db, Audit audit) =>
         {
+            if (Emails.Error(req.Email) is { } mailError) return Results.BadRequest(new { error = mailError });
             await s.Set(SettingKeys.ItContactName, Blank(req.Name));
             await s.Set(SettingKeys.ItContactPhone, Blank(req.Phone));
             await s.Set(SettingKeys.ItContactEmail, Blank(req.Email));

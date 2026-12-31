@@ -32,6 +32,7 @@ public static class ReportsApi
         {
             var freq = (req.Frequency ?? "weekly").ToLowerInvariant();
             if (freq != "daily" && freq != "weekly") freq = "weekly";
+            if (Emails.Error(req.To, many: true) is { } mailError) return Results.BadRequest(new { error = mailError });
             await s.Set(SettingKeys.ReportEmailEnabled, req.Enabled ? "1" : "0");
             await s.Set(SettingKeys.ReportEmailTo, string.IsNullOrWhiteSpace(req.To) ? null : req.To.Trim());
             await s.Set(SettingKeys.ReportEmailFrequency, freq);
@@ -175,6 +176,10 @@ public static class ReportsApi
         static string Esc(object? v)
         {
             var s = v?.ToString() ?? "";
+            // Names typed by staff or sent by a phone must not run as a formula when the file is opened in Excel.
+            // Plain numbers and phone numbers such as "+91 98..." stay as they are.
+            if (v is string && s.Length > 0 && s[0] is '=' or '+' or '-' or '@' or '\t' or '\r' && !s.All(c => char.IsAsciiDigit(c) || c is '+' or '-' or '.' or ' '))
+                s = "'" + s;
             return s.Contains('"') || s.Contains(',') || s.Contains('\n') || s.Contains('\r')
                 ? "\"" + s.Replace("\"", "\"\"") + "\"" : s;
         }

@@ -31,7 +31,7 @@ public static class HealthApi
         // Current email-digest settings (with the SMTP-configured flag so the UI can warn).
         g.MapGet("/settings", async (SettingsStore st, HealthEmailSender sender) =>
         {
-            var org = await st.Get(SettingKeys.OrganizationName) ?? "MDM";
+            var org = await st.Get(SettingKeys.OrganizationName) ?? "Prime Shield";
             var d = HealthEmail.Defaults(org);
             var tpl = await sender.LoadTemplate(org);
             return Results.Ok(new
@@ -54,6 +54,7 @@ public static class HealthApi
                 return Results.BadRequest(new { error = "Accent must be a hex colour like #2563eb." });
             var interval = Math.Clamp(req.IntervalHours ?? 6, 1, 24 * 7);
 
+            if (Emails.Error(req.To, many: true) is { } mailError) return Results.BadRequest(new { error = mailError });
             await st.Set(SettingKeys.HealthEmailEnabled, req.Enabled ? "1" : "0");
             await st.Set(SettingKeys.HealthEmailTo, Clean(req.To));
             await st.Set(SettingKeys.HealthEmailIntervalHours, interval.ToString());
@@ -80,7 +81,7 @@ public static class HealthApi
         // Rendered HTML of the current snapshot + stored template, for a live preview iframe.
         g.MapGet("/preview", async (HealthMonitor monitor, HealthEmailSender sender, SettingsStore st) =>
         {
-            var org = await st.Get(SettingKeys.OrganizationName) ?? "MDM";
+            var org = await st.Get(SettingKeys.OrganizationName) ?? "Prime Shield";
             var snap = await monitor.Collect();
             var (logoUrl, company) = await sender.Branding(snap);
             var html = HealthEmail.Html(await sender.LoadTemplate(org), snap, logoUrl, company);

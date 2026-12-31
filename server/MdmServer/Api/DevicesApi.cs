@@ -431,7 +431,7 @@ public static class DevicesApi
         g.MapGet("/devices/{id:guid}/locations", async (Guid id, MdmDb db, ClaimsPrincipal user, int? hours) =>
         {
             if (!user.CanAccess(await db.Devices.FindAsync(id))) return Results.NotFound();
-            var since = DateTime.UtcNow.AddHours(-(hours ?? 24));
+            var since = DateTime.UtcNow.AddHours(-Math.Clamp(hours ?? 24, 1, 24 * 3650));
             return Results.Ok(await db.Locations.Where(l => l.DeviceId == id && l.At > since).OrderByDescending(l => l.At).Take(1000).ToListAsync());
         }).RequireAuthorization(Permissions.Location);
 
@@ -537,6 +537,7 @@ public static class DevicesApi
 
         g.MapPost("/commands/bulk", async (BulkCommandRequest req, MdmDb db, Audit audit, ClaimsPrincipal user, Firebase fcm, LiveHub live) =>
         {
+            if (req.Type == null || req.DeviceIds == null) return Results.BadRequest(new { error = "Pick a command and at least one device." });
             if (CommandTypes.Destructive.Contains(req.Type))
                 return Results.BadRequest(new { error = "Wipe and retire must be sent one device at a time." });
             if (!user.MaySend(req.Type)) return Results.Json(new { error = "You are not allowed to send that command." }, statusCode: 403);

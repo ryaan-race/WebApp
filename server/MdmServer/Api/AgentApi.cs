@@ -191,6 +191,7 @@ public static class AgentApi
             }
             if (req.InstalledApps != null)
             {
+                req.InstalledApps.RemoveAll(a => a?.PackageName == null);
                 // First inventory after enrollment is the baseline; don't log every pre-installed app as "installed".
                 if (device.InstalledAppsJson != null)
                     RecordAppChanges(db, device, req.InstalledApps);
@@ -198,9 +199,7 @@ public static class AgentApi
             }
             if (req.Location != null)
             {
-                var at = req.Location.TimeMillis is > 0
-                    ? DateTimeOffset.FromUnixTimeMilliseconds(req.Location.TimeMillis.Value).UtcDateTime
-                    : DateTime.UtcNow;
+                var at = PhoneTime(req.Location.TimeMillis) ?? DateTime.UtcNow;
                 if (device.LocationAt == null || at > device.LocationAt)
                 {
                     device.Latitude = req.Location.Latitude;
@@ -397,7 +396,7 @@ public static class AgentApi
         {
             if (await Authenticate(ctx, db) == null) return Results.Unauthorized();
             var a = await db.Apps.FindAsync(id);
-            return a == null
+            return a == null || !File.Exists(Path.Combine(paths.Apps, a.FileName))
                 ? Results.NotFound()
                 : Results.File(Path.Combine(paths.Apps, a.FileName), "application/vnd.android.package-archive", enableRangeProcessing: true);
         });
@@ -407,7 +406,7 @@ public static class AgentApi
         {
             if (await Authenticate(ctx, db) == null) return Results.Unauthorized();
             var f = await db.Files.FindAsync(id);
-            return f == null
+            return f == null || !File.Exists(Path.Combine(paths.Files, f.FileName))
                 ? Results.NotFound()
                 : Results.File(Path.Combine(paths.Files, f.FileName), f.ContentType, enableRangeProcessing: true);
         });
@@ -495,6 +494,7 @@ public static class AgentApi
     /// <summary>Upserts the device's daily per-app foreground time. Each entry is the running total for that day, so we overwrite.</summary>
     static async Task ApplyUsage(MdmDb db, Device device, List<AppUsageInfo> usage)
     {
+        usage.RemoveAll(u => u?.Day == null || u.PackageName == null);
         var days = usage.Select(u => u.Day).Distinct().ToList();
         var existing = await db.AppUsage
             .Where(x => x.DeviceId == device.Id && days.Contains(x.Day))
@@ -502,7 +502,7 @@ public static class AgentApi
         foreach (var u in usage)
         {
             if (string.IsNullOrWhiteSpace(u.Day) || string.IsNullOrWhiteSpace(u.PackageName) || u.ForegroundSeconds <= 0) continue;
-            var lastUsed = u.LastUsedMillis is > 0 ? DateTimeOffset.FromUnixTimeMilliseconds(u.LastUsedMillis.Value).UtcDateTime : (DateTime?)null;
+            var lastUsed = PhoneTime(u.LastUsedMillis);
             if (existing.TryGetValue((u.Day, u.PackageName), out var row))
             {
                 row.ForegroundSeconds = u.ForegroundSeconds;
@@ -524,6 +524,7 @@ public static class AgentApi
     /// <summary>Upserts the device's daily mobile/Wi-Fi data totals (Feature 3). Each entry is the running total for that day.</summary>
     static async Task ApplyDataUsage(MdmDb db, Device device, List<DataUsageInfo> usage)
     {
+        usage.RemoveAll(u => u?.Day == null);
         var days = usage.Select(u => u.Day).Distinct().ToList();
         var existing = await db.DataUsage
             .Where(x => x.DeviceId == device.Id && days.Contains(x.Day))
@@ -544,9 +545,15 @@ public static class AgentApi
         }
     }
 
+    /// <summary>A time sent by a phone. A phone whose clock runs ahead must not block newer positions, so the future becomes now.</summary>
+    static DateTime? PhoneTime(long? millis) =>
+        millis is not > 0 ? null
+        : millis > DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() ? DateTime.UtcNow
+        : DateTimeOffset.FromUnixTimeMilliseconds(millis.Value).UtcDateTime;
+
     static async Task ApplyResults(MdmDb db, Audit audit, Device device, List<CommandResult> results)
     {
-        foreach (var r in results)
+        foreach (var r in results.Where(r => r != null))
         {
             var c = await db.Commands.FirstOrDefaultAsync(x => x.Id == r.Id && x.DeviceId == device.Id);
             if (c == null || c.Status is CommandStatus.Succeeded or CommandStatus.Failed or CommandStatus.Cancelled) continue;

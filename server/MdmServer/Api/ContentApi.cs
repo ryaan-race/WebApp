@@ -73,6 +73,7 @@ public static class ContentApi
         {
             var f = await db.Files.FindAsync(id);
             if (f == null) return Results.NotFound();
+            if (!File.Exists(Path.Combine(paths.Files, f.FileName))) return Results.NotFound(new { error = "The file is no longer on the server. Please upload it again." });
             return Results.File(Path.Combine(paths.Files, f.FileName), f.ContentType, DownloadName(f), enableRangeProcessing: true);
         }).RequireAuthorization(Permissions.Library);
     }

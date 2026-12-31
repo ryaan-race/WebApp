@@ -60,7 +60,7 @@ public class AlertDigestSender(MdmDb db, SettingsStore settings, StoragePaths pa
         var names = await db.Devices.ToDictionaryAsync(d => d.Id, d => d.Name);
         var rows = open.Take(40).Select(a => new AlertDigest.Row(a.Severity, a.Title, a.Details,
             a.DeviceId != null ? names.GetValueOrDefault(a.DeviceId.Value) : null, a.At)).ToList();
-        var org = await settings.Get(SettingKeys.OrganizationName) ?? "MDM";
+        var org = await settings.Get(SettingKeys.OrganizationName) ?? "Prime Shield";
         var baseUrl = (await settings.Get(SettingKeys.PublicBaseUrl))?.TrimEnd('/');
         var snap = new AlertDigest.Snapshot(
             open.Count(a => a.Severity.Equals("critical", StringComparison.OrdinalIgnoreCase)),
@@ -98,7 +98,7 @@ public class AlertDigestSender(MdmDb db, SettingsStore settings, StoragePaths pa
         var rows = open.Take(40).Select(a => new AlertDigest.Row(a.Severity, a.Title, a.Details,
             a.DeviceId != null ? names.GetValueOrDefault(a.DeviceId.Value) : null, a.At)).ToList();
         var newCount = last.HasValue ? open.Count(a => a.At > last.Value) : open.Count;
-        var org = await settings.Get(SettingKeys.OrganizationName) ?? "MDM";
+        var org = await settings.Get(SettingKeys.OrganizationName) ?? "Prime Shield";
         var baseUrl = (await settings.Get(SettingKeys.PublicBaseUrl))?.TrimEnd('/');
 
         var snap = new AlertDigest.Snapshot(

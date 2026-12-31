@@ -47,11 +47,12 @@ async function api(path, opts = {}) {
   netBar(true);
   let res;
   try { res = await fetch(path, init); }
+  catch { throw new Error('No connection to the server. Check your internet and try again.'); }
   finally { netBar(false); }
   if (res.status === 401 && !path.startsWith('/api/auth/')) { state.me = null; renderLogin(); throw new Error('Signed out'); }
   const type = res.headers.get('content-type') || '';
   const data = type.includes('json') ? await res.json() : await res.text();
-  if (!res.ok) throw new Error((data && data.error) || (res.status === 403 ? 'You do not have permission to do that.' : `Request failed (${res.status})`));
+  if (!res.ok) throw new Error((data && data.error) || (res.status === 403 ? 'You do not have permission to do that.' : res.status >= 500 ? `The server had a problem (${res.status}). Please try again.` : res.status === 404 ? 'This item was not found. It may have been deleted.' : `Request failed (${res.status})`));
   return data;
 }
 
@@ -879,6 +880,21 @@ document.addEventListener('input', e => { if (/^#\/(policies|access)\/./.test(lo
 // ---------- router ----------
 const routes = [];
 const on = (pattern, fn) => routes.push([new RegExp('^' + pattern + '$'), fn]);
+/**
+ * Every page gets its own container. The old page stays visible until the new one draws, but cannot be used,
+ * and a slow page that answers late writes into its own detached container, never over the page now on screen.
+ * Click handlers of an old page also go away with it.
+ */
+function freshView() {
+  const old = $('#view'), view = old.cloneNode(false), stale = document.createElement('div');
+  stale.className = 'stale'; stale.inert = true;
+  stale.append(...old.childNodes); view.append(stale); old.replaceWith(view);
+  return view;
+}
+function loadFailed(view, message) {
+  view.innerHTML = `<div class="panel empty"><h2>This page could not be loaded</h2><p>${esc(message)}</p><button class="primary" id="page-retry">Try again</button></div>`;
+  $('#page-retry', view).addEventListener('click', route);
+}
 async function route() {
   if (location.hash.startsWith('#/reset?')) { stopLive(); state.me = null; renderLogin(); return; }
   if (!state.me) return;
@@ -895,16 +911,24 @@ async function route() {
   $('#tab-more') && $('#tab-more').classList.toggle('active', !tabs.some(a => a.classList.contains('active')));
   for (const [g, items] of NAV_GROUPS) for (const [k, l] of items) if (k === section) setCrumbs([g], l);
   trackPage(hash);
-  if (!navVisible(section)) { $('#view').innerHTML = '<div class="panel empty">You do not have access to this page. Ask an admin if you need it.</div>'; return; }
+  const view = freshView();
+  if (!navVisible(section)) { view.innerHTML = '<div class="panel empty">You do not have access to this page. Ask an admin if you need it.</div>'; return; }
   for (const [re, fn] of routes) {
     const m = path.match(re);
     if (m) {
-      try { await fn($('#view'), params, ...m.slice(1)); } catch (e) { fail(e); }
+      try { await fn(view, params, ...m.slice(1)); }
+      catch (e) {
+        if (!view.isConnected || e.message === 'Signed out') return;
+        clearInterval(state.refreshTimer); state.liveRefresh = null;
+        if (e instanceof TypeError) console.error(e);
+        loadFailed(view, e instanceof TypeError ? 'Something on this page did not work. Please try again, or tell your IT team if it stays.' : e.message);
+      }
+      if (!view.isConnected) return;
       window.scrollTo(0, 0);
       return;
     }
   }
-  $('#view').innerHTML = '<div class="empty">Page not found.</div>';
+  view.innerHTML = '<div class="empty">Page not found.</div>';
 }
 window.addEventListener('hashchange', route);
 // A saved PDF is named after the page.

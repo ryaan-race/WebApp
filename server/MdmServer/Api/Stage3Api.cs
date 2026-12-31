@@ -116,7 +116,7 @@ public static class Stage3Api
         if (string.IsNullOrWhiteSpace(req.Phone)) return "A phone number is required.";
         if (req.Name.Trim().Length > 120) return "That name is too long.";
         if (req.Phone.Trim().Length > 40) return "That phone number is too long.";
-        return null;
+        return Emails.Error(req.Email);
     }
 
     static string? Blank(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
