@@ -415,13 +415,14 @@ function applyTheme() {
   if (dark) document.documentElement.dataset.theme = 'dark';
   else delete document.documentElement.dataset.theme;
   $$('[data-theme-set]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.themeSet === pref)));
+  $$('[data-theme-flip]').forEach(b => { b.setAttribute('aria-checked', String(dark)); b.title = dark ? 'Switch to light' : 'Switch to dark'; });
 }
 function setTheme(t) {
   try { localStorage.setItem('mdm.theme', t); } catch { }
   applyTheme();
 }
 darkQuery.addEventListener('change', applyTheme);
-document.addEventListener('click', e => { const b = e.target.closest('[data-theme-set]'); if (b) setTheme(b.dataset.themeSet); });
+document.addEventListener('click', e => { const b = e.target.closest('[data-theme-set]'); if (b) setTheme(b.dataset.themeSet); else if (e.target.closest('[data-theme-flip]')) setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'); });
 applyTheme();
 
 function setMe(me) {
@@ -471,7 +472,6 @@ const navGroups = () => NAV_GROUPS.map(([g, items]) => [g, items.filter(([k]) =>
 function renderShell() {
   document.body.classList.remove('drawer-open');
   const initial = esc((state.me.displayName || '?').trim().charAt(0).toUpperCase());
-  const themeItem = (key, label, ic) => `<button type="button" data-theme-set="${key}">${ic}<span>${label}</span><i class="tick">${ICONS.check}</i></button>`;
   const alertCount = '<em class="count" data-alert-count hidden></em>';
   const approvalCount = '<em class="count" data-approval-count hidden></em>';
   const helpCount = '<em class="count" data-help-count hidden></em>';
@@ -492,8 +492,7 @@ function renderShell() {
         <div class="crumbs" id="crumbs"></div>
         <button class="search-btn" id="search-btn">${ICONS.search}<span>Search devices, pages, settings</span><kbd>${/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ K' : 'Ctrl K'}</kbd></button>
         <span class="live" id="live" title="Live updates"><i></i><span class="live-lbl">Connecting…</span></span>
-        ${popMenu(`<button class="icon-btn" id="theme-btn" data-pop aria-expanded="false" title="Theme" aria-label="Theme"><span class="sun-ic">${ICONS.sun}</span><span class="moon-ic">${ICONS.moon}</span></button>`,
-          `<div class="pop-title">Theme</div>${themeItem('light', 'Light', ICONS.sun)}${themeItem('dark', 'Dark', ICONS.moon)}${themeItem('system', 'Use system setting', ICONS.system)}`)}
+        <button type="button" class="theme-sw" id="theme-btn" role="switch" data-theme-flip aria-label="Dark theme"><span class="track">${ICONS.sun}${ICONS.moon}<i class="knob"></i></span></button>
         ${allow('alerts.view', `<a class="icon-btn" href="#/alerts" title="Alerts" aria-label="Alerts">${ICONS.alerts}${alertCount}</a>`)}
         <span class="topbar-sep"></span>
         ${popMenu(`<button class="user-btn" id="user-btn" data-pop aria-expanded="false" aria-label="Your account"><span class="avatar" aria-hidden="true">${initial}</span><span class="user-meta"><b>${esc(state.me.displayName)}</b><small>${esc(state.me.planName)}</small></span>${ICONS.down}</button>`,
@@ -3352,7 +3351,7 @@ on('/settings', async (view, params) => {
   const themeCard = (key, label, ic) => `<button type="button" class="theme-card" data-theme-set="${key}"><i class="pv ${key}"><i></i><i></i></i><span>${ic}${label}</span></button>`;
   view.innerHTML = `${pageHead('Settings', 'Console, notifications and access')}
     <div class="split"><div class="sec-nav" role="group" aria-label="Settings sections"></div><div class="sec-body">
-      <div class="panel" data-sec="appearance"><h2>Theme</h2><p class="muted" style="margin-top:0">Applies to this browser. You can also change it from the top bar at any time.</p>
+      <div class="panel" data-sec="appearance"><h2>Theme</h2><p class="muted" style="margin-top:0">Applies to this browser. The switch in the top bar changes between light and dark at any time.</p>
         <div class="theme-cards">${themeCard('light', 'Light', ICONS.sun)}${themeCard('dark', 'Dark', ICONS.moon)}${themeCard('system', 'System', ICONS.system)}</div></div>
       <div class="panel" data-sec="${isAdmin() ? 'appearance org notify email' : 'org'}"><form id="sf">
         <div data-sec="org"><h2>Organization</h2>
@@ -3851,7 +3850,7 @@ const TOUR_STEPS = [
   { nav: 'dr', title: 'Disaster recovery', text: 'Back up the whole console into a portable package and redeploy it on another server. Turn on automatic backups — and data retention, which trims old history so the database stays lean — here.' },
   { nav: 'access', title: 'Users and access', text: 'Add console users and choose what each one can see and do. Give a ready-made or custom access plan, then allow or block single permissions for one person.' },
   { nav: 'settings', title: 'Settings', text: 'Notifications (email, Slack, Teams), audit forwarding to your SIEM, instant push, the agent APK, and read-only API keys for other systems to pull device and alert data.' },
-  { sel: '#theme-btn', title: 'Light and dark theme', text: 'Choose light, dark, or follow your computer’s setting here. Your choice is remembered on this device.' },
+  { sel: '#theme-btn', title: 'Light and dark theme', text: 'One tap switches between light and dark. To follow your computer’s setting, choose System in Settings, Appearance.' },
   { sel: '#search-btn', title: 'Search', text: 'Find a device, page, setting, policy, app or contact. Press Ctrl+K or / anywhere to open it.' },
   { title: "You're all set", text: 'That’s the tour. Explore freely — and replay it anytime from “Take a tour”.' }
 ];

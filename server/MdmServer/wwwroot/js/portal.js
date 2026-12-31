@@ -64,7 +64,9 @@ const clock = iso => iso ? new Date(iso).toLocaleTimeString([], { hour: '2-digit
 
 // ---- Header ----
 function drawTheme() {
-  $('#theme').innerHTML = document.documentElement.dataset.theme === 'dark' ? ICONS.sun : ICONS.moon;
+  const b = $('#theme');
+  if (!b.firstElementChild) b.innerHTML = `<span class="track">${ICONS.sun}${ICONS.moon}<i class="knob"></i></span>`;
+  b.setAttribute('aria-checked', String(document.documentElement.dataset.theme === 'dark'));
 }
 $('#theme').addEventListener('click', () => {
   const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
