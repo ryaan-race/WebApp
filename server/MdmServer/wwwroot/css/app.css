@@ -10,6 +10,7 @@
   --shadow: 0 1px 2px rgba(16,24,40,.05), 0 6px 18px -8px rgba(16,24,40,.09); --shadow-lg: 0 4px 10px rgba(16,24,40,.06), 0 18px 44px -6px rgba(16,24,40,.2);
   font-family: "Inter", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; font-size: 15px; line-height: 1.45; color: var(--text);
 }
+@media screen { /* paper always gets the light colours */
 [data-theme="dark"] {
   --bg: #0c1118; --panel: #151c26; --sunk: #111822; --border: #293446; --text: #f0f3f8; --muted: #adb8c8; --faint: #93a0b2; --track: #273141; --c-info: #3987e5; --c-warn: #d08020; --c-bad: #d03b3b; --c-rest: #5f6f87;
   --accent-soft: rgba(59,118,240,.18); --accent-ink: color-mix(in srgb, var(--accent) 55%, #fff);
@@ -18,6 +19,7 @@
   --shadow: inset 0 1px 0 rgba(255,255,255,.035); --shadow-lg: 0 14px 40px rgba(0,0,0,.6), inset 0 1px 0 rgba(255,255,255,.05);
   --chev: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2393a0b2' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   color-scheme: dark;
+}
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -803,6 +805,8 @@ td.btn-row > * + * { margin-left: 6px; }
   .dev-acts .spacer { display: none; }
 
   /* Card-style tables: each row becomes a labelled block */
+}
+@media screen and (max-width: 960px) { /* tables become cards on a phone, but stay tables on paper */
   table.cardtable, table.cardtable tbody { display: block; width: 100%; }
   table.cardtable thead { display: none; }
   table.cardtable tr { display: block; padding: 12px 14px; border-top: 1px solid var(--border); }
@@ -833,6 +837,8 @@ td.btn-row > * + * { margin-left: 6px; }
   table.devtable .dev .ic { margin-left: -49px; }
   table.devtable td.primary + td + td { order: 4; color: var(--muted); font-size: 13.5px; }
   table.devtable td.empty { flex: 1; }
+}
+@media (max-width: 960px) {
 
   .toolbar input[type=search] { flex: 1 1 100%; }
   .toolbar select { flex: 1 1 130px; min-width: 0; }
@@ -978,12 +984,31 @@ label.perm-row:hover { background: var(--sunk); }
   .perm-row.user .seg span { padding: 8px 4px; }
 }
 
+@page { margin: 14mm 13mm; }
+.print-only, .print-sheet { display: none; }
+.sign { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 20px 14px; align-items: end; max-width: 520px; margin-top: 24px; }
+.sign i { height: 1.4em; border-bottom: 1px solid var(--faint); }
 @media print {
-  .side, .topbar, .tabbar, .side-scrim, .skip-link, .no-print, .page-head button, #toasts { display: none !important; }
-  .shell { display: block; }
-  .main { padding: 0; max-width: none; }
-  body { background: #fff; }
-  .panel, .tile { box-shadow: none; break-inside: avoid; }
+  .side, .topbar, .tabbar, .side-scrim, .skip-link, .no-print, #toasts, .demo-bar, .tabs, .sec-nav, .toolbar, .steps-nav, .pop, .leaflet-control-zoom, .file-drop,
+  .main button:not(.keep), .main .btn, .main summary, .main input[type=file], .page-head .btn-row, .main .btn-row:not(:has(input, select, .badge, p)) { display: none !important; }
+  .print-only { display: block; }
+  body:has(> .print-sheet) > :not(.print-sheet) { display: none !important; }
+  .print-sheet { display: block; text-align: center; font-size: 15px; overflow-wrap: anywhere; } .print-sheet img { display: block; width: 110mm; height: auto; margin: 16px auto; image-rendering: pixelated; }
+  html { font-size: 13.5px; } body { background: #fff; }
+  .shell { display: block; zoom: 1; min-height: 0; } .main { padding: 0; max-width: none; margin: 0; }
+  h1 { font-size: 21px; } .page-head { margin-bottom: 14px; }
+  .panel, .tile, .kpi, .list-row, .stepper li { box-shadow: none; }
+  /* Long boxes may continue on the next page; short things stay whole and a heading stays with its text. */
+  .panel { break-inside: auto; box-decoration-break: clone; -webkit-box-decoration-break: clone; } .tile, .kpi, .list-row, li, tr, .hero, .map, .sign, .keep-together, .flow-panel { break-inside: avoid; }
+  h1, h2, h3 { break-after: avoid; } p { orphans: 3; widows: 3; } thead { display: table-header-group; }
+  .panel, .panel.flush, .table-wrap { overflow: visible; } td, th { padding: 7px 8px; font-size: 12.5px; overflow-wrap: break-word; } td.mono { font-size: 11.5px; } .devtable .c-policy, .selcell, .devtable .sel, .devtable th:has(input) { display: none; }
+  .hero .ring .in { background: #fff !important; }
+  .leaflet-map-pane { margin-left: var(--print-shift, 0); }
+  /* Coloured marks carry meaning, so they print even when the browser leaves out backgrounds. */
+  .badge, .avatar, [class*=avatar], .hero *, .bar, .bar *, .ubar, .ubar *, .hbar *, .cols-plot *, .hf *, .meter, .meter *, .legend *, .count, .dot, .notice, .ic, pre.code { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .hero { background: #fff !important; border: 1px solid var(--border); box-shadow: none; } .hero, .hero h2, .hero p, .hero b, .hero span, .hero strong, .hero small, .hero div { color: var(--text) !important; }
+  pre.code { background: #f4f6fa !important; color: #0f1728 !important; border: 1px solid var(--border); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .panel.doc { border: 0; padding: 0; } .doc h2 { font-size: 15.5px; margin: 18px 0 6px; } .doc p, .doc li { line-height: 1.5; } .doc p { margin: 0 0 9px; } .doc ul { margin: 0 0 9px; padding-left: 20px; }
 }
 
 .tab-body { margin-top: 16px; }
