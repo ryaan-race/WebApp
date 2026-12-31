@@ -775,7 +775,7 @@ td.btn-row > * + * { margin-left: 6px; }
   /* Comfortable to tap */
   .chart-table summary, details.more summary { min-height: 42px; } details.more summary { display: flex; align-items: center; } .switch-inline { min-height: 42px; } td a:not(:has(*)) { min-width: 40px; justify-content: flex-end; }
   label.check { min-height: 42px; } label.check:not(:has(small)) { align-items: center; } label.check:not(:has(small)) input { margin-top: 0; }
-  input[type=checkbox], input[type=radio] { width: 18px; height: 18px; flex: none; }
+  input[type=checkbox]:where(:not(.switch)), input[type=radio] { width: 18px; height: 18px; flex: none; }
   .apk-row > input { flex: 1 1 100% !important; } .apk-row > button { width: 100%; justify-content: center; }
   .toolbar > select { flex: 1 1 140px; }
   .panel > ul, .panel > ol { padding-left: 20px; }
