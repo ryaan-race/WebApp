@@ -25,7 +25,7 @@ public static class AccessApi
                 {
                     (Roles.Admin, "Everything, including settings, users and backups"),
                     (Roles.Helpdesk, "Everyday support: lock, locate, message, passcode, reboot, lost mode"),
-                    (Roles.Viewer, "Can look at everything, but change nothing")
+                    (Roles.Viewer, "Can look at everything except enrollment codes, but change nothing")
                 }.Select(r => new { role = r.Item1, name = r.Item1, description = r.Item2, permissions = Permissions.ForRole(r.Item1),
                     userCount = users.Count(u => u.AccessPlanId == null && u.Role == r.Item1) }),
                 plans = plans.Select(p => new { p.Id, p.Name, p.Description, permissions = Permissions.Split(p.Permissions), p.UpdatedAt,

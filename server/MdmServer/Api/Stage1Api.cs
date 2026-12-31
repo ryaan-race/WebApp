@@ -249,6 +249,9 @@ public static class Stage1Api
 
         g.MapPost("/feature-settings", async (FeatureSettingsRequest req, SettingsStore s, Audit audit, MdmDb db) =>
         {
+            // With one admin nobody could ever approve, so every erase would wait for good.
+            if (req.ApprovalsEnabled == true && await db.Users.CountAsync(u => u.Role == Roles.Admin && !u.Disabled) < 2)
+                return Results.BadRequest(new { error = "Add a second admin first, under Users and access. Nobody can approve their own request." });
             if (req.LowBatteryEnabled.HasValue) await s.Set(SettingKeys.LowBatteryEnabled, req.LowBatteryEnabled.Value ? "1" : null);
             if (req.LowBatteryThreshold.HasValue) await s.Set(SettingKeys.LowBatteryThreshold, Math.Clamp(req.LowBatteryThreshold.Value, 1, 100).ToString());
             if (req.ApprovalsEnabled.HasValue) await s.Set(SettingKeys.ApprovalsEnabled, req.ApprovalsEnabled.Value ? "1" : null);

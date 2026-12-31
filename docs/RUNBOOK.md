@@ -111,7 +111,7 @@ sudo nginx -t && sudo systemctl reload nginx   # test + reload web server
 ### Console roles
 - **Admin** — full control.
 - **Helpdesk** — lock, locate, ring, send message, passcode reset, reboot, lost mode (scoped to assigned groups).
-- **Viewer** — read-only.
+- **Viewer** — read-only, and cannot see enrollment codes.
 Manage users in **Users and access** (access plans, plus allow or block single permissions per user). Enable **2FA** per user in **Settings → Your account**.
 
 ---
