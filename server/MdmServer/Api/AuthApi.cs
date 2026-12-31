@@ -12,6 +12,8 @@ public static class AuthApi
     public record LoginRequest(string Username, string Password, string? Code, bool Remember = true);
     public record CodeRequest(string Code);
     public record PasswordOnly(string Password);
+    public record ForgotRequest(string? Username);
+    public record ResetRequest(string? Token, string? NewPassword);
     public record SetupRequest(string Username, string Password, string? DisplayName, string? OrganizationName);
     public record ChangePasswordRequest(string CurrentPassword, string NewPassword);
 
@@ -19,9 +21,10 @@ public static class AuthApi
     {
         var g = app.MapGroup("/api/auth");
 
-        g.MapGet("/setup-status", async (MdmDb db, IConfiguration config) => new
+        g.MapGet("/setup-status", async (MdmDb db, IConfiguration config, SettingsStore settings) => new
         {
             needsSetup = !await db.Users.AnyAsync(),
+            canReset = await PasswordResets.Missing(settings, config) == null,
             ssoEnabled = SsoEnabled(config),
             ssoLabel = config["Mdm:EntraId:ButtonText"] ?? "Sign in with Microsoft"
         });
@@ -79,6 +82,34 @@ public static class AuthApi
             await StartSession(ctx, db, user, req.Remember);
             return Results.Ok(ToDto(user));
         }).RequireRateLimiting("login");
+
+        // ---- Forgot password: a link by email ----
+        // Always the same answer, sent before the account is looked up.
+        g.MapPost("/forgot", (ForgotRequest req, PasswordResets resets, HttpContext ctx) =>
+        {
+            var name = (req.Username ?? "").Trim().ToLowerInvariant();
+            if (name.Length is 0 or > 200) return Results.BadRequest(new { error = "Type your username or work email." });
+            resets.Request(name, ctx.Connection.RemoteIpAddress?.ToString());
+            return Results.Ok(new { minutes = PasswordResets.Minutes });
+        }).RequireRateLimiting("reset");
+
+        g.MapPost("/reset/check", async (ResetRequest req, PasswordResets resets, MdmDb db) =>
+            await resets.Find(req.Token, db) is { } u ? Results.Ok(new { username = u.Username }) : BadLink()).RequireRateLimiting("reset");
+
+        g.MapPost("/reset", async (ResetRequest req, PasswordResets resets, MdmDb db, Audit audit, LiveHub live, HttpContext ctx) =>
+        {
+            if (await resets.Find(req.Token, db) is not { } u) return BadLink();
+            if (!IsStrongPassword(req.NewPassword)) return Results.BadRequest(new { error = "New password must be at least 10 characters." });
+            var (before, hash) = (u.PasswordHash, Security.HashPassword(req.NewPassword!));
+            // Only if nobody used the same link a moment ago.
+            if (await db.Users.Where(x => x.Id == u.Id && x.PasswordHash == before).ExecuteUpdateAsync(x => x.SetProperty(y => y.PasswordHash, hash)) != 1) return BadLink();
+            await db.UserSessions.Where(x => x.UserId == u.Id && x.RevokedAt == null).ExecuteUpdateAsync(x => x.SetProperty(y => y.RevokedAt, DateTime.UtcNow));
+            audit.Log("user.password_reset", u.Username, "with an email link", actor: u.Username);
+            await db.SaveChangesAsync();
+            live.AccessChanged(); // open pages of this user go to the sign-in page
+            resets.Changed(u, ctx.Connection.RemoteIpAddress?.ToString());
+            return Results.Ok(new { username = u.Username });
+        }).RequireRateLimiting("reset");
 
         // ---- Two-factor sign-in (authenticator app) ----
         g.MapPost("/2fa/setup", async (ClaimsPrincipal principal, MdmDb db, SettingsStore settings) =>
@@ -207,6 +238,8 @@ public static class AuthApi
         await db.SaveChangesAsync();
         return Results.Json(new { error = "This account is turned off. Ask an admin to turn it on." }, statusCode: 403);
     }
+
+    static IResult BadLink() => Results.BadRequest(new { error = "This link has expired or was already used. Ask for a new one." });
 
     public static bool IsStrongPassword(string? p) => !string.IsNullOrEmpty(p) && p.Length >= 10;
 

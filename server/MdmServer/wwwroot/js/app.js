@@ -265,9 +265,11 @@ const navIcon = { overview: 'overview', devices: 'devices', map: 'map', alerts: 
 // ---------- auth screens ----------
 async function renderLogin() {
   clearInterval(state.refreshTimer);
-  let needsSetup = false, sso = null;
+  const link = location.hash.startsWith('#/reset') ? new URLSearchParams(location.hash.split('?')[1] || '').get('t') || '' : null;
+  if (link !== null) history.replaceState(null, '', '/#/login'); // keep the link out of the browser history
+  let needsSetup = false, sso = null, canReset = false;
   await loadBranding();
-  try { const st = await api('/api/auth/setup-status'); needsSetup = st.needsSetup; sso = st.ssoEnabled ? st.ssoLabel : null; } catch { }
+  try { const st = await api('/api/auth/setup-status'); needsSetup = st.needsSetup; sso = st.ssoEnabled ? st.ssoLabel : null; canReset = st.canReset; } catch { }
   const ssoError = { failed: 'Microsoft sign-in did not complete.', noemail: 'Your Microsoft account has no email address.', disabled: 'This account is turned off. Ask an admin to turn it on.', notallowed: 'Your Microsoft account has no access to this console. Ask an admin to add your email.' }[new URLSearchParams(location.hash.split('?')[1] || '').get('sso')];
   const bname = brandName();
   const phone = state.brand.hasLogo
@@ -307,17 +309,14 @@ async function renderLogin() {
         <button class="primary" id="auth-go" style="width:100%;justify-content:center">${needsSetup ? 'Create account' : 'Sign in'}</button>
         ${needsSetup ? '' : '<button type="button" class="ghost" id="auth-back">Use another account</button>'}
         ${sso && !needsSetup ? `<div class="or cred">or</div><a class="btn sso cred" style="width:100%" href="/api/auth/sso/login"><svg width="16" height="16" viewBox="0 0 23 23"><rect x="1" y="1" width="10" height="10" fill="#f35325"/><rect x="12" y="1" width="10" height="10" fill="#81bc06"/><rect x="1" y="12" width="10" height="10" fill="#05a6f0"/><rect x="12" y="12" width="10" height="10" fill="#ffba08"/></svg> ${esc(sso)}</a>` : ''}
-        ${needsSetup ? '' : '<div class="auth-secure"><svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 018 0v3"/></svg> Protected by 2-factor authentication</div><p class="auth-help cred">Forgot your password? Ask another admin to set a new one.</p>'}
+        ${needsSetup ? '' : '<div class="auth-secure"><svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 018 0v3"/></svg> Protected by 2-factor authentication</div><p class="auth-help cred">' + (canReset ? '<button type="button" class="ghost" id="auth-forgot">Forgot your password?</button>' : 'Forgot your password? Ask another admin to set a new one.') + '</p>'}
       </form>
     </section>
   </div>`;
-  const authForm = $('#auth-form'), eye = $('.auth-eye'), goBtn = $('#auth-go'), goText = goBtn.textContent;
-  eye.addEventListener('click', () => {
-    const show = authForm.password.type === 'password';
-    authForm.password.type = show ? 'text' : 'password';
-    eye.innerHTML = show ? ICONS.eyeoff : ICONS.eye;
-    eye.setAttribute('aria-pressed', String(show)); eye.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
-  });
+  if (link !== null && !needsSetup) return resetStep(link);
+  const authForm = $('#auth-form'), goBtn = $('#auth-go'), goText = goBtn.textContent;
+  wireEye(authForm);
+  if ($('#auth-forgot')) $('#auth-forgot').addEventListener('click', () => forgotStep(authForm.username.value));
   // The code is its own step: the name and password make room for it.
   const codeStep = on => {
     authForm.classList.toggle('code-step', on); $('#code-field').hidden = !on; $('#code-user').textContent = authForm.username.value; $('#auth-error').textContent = '';
@@ -340,6 +339,51 @@ async function renderLogin() {
     } catch (err) { $('#auth-error').textContent = err.message; if (authForm.classList.contains('code-step')) authForm.code.select(); }
     finally { goBtn.disabled = false; goBtn.classList.remove('busy'); }
   });
+}
+
+function wireEye(form) {
+  const eye = $('.auth-eye', form), input = $('input', eye.parentElement);
+  eye.addEventListener('click', () => {
+    const show = input.type === 'password';
+    input.type = show ? 'text' : 'password';
+    eye.innerHTML = show ? ICONS.eyeoff : ICONS.eye;
+    eye.setAttribute('aria-pressed', String(show)); eye.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+  });
+}
+/** Swaps the sign-in form for another step. `send` runs on submit; its errors show in the form. */
+function authStep(title, sub, body, button, send) {
+  const form = document.createElement('form'); form.className = 'auth-form';
+  form.innerHTML = `<div class="auth-top"><span class="mk">${$('.auth-side .mk').innerHTML}</span><div><b>${title}</b><small>${sub}</small></div></div>${body}
+    <p class="error" role="alert"></p>${button ? `<button class="primary" style="width:100%;justify-content:center">${button}</button>` : ''}
+    <button type="button" class="ghost auth-alt">Back to sign in</button>`;
+  $('.auth-form').replaceWith(form);
+  $('.auth-alt', form).addEventListener('click', renderLogin);
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+    const b = $('.primary', form); if (!b || b.disabled) return;
+    b.disabled = true; $('.error', form).textContent = '';
+    try { await send(form); } catch (err) { $('.error', form).textContent = err.message; }
+    b.disabled = false;
+  });
+  const first = $('input:not([hidden])', form); if (first) first.focus();
+  return form;
+}
+function forgotStep(name = '') {
+  authStep('Forgot your password?', 'We email you a link to choose a new one', `<label class="field"><span>Username or work email</span><span class="auth-in">${ICONS.user}<input name="username" value="${esc(name)}" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="send" required></span></label>`, 'Send the link', async form => {
+    const r = await api('/api/auth/forgot', { method: 'POST', body: { username: form.username.value } });
+    authStep('Check your email', 'The link works once', `<p class="auth-note">If <b>${esc(form.username.value.trim())}</b> has an account with a work email, a link is on its way. It works for ${Number(r.minutes)} minutes.</p><p class="auth-note muted">Nothing after a few minutes? Look in the spam folder, or ask another admin to set a new password.</p>`);
+  });
+}
+async function resetStep(token) {
+  let who;
+  try { who = (await api('/api/auth/reset/check', { method: 'POST', body: { token } })).username; }
+  catch (err) { authStep('This link does not work', 'Links work once, for a short time', `<p class="auth-note">${esc(err.message)}</p>`, 'Ask for a new link', async () => forgotStep()); return; }
+  const form = authStep('Choose a new password', `For the account ${esc(who)}`, `<input name="username" value="${esc(who)}" autocomplete="username" hidden readonly>
+    <label class="field"><span>New password</span><span class="auth-in">${ICONS.lock}<input name="password" type="password" autocomplete="new-password" minlength="10" enterkeyhint="go" required><button type="button" class="auth-eye" aria-label="Show password" aria-pressed="false">${ICONS.eye}</button></span><small>At least 10 characters. Every device that is signed in now will be signed out.</small></label>`, 'Save the new password', async f => {
+    await api('/api/auth/reset', { method: 'POST', body: { token, newPassword: f.password.value } });
+    await renderLogin(); $('#auth-form').username.value = who; $('#auth-form').password.focus(); toast('Password saved. Sign in with the new one.');
+  });
+  wireEye(form);
 }
 
 // ---------- shared layout pieces ----------
@@ -448,6 +492,7 @@ function renderOffline() {
   window.addEventListener('online', again);
 }
 async function boot() {
+  if (location.hash.startsWith('#/reset')) return renderLogin();
   try {
     const me = await api('/api/auth/me');
     setMe(me);
@@ -835,6 +880,7 @@ document.addEventListener('input', e => { if (/^#\/(policies|access)\/./.test(lo
 const routes = [];
 const on = (pattern, fn) => routes.push([new RegExp('^' + pattern + '$'), fn]);
 async function route() {
+  if (location.hash.startsWith('#/reset?')) { stopLive(); state.me = null; renderLogin(); return; }
   if (!state.me) return;
   clearInterval(state.refreshTimer);
   state.liveRefresh = null; state.liveFilter = null;
@@ -3462,6 +3508,7 @@ on('/settings', async (view, params) => {
       <div class="panel" data-sec="account"><h2>Your account</h2>
         <dl class="kv"><dt>Signed in as</dt><dd>${esc(state.me.username)} (${esc(state.me.planName)})</dd>
           <dt>Two-factor sign-in</dt><dd>${state.me.twoFactor ? '<span class="badge ok">On</span> <button class="small" id="tfa-off">Turn off</button>' : '<span class="badge warn">Off</span> <button class="small primary" id="tfa-on">Set up</button>'}</dd></dl>
+        ${window.IS_DEMO ? "" : adminOnly(`<p class="${s.passwordResetMissing ? 'notice' : 'muted'}">${{ email: 'Password reset by email is off. Set up the <a href="#/settings?s=email">email server</a> first.', url: 'Password reset by email is off. Fill in the Public server URL under <a href="#/settings?s=org">Organization</a> first.' }[s.passwordResetMissing] || (state.me.email ? 'Password reset links go to <b>' + esc(state.me.email) + '</b>.' : 'Your account has no email address, so you cannot get a password reset link. Add one in <a href="#/access">Users and access</a>.')}</p>`)}
         <h3>Change password</h3><form id="pwf">
         <label class="field"><span>Current password</span><input type="password" name="currentPassword" autocomplete="current-password" required></label>
         <label class="field"><span>New password</span><input type="password" name="newPassword" autocomplete="new-password" minlength="10" required></label>
@@ -3758,7 +3805,7 @@ on('/access/user/(new|\\d+)', async (view, params, id) => {
       ${formStep(1, 'Account', isNew ? 'The name and password this person signs in with.' : 'Name, email and password.', `<div class="grid ${isNew ? 'cols-2' : 'cols-3'}">
         ${isNew ? '<label class="field"><span>Username</span><input name="username" required minlength="3" autocomplete="off"><small>At least 3 characters.</small></label>' : ''}
         <label class="field"><span>Display name</span><input name="displayName" value="${esc(u.displayName || '')}"><small>Shown in the console and the audit log.</small></label>
-        <label class="field"><span>Work email</span><input name="email" type="email" value="${esc(u.email || '')}"><small>Used to match Microsoft sign-in.</small></label>
+        <label class="field"><span>Work email</span><input name="email" type="email" value="${esc(u.email || '')}"><small>Password reset links go here. Also used to match Microsoft sign-in.</small></label>
         <label class="field"><span>${isNew ? 'Temporary password' : 'New password'}</span><input name="password" type="text" minlength="10" ${isNew ? 'required' : 'placeholder="Leave empty to keep"'} autocomplete="off"><small>At least 10 characters.</small></label></div>`)}
       ${formStep(2, 'Access plan', me ? 'You cannot change your own access. Another admin can.' : 'Choose the plan closest to this person’s job.', `<div class="plan-pick" role="radiogroup" aria-label="Access plan">${[...acc.builtIn, ...acc.plans].map(p =>
         `<label><input type="radio" name="plan" value="${p.role || p.id}" ${me ? 'disabled' : ''}><span class="pick"><b>${esc(p.name)}</b><small>${esc(p.description || 'No description.')}</small><em>${p.permissions.length} of ${cat.length} permissions</em></span></label>`).join('')}</div>`)}
