@@ -14,9 +14,9 @@ public static class PoliciesApi
     public static PolicySettings Parse(Policy p) =>
         JsonSerializer.Deserialize<PolicySettings>(p.SettingsJson, Json) ?? new PolicySettings();
 
-    static object ToDto(Policy p, int deviceCount) => new
+    static object ToDto(Policy p, int deviceCount, Func<PolicySettings, PolicySettings>? hide = null) => new
     {
-        p.Id, p.Name, p.Description, p.Version, p.IsDefault, p.UpdatedAt, Settings = Parse(p), DeviceCount = deviceCount
+        p.Id, p.Name, p.Description, p.Version, p.IsDefault, p.UpdatedAt, Settings = hide == null ? Parse(p) : hide(Parse(p)), DeviceCount = deviceCount
     };
 
     static string? Validate(PolicyRequest req)
@@ -43,20 +43,29 @@ public static class PoliciesApi
     {
         var g = app.MapGroup("/api/policies").RequireAuthorization();
 
-        g.MapGet("/", async (MdmDb db) =>
+        // Wi-Fi passwords and the app PIN are for people who may edit policies. Everyone else sees only that one is set.
+        static PolicySettings Hide(PolicySettings s, System.Security.Claims.ClaimsPrincipal user)
+        {
+            if (user.Can(Permissions.PoliciesManage)) return s;
+            if (!string.IsNullOrEmpty(s.AgentPasscode)) s.AgentPasscode = "••••••";
+            foreach (var w in s.WifiNetworks) if (!string.IsNullOrEmpty(w.Password)) w.Password = "••••••";
+            return s;
+        }
+
+        g.MapGet("/", async (MdmDb db, System.Security.Claims.ClaimsPrincipal user) =>
         {
             var counts = await db.Devices.Where(d => d.PolicyId != null && d.Status == DeviceStatus.Active)
                 .GroupBy(d => d.PolicyId).Select(x => new { x.Key, Count = x.Count() }).ToDictionaryAsync(x => x.Key!.Value, x => x.Count);
-            return (await db.Policies.OrderBy(p => p.Name).ToListAsync()).Select(p => ToDto(p, counts.GetValueOrDefault(p.Id)));
+            return (await db.Policies.OrderBy(p => p.Name).ToListAsync()).Select(p => ToDto(p, counts.GetValueOrDefault(p.Id), s => Hide(s, user)));
         }).RequireAuthorization(Permissions.Policies);
 
         g.MapGet("/defaults", () => new PolicySettings()).RequireAuthorization(Permissions.Policies);
 
-        g.MapGet("/{id:int}", async (int id, MdmDb db) =>
+        g.MapGet("/{id:int}", async (int id, MdmDb db, System.Security.Claims.ClaimsPrincipal user) =>
         {
             var p = await db.Policies.FindAsync(id);
             if (p == null) return Results.NotFound();
-            return Results.Ok(ToDto(p, await db.Devices.CountAsync(d => d.PolicyId == id)));
+            return Results.Ok(ToDto(p, await db.Devices.CountAsync(d => d.PolicyId == id), s => Hide(s, user)));
         }).RequireAuthorization(Permissions.Policies);
 
         g.MapPost("/", async (PolicyRequest req, MdmDb db, Audit audit, System.Security.Claims.ClaimsPrincipal user) =>
@@ -126,10 +135,10 @@ public static class PoliciesApi
         }).RequireAuthorization(Permissions.Policies);
 
         // The full settings of one saved version, for viewing or comparing.
-        g.MapGet("/{id:int}/versions/{version:int}", async (int id, int version, MdmDb db) =>
+        g.MapGet("/{id:int}/versions/{version:int}", async (int id, int version, MdmDb db, System.Security.Claims.ClaimsPrincipal user) =>
         {
             var v = await db.PolicyVersions.FirstOrDefaultAsync(x => x.PolicyId == id && x.Version == version);
-            return v == null ? Results.NotFound() : Results.Ok(new { v.Version, v.Name, v.At, v.ChangedBy, Settings = JsonSerializer.Deserialize<PolicySettings>(v.SettingsJson, Json) });
+            return v == null ? Results.NotFound() : Results.Ok(new { v.Version, v.Name, v.At, v.ChangedBy, Settings = Hide(JsonSerializer.Deserialize<PolicySettings>(v.SettingsJson, Json) ?? new(), user) });
         }).RequireAuthorization(Permissions.Policies);
 
         // Restore an older version: writes its settings back as a new current version.

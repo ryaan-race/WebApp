@@ -99,7 +99,17 @@ NEED="$(grep -A1 '"Microsoft.AspNetCore.App"' "$TMP/app/MdmServer.runtimeconfig.
 [[ -n "$NEED" ]] || { echo "Can't tell which .NET runtime this build needs. Aborting, nothing changed."; exit 1; }
 have_runtime() { /usr/local/bin/dotnet --list-runtimes 2>/dev/null | grep "^Microsoft.AspNetCore.App ${NEED//./\\.}\." >/dev/null; }
 if have_runtime; then
-  echo "    ASP.NET Core $NEED is already installed."
+  echo "    ASP.NET Core $NEED is already installed. Checking for its latest security fixes..."
+  # Never a reason to stop the upgrade: the installed version works.
+  [[ -f "$DOTNET/dotnet" ]] && cp -p "$DOTNET/dotnet" "$TMP/dotnet.good" && cp -p "$DOTNET/dotnet" "$DOTNET/dotnet.new" && mv -f "$DOTNET/dotnet.new" "$DOTNET/dotnet" || true
+  if curl -fsSL https://dot.net/v1/dotnet-install.sh -o "$TMP/dotnet-install.sh" \
+    && bash "$TMP/dotnet-install.sh" --channel "$NEED" --runtime aspnetcore --install-dir "$DOTNET" </dev/null >"$TMP/dotnet.log" 2>&1 \
+    && have_runtime; then
+    echo "    now using $(/usr/local/bin/dotnet --list-runtimes | grep "^Microsoft.AspNetCore.App ${NEED//./\\.}\." | tail -1 | cut -d' ' -f1,2)."
+  else
+    if [[ -f "$TMP/dotnet.good" ]]; then cp -p "$TMP/dotnet.good" "$DOTNET/dotnet.new" && mv -f "$DOTNET/dotnet.new" "$DOTNET/dotnet" || true; fi
+    echo "    could not check for a newer runtime. Going on with the installed one."
+  fi
 else
   echo "    installing ASP.NET Core $NEED next to the current runtime..."
   # The running service holds $DOTNET/dotnet open, and Linux refuses to overwrite a running
@@ -149,6 +159,18 @@ done
 if [[ "$ok" -ne 1 ]]; then rollback; fi
 systemctl is-active --quiet mdm || rollback
 echo "    healthy."
+
+# Let the app check the size of an upload before the web server stores it.
+SITE=/etc/nginx/sites-available/mdm
+if [[ -f "$SITE" ]] && ! grep -q proxy_request_buffering "$SITE" && grep -q client_max_body_size "$SITE"; then
+  cp -p "$SITE" "$SITE.before-upgrade"
+  sed -i '0,/client_max_body_size[^;]*;/s//&\n    proxy_request_buffering off;/' "$SITE"
+  if nginx -t >/dev/null 2>&1 && systemctl reload nginx; then
+    echo "    web server setting updated (uploads are checked before they are saved)."
+  else
+    cp -p "$SITE.before-upgrade" "$SITE"; echo "    web server setting not changed (its check failed)."
+  fi
+fi
 
 echo "==> [7/7] Prune old snapshots (keep newest $KEEP)"
 ls -1dt "$RELEASES"/*/ 2>/dev/null | tail -n +$((KEEP + 1)) | xargs -r rm -rf

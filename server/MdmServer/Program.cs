@@ -108,11 +108,11 @@ auth.AddCookie(o =>
                 return;
             }
             // Signed-in-devices: a cookie bound to a session is rejected once that session is signed out.
-            // Cookies issued before this feature carry no session id and keep working until they expire.
-            if (ctx.Principal?.FindFirstValue(AuthApi.SessionClaim) is { } sidStr && Guid.TryParse(sidStr, out var sid))
+            // Every session ends after 30 days, even one in daily use, so a stolen cookie does not live forever.
             {
+                _ = Guid.TryParse(ctx.Principal?.FindFirstValue(AuthApi.SessionClaim), out var sid);
                 var session = await db.UserSessions.FirstOrDefaultAsync(s => s.Id == sid);
-                if (session == null || session.RevokedAt != null)
+                if (session == null || session.RevokedAt != null || session.CreatedAt < DateTime.UtcNow.AddDays(-30))
                 {
                     ctx.RejectPrincipal();
                     await ctx.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
@@ -180,6 +180,10 @@ builder.Services.AddRateLimiter(o =>
     o.AddPolicy("screen", ctx => RateLimitPartition.GetFixedWindowLimiter(
         ctx.Request.Headers.Authorization.ToString() is { Length: > 0 } a ? a : ctx.Connection.RemoteIpAddress?.ToString() ?? "x",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 90, Window = TimeSpan.FromMinutes(1) }));
+    // SOS always sends an alert, by email too. Six a minute never stops a real call for help, but stops a flood.
+    o.AddPolicy("sos", ctx => RateLimitPartition.GetFixedWindowLimiter(
+        ctx.Request.Headers.Authorization.ToString() is { Length: > 0 } a ? a : ctx.Connection.RemoteIpAddress?.ToString() ?? "x",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 6, Window = TimeSpan.FromMinutes(1) }));
     // Public self-service portal: the code is a bearer secret, so throttle guessing by IP. The open page also
     // refreshes itself (up to 15 a minute), and an office shares one IP. Guessing stays hopeless at this rate:
     // there are 32^8 (about 10^12) codes.
@@ -272,6 +276,19 @@ app.Use(async (ctx, next) =>
     h["Cross-Origin-Opener-Policy"] = "same-origin";
     if (ctx.Request.IsHttps)
         h["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains";
+    await next();
+});
+
+// Changes may only come from our own pages. SameSite cookies already stop other websites; this also stops other
+// sites under the same domain name (for example a hacked company website). Phones and API clients do not send this header.
+app.Use(async (ctx, next) =>
+{
+    if (ctx.Request.Path.StartsWithSegments("/api") && !HttpMethods.IsGet(ctx.Request.Method) && !HttpMethods.IsHead(ctx.Request.Method)
+        && ctx.Request.Headers["Sec-Fetch-Site"].ToString() is ("cross-site" or "same-site"))
+    {
+        ctx.Response.StatusCode = 403;
+        return;
+    }
     await next();
 });
 

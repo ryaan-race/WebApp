@@ -47,16 +47,19 @@ public static class Totp
     }
 
     /// <summary>Accepts the current code and one step either side, to allow for clock drift.</summary>
-    public static bool Verify(string secret, string? code)
+    public static bool Verify(string secret, string? code) => Match(secret, code) != null;
+
+    /// <summary>The time step a code belongs to, or null when it is wrong.</summary>
+    public static long? Match(string secret, string? code)
     {
-        if (string.IsNullOrWhiteSpace(code)) return false;
+        if (string.IsNullOrWhiteSpace(code)) return null;
         code = code.Replace(" ", "").Trim();
         var key = Decode(secret);
         var step = DateTimeOffset.UtcNow.ToUnixTimeSeconds() / 30;
         for (var i = -1; i <= 1; i++)
             if (CryptographicOperations.FixedTimeEquals(System.Text.Encoding.ASCII.GetBytes(Code(key, step + i)), System.Text.Encoding.ASCII.GetBytes(code)))
-                return true;
-        return false;
+                return step + i;
+        return null;
     }
 
     public static string Uri(string issuer, string account, string secret) =>

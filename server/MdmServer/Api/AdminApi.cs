@@ -92,7 +92,7 @@ public static class AdminApi
         {
             var username = (req.Username ?? "").Trim().ToLowerInvariant();
             if (username.Length < 3) return Results.BadRequest(new { error = "Username must be at least 3 characters." });
-            if (!AuthApi.IsStrongPassword(req.Password)) return Results.BadRequest(new { error = "Password must be at least 10 characters." });
+            if (SignInGuard.PasswordProblem(req.Password, username) is { } weak) return Results.BadRequest(new { error = weak });
             if (await db.Users.AnyAsync(u => u.Username == username)) return Results.Conflict(new { error = "That username is taken." });
             if (Emails.Error(req.Email) is { } mailError) return Results.BadRequest(new { error = mailError });
             var u = new AdminUser
@@ -115,8 +115,8 @@ public static class AdminApi
             if (u == null) return Results.NotFound();
             if (u.Username == me.UserName() && (req.Role != Roles.Admin || req.AccessPlanId != null || req.Disabled || CleanGroups(req.AllowedGroups) != null))
                 return Results.BadRequest(new { error = "You cannot remove your own admin rights." });
-            if (!string.IsNullOrEmpty(req.NewPassword) && !AuthApi.IsStrongPassword(req.NewPassword))
-                return Results.BadRequest(new { error = "Password must be at least 10 characters." });
+            if (!string.IsNullOrEmpty(req.NewPassword) && SignInGuard.PasswordProblem(req.NewPassword, u.Username) is { } weak)
+                return Results.BadRequest(new { error = weak });
             if (Emails.Error(req.Email) is { } mailError) return Results.BadRequest(new { error = mailError });
             u.DisplayName = string.IsNullOrWhiteSpace(req.DisplayName) ? u.DisplayName : req.DisplayName.Trim();
             if (await SetAccess(u, db, req.Role, req.AccessPlanId, req.Allow, req.Block, req.AllowedGroups, req.Disabled) is { } error)
@@ -473,6 +473,16 @@ public static class AdminApi
             if (file == null || file.Length == 0) return Results.BadRequest(new { error = "Choose the agent APK file." });
             var tmp = paths.AgentApk + ".upload";
             await using (var fs = File.Create(tmp)) await file.CopyToAsync(fs);
+            // Phones only accept updates signed with the same key, and new phones must never get someone else's app.
+            var signer = ApkSignature.SignatureChecksum(tmp);
+            var known = await s.Get(SettingKeys.AgentApkSignatureChecksum);
+            if (signer == null || (known != null && signer != known))
+            {
+                File.Delete(tmp);
+                audit.Log("agent.upload_refused", AgentInfo.PackageName, signer == null ? "not a signed app file" : "signed with a different key");
+                await db.SaveChangesAsync();
+                return Results.BadRequest(new { error = signer == null ? "That file is not a signed Android app (.apk)." : "This app is signed with a different key than the one your phones use, so it was not saved." });
+            }
             byte[] hash;
             await using (var fs = File.OpenRead(tmp)) hash = await SHA256.HashDataAsync(fs);
             File.Move(tmp, paths.AgentApk, overwrite: true);
