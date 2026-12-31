@@ -164,6 +164,9 @@ builder.Services.AddRateLimiter(o =>
     o.AddPolicy("login", ctx => RateLimitPartition.GetFixedWindowLimiter(
         ctx.Connection.RemoteIpAddress?.ToString() ?? "x",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(5) }));
+    o.AddPolicy("demo-login", ctx => RateLimitPartition.GetFixedWindowLimiter(
+        ctx.Connection.RemoteIpAddress?.ToString() ?? "x",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(5) }));
     o.AddPolicy("agent", ctx => RateLimitPartition.GetFixedWindowLimiter(
         ctx.Request.Headers.Authorization.ToString() is { Length: > 0 } a ? a : ctx.Connection.RemoteIpAddress?.ToString() ?? "x",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(1) }));
@@ -279,18 +282,13 @@ app.MapGet("/portal", async ctx =>
     await ctx.Response.SendFileAsync(Path.Combine(app.Environment.WebRootPath, "portal.html"));
 });
 
-// Client demo: the console on made-up data, answered inside the visitor's browser (js/demo.js). It never calls the API.
-app.MapGet("/demo", async ctx =>
-{
-    ctx.Response.ContentType = "text/html";
-    await ctx.Response.SendFileAsync(Path.Combine(app.Environment.WebRootPath, "demo.html"));
-});
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapGet("/api/health", () => new { status = "ok", time = DateTime.UtcNow });
 AuthApi.Map(app);
+DemoApi.Map(app);
 DevicesApi.Map(app);
 PoliciesApi.Map(app);
 AppsApi.Map(app);

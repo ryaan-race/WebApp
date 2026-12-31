@@ -223,6 +223,47 @@ public static class DevicesApi
             };
         });
 
+        // The charts on the overview. Days are counted in the viewer's own time zone (minutes ahead of UTC).
+        g.MapGet("/dashboard/trends", async (MdmDb db, ClaimsPrincipal user, int? offset) =>
+        {
+            const int span = 14;
+            var shift = TimeSpan.FromMinutes(Math.Clamp(offset ?? 0, -720, 840));
+            var today = (DateTime.UtcNow + shift).Date;
+            var from = DateTime.SpecifyKind(today.AddDays(1 - span) - shift, DateTimeKind.Utc);
+            var devices = await db.Devices.Filter(user).Include(d => d.Policy).Where(d => d.Status == DeviceStatus.Active).ToListAsync();
+            var ids = devices.Select(d => d.Id).ToHashSet();
+            var scoped = Scope.Groups(user) != null;
+            var alerts = !user.Can(Permissions.Alerts) ? []
+                : (await db.Alerts.Where(a => a.At >= from).Select(a => new { a.At, a.Severity, a.DeviceId }).ToListAsync())
+                    .Where(a => !scoped || (a.DeviceId != null && ids.Contains(a.DeviceId.Value))).ToList();
+            var commands = (await db.Commands.Where(c => c.CreatedAt >= from).Select(c => new { c.CreatedAt, c.Status, c.DeviceId }).ToListAsync())
+                .Where(c => ids.Contains(c.DeviceId)).ToList();
+            var alertDays = alerts.ToLookup(a => (a.At + shift).Date);
+            var commandDays = commands.ToLookup(c => (c.CreatedAt + shift).Date);
+
+            // Each step counts only phones that passed the one before, so the numbers can only go down.
+            var violating = await Violating(db);
+            var dayAgo = DateTime.UtcNow.AddHours(-24);
+            var seen = devices.Where(d => d.LastSeenAt > dayAgo).ToList();
+            var current = seen.Where(d => d.Policy == null || d.AppliedPolicyVersion == d.Policy.Version).ToList();
+            var compliant = current.Where(d => IsCompliant(d, violating)).ToList();
+            var clear = compliant.Count(d => !d.LostMode && d.IsRooted != true && !(d.BatteryLevel is < 20 && d.Charging != true) && !(d.StorageTotal > 0 && d.StorageFree * 10 < d.StorageTotal));
+            return new
+            {
+                flow = new { managed = devices.Count, seen = seen.Count, policy = current.Count, compliant = compliant.Count, clear },
+                days = Enumerable.Range(0, span).Select(i => today.AddDays(1 - span + i)).Select(day => new
+                {
+                    day = day.ToString("yyyy-MM-dd"),
+                    critical = alertDays[day].Count(a => a.Severity == "critical"),
+                    warning = alertDays[day].Count(a => a.Severity == "warning"),
+                    info = alertDays[day].Count(a => a.Severity is not ("critical" or "warning")),
+                    done = commandDays[day].Count(c => c.Status == CommandStatus.Succeeded),
+                    waiting = commandDays[day].Count(c => c.Status is CommandStatus.Pending or CommandStatus.Sent),
+                    failed = commandDays[day].Count(c => c.Status is CommandStatus.Failed)
+                })
+            };
+        });
+
         g.MapGet("/devices", async (MdmDb db, ClaimsPrincipal user, string? search, string? status, string? group, string? tag) =>
         {
             var q = db.Devices.Filter(user).Include(d => d.Policy).AsQueryable();

@@ -1,9 +1,10 @@
 /* Client demo (/demo): the real console, running on made-up data inside this browser tab.
  * It is loaded before app.js and answers every /api call itself, so a visitor can press anything:
  * nothing reaches the real server, no real phone is touched, and a reload starts again from the beginning.
- * Sample data: demo-data.json (a fictional company). Look: demo.css. */
+ * Sample data: data.json (a fictional company). Look: demo.css. A demo login is needed: see Api/DemoApi.cs. */
 'use strict';
 (function () {
+  window.IS_DEMO = true;
   const realFetch = window.fetch.bind(window);
   const clone = v => v === undefined ? undefined : JSON.parse(JSON.stringify(v));
   const now = () => new Date().toISOString();
@@ -27,7 +28,7 @@
     walk(data);
     return data;
   }
-  const ready = realFetch('/js/demo-data.json').then(r => r.json()).then(d => { S = shift(d); });
+  const ready = realFetch('/demo/data.json').then(r => r.json()).then(d => { S = shift(d); });
 
   // ---------- live updates ----------
   const streams = new Set();
@@ -116,6 +117,16 @@
       recentActivity: S.get.audit.slice(0, 10), recentAlerts: open.slice(0, 5)
     };
   };
+  const localDay = t => { const d = new Date(t); return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-'); };
+  /** Two weeks for the charts: made-up earlier days, plus everything the visitor does today. */
+  function trends() {
+    const wave = [3, 5, 2, 4, 6, 1, 2, 4, 7, 3, 5, 2, 3], cmds = S.devices.flatMap(d => S.per[d.id].commands), today = localDay(Date.now());
+    const days = wave.map((n, i) => ({ day: localDay(Date.now() - (13 - i) * 864e5), critical: i % 5 === 1 ? 1 : 0, warning: Math.ceil(n / 2), info: Math.floor(n / 2) + i % 2, done: n * 3 + i % 4, waiting: 0, failed: i % 6 === 4 ? 2 : 0 }));
+    const al = S.get.alerts.filter(a => localDay(a.at) === today), cs = cmds.filter(c => localDay(c.createdAt) === today), st = (...s) => cs.filter(c => s.includes(c.status)).length;
+    days.push({ day: today, critical: al.filter(a => a.severity === 'critical').length, warning: al.filter(a => a.severity === 'warning').length, info: al.filter(a => a.severity === 'info').length, done: st('Succeeded'), waiting: st('Pending', 'Sent'), failed: st('Failed') });
+    const all = active(), seen = all.filter(d => Date.now() - new Date(d.lastSeenAt) < 864e5), pol = seen.filter(d => d.appliedPolicyVersion === d.policyVersion), ok = pol.filter(d => d.compliant);
+    return { flow: { managed: all.length, seen: seen.length, policy: pol.length, compliant: ok.length, clear: ok.filter(d => !d.lostMode && !d.isRooted && !(d.batteryLevel < 20 && !d.charging) && d.storageFree / d.storageTotal >= .1).length }, days };
+  }
   const report = () => {
     const ds = active();
     return { total: ds.length, online: ds.filter(d => d.online).length, compliant: ds.filter(d => d.compliant).length, nonCompliant: ds.filter(d => !d.compliant).length, rooted: ds.filter(d => d.isRooted).length, lost: ds.filter(d => d.lostMode).length,
@@ -213,12 +224,13 @@
   function answer(method, path, q, body) {
     const p = path.replace(/^\/api\//, '').replace(/\/$/, ''), get = method === 'GET';
     let m;
-    if (p === 'auth/logout') { setTimeout(() => location.replace('/demo'), 50); return {}; }
+    if (p === 'auth/logout') { realFetch('/api/demo/logout', { method: 'POST' }).finally(() => location.replace('/demo')); return {}; }
     if (p === 'auth/setup-status') return S.setup;
     if (p === 'auth/me') return { ...S.get['auth/me'], organizationName: S.get.settings.organizationName };
     if (p === 'auth/login') return S.get['auth/me'].user;
     if (/^auth\/(2fa|password)/.test(p)) off('Changing the sign-in');
     if (p === 'dashboard/summary') return summary();
+    if (p === 'dashboard/trends') return trends();
     if (p === 'reports/summary') return report();
     if (p === 'devices' && get) {
       const t = (q.get('search') || '').toLowerCase(), g = q.get('group'), st = q.get('status'), tag = q.get('tag');
@@ -407,7 +419,7 @@
 
   function controls() {
     root = document.createElement('div'); root.id = 'demo-root';
-    root.innerHTML = `<div class="demo-bar" role="region" aria-label="Demo controls"><span class="db-tag">Demo</span><span class="db-txt">Sample data. Nothing you do here is saved.</span>
+    root.innerHTML = `<div class="demo-bar" role="region" aria-label="Demo controls"><span class="db-tag">Demo</span><span class="db-left"></span><span class="db-txt">Sample data. Nothing you do here is saved.</span>
         <button type="button" data-d="guide" aria-expanded="false">${svg('guide')}Guide</button><button type="button" data-d="phone" aria-expanded="false">${svg('phone')}Phone</button><button type="button" class="db-next" data-step="0" hidden>Next${svg('go')}</button></div>
       <section class="demo-guide" aria-label="Demo guide" hidden><header><div><b>What would you like to see?</b><small>Pick any one. The console opens it for you.</small></div><button type="button" class="dx" data-d="guide-x" aria-label="Close guide">${svg('close')}</button></header><div class="dg-list"></div>
         <p class="dg-note">Prime Shield never reads messages, calls or photos, and nobody can watch a screen unless the phone's user agrees.</p></section>
@@ -449,6 +461,18 @@
     active().filter(d => d.online).forEach(d => { d.lastSeenAt = now(); if (Math.random() < .15) d.batteryLevel = Math.max(5, Math.min(100, d.batteryLevel + (d.charging ? 1 : -1))); });
     emit('device', {});
   }, 30000);
+
+  // The login has an end time. The server decides; this only shows it, and closes the page when it is over.
+  let ends;
+  const session = async () => {
+    let r; try { r = await realFetch('/api/demo/session', { cache: 'no-store' }); } catch { return; }
+    if (r.status === 401) return location.replace('/demo?ended');
+    if (r.ok) ends = (await r.json()).expiresAt;
+    const left = ends ? Math.round((new Date(ends) - Date.now()) / 6e4) : null, t = root && el('.db-left');
+    if (t && left !== null) t.textContent = left < 60 ? `${Math.max(1, left)} min left` : left < 2880 ? `${Math.round(left / 60)} h left` : `${Math.round(left / 1440)} days left`;
+  };
+  setInterval(session, 60000);
+  ready.then(() => setTimeout(session, 0));
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => ready.then(controls)); else ready.then(controls);
 })();

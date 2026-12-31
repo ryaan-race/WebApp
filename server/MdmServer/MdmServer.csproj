@@ -19,6 +19,13 @@
     <PackageReference Include="QRCoder" Version="1.10.0" />
   </ItemGroup>
 
+  <!-- The client demo needs a login, so it is not in wwwroot (see Api/DemoApi.cs). -->
+  <ItemGroup>
+    <Content Remove="Demo\**" />
+    <None Remove="Demo\**" />
+    <Content Include="Demo\**" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
   <!-- Deploy scripts + DR guide bundled into the app so a backup package can be fully self-contained. -->
   <ItemGroup>
     <EmbeddedResource Include="..\..\deploy\deploy-from-backup.sh" LogicalName="deploy.deploy-from-backup.sh" />
