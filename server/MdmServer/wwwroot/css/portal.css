@@ -157,8 +157,15 @@ img.p-mark { object-fit: contain; background: #fff; }
   .p-help .btn { flex: 1; }
   .p-dialog { width: 100%; max-width: 100%; margin: auto 0 0; border-radius: 20px 20px 0 0; padding: 22px 18px max(18px, env(safe-area-inset-bottom)); }
 }
+/* On a phone the company name keeps its room: Sign out is an icon and the name stays on one line. */
+@media (max-width: 560px) {
+  .p-bar { gap: 8px; padding: 8px 14px; }
+  .p-brand { flex: 1; gap: 10px; } .p-brand b, .p-brand small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .p-tools { gap: 6px; } .p-lang { font-size: 16px; padding: 0 6px; max-width: 92px; }
+  #signout { flex: none; width: 44px; min-width: 44px; padding: 0; justify-content: center; } #signout span { display: none; }
+  .p-dev { display: grid; grid-template-columns: auto minmax(0, 1fr); } .p-dev-ico { align-self: start; } .p-pill { grid-column: 2; justify-self: start; margin-top: -4px; } .p-facts { grid-column: 1 / -1; }
+}
 @media (max-width: 374px) {
-  #signout span { display: none; }
   .p-dev-ico { width: 44px; height: 44px; }
   .p-bat { width: 44px; }
 }

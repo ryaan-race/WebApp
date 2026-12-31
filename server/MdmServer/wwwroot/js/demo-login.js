@@ -1,7 +1,11 @@
 /* Sign-in for the client demo. The demo itself is only sent after this succeeds: see Api/DemoApi.cs. */
 'use strict';
 (function () {
-  const form = document.getElementById('dl'), error = document.getElementById('dl-error'), button = form.querySelector('button');
+  const form = document.getElementById('dl'), error = document.getElementById('dl-error'), button = form.querySelector('.primary'), eye = document.getElementById('dl-eye');
+  eye.addEventListener('click', () => {
+    const show = form.password.type === 'password';
+    form.password.type = show ? 'text' : 'password'; eye.setAttribute('aria-pressed', String(show)); eye.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+  });
   if (location.search === '?ended') { error.textContent = 'Your demo has ended. Sign in again, or ask your contact for more time.'; history.replaceState(null, '', '/demo'); }
   form.addEventListener('submit', async e => {
     e.preventDefault(); button.disabled = true; error.textContent = '';

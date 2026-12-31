@@ -3,6 +3,7 @@
 const icon = p => `<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
 const ICONS = {
   phone: icon('<rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M10 18h4"/>'),
+  shield: icon('<path d="M12 3l8 3v6c0 4.500-3.400 8.300-8 9-4.600-.700-8-4.500-8-9V6z"/><path d="M9 12l2 2 4-4"/>'),
   ring: icon('<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/>'),
   pin: icon('<path d="M12 21s-7-6-7-11a7 7 0 0 1 14 0c0 5-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/>'),
   lock: icon('<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>'),
@@ -103,7 +104,7 @@ async function loadBrand() {
     document.documentElement.style.setProperty('--accent', b.accent);
     document.documentElement.style.setProperty('--accent-soft', b.accent + '1f');
   }
-  const mark = b.hasLogo ? `<img class="p-mark" src="/brand/logo?v=${encodeURIComponent(b.logoVersion || '')}" alt="">` : `<span class="p-mark">${ICONS.phone}</span>`;
+  const mark = b.hasLogo ? `<img class="p-mark" src="/brand/logo?v=${encodeURIComponent(b.logoVersion || '')}" alt="">` : `<span class="p-mark">${ICONS.shield}</span>`;
   $('#brand').innerHTML = `${mark}<div><b>${esc(b.name?.trim() || b.organizationName || 'Prime Shield')}</b><small>${esc(t('brand.sub'))}</small></div>`;
 }
 
