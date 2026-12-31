@@ -897,7 +897,7 @@ function loadFailed(view, message) {
 }
 async function route() {
   if (location.hash.startsWith('#/reset?')) { stopLive(); state.me = null; renderLogin(); return; }
-  if (!state.me) return;
+  if (!state.me || !$('#back-btn')) return; // the start-up opens the page once the frame is there
   clearInterval(state.refreshTimer);
   state.liveRefresh = null; state.liveFilter = null;
   if (state.cleanup) { try { state.cleanup(); } catch { } state.cleanup = null; }
