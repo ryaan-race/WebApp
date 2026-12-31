@@ -19,9 +19,9 @@
       <h1>Prime Shield demo</h1>
       <p>Sign in with the demo login you were given.</p>
       <label class="field"><span>Username</span><input name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
-      <label class="field"><span>Password</span><input name="password" type="password" autocomplete="current-password" required></label>
+      <label class="field"><span>Password</span><span class="auth-in"><input name="password" type="password" autocomplete="current-password" enterkeyhint="go" required><button type="button" class="auth-eye" id="dl-eye" aria-label="Show password" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.500-7 10-7 10 7 10 7-3.500 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M4 3l16 18"/></svg></button></span></label>
       <p class="error" id="dl-error" role="alert"></p>
-      <button class="primary">Open the demo</button>
+      <button class="primary" type="submit">Open the demo</button>
       <small>No login yet? Ask your Prime Shield contact for one.</small>
     </form>
   </main>

@@ -5,6 +5,8 @@
 .dl-card h1 { margin: 0 0 4px; font-size: 24px; }
 .dl-card p { margin: 0 0 18px; color: var(--muted); }
 .dl-card .error { margin: 0 0 12px; color: var(--bad); font-weight: 550; } .dl-card .error:empty { display: none; }
-.dl-card button { width: 100%; min-height: 44px; justify-content: center; }
+.dl-card .primary { width: 100%; min-height: 44px; justify-content: center; }
 .dl-card small { display: block; margin-top: 16px; color: var(--muted); }
 .dl-card .field input, .dl-card .field input:focus-visible { border-radius: 10px; }
+#dl-eye[aria-pressed=false] .slash { display: none; }
+@media (max-width: 560px) { .dl-card .field input { height: 50px; font-size: 16px; } .dl-card .primary { min-height: 50px; font-size: 16px; } }

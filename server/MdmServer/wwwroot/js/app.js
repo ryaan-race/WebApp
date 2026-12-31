@@ -21,7 +21,7 @@ function applyBranding() {
 const brandName = () => state.brand.name || 'Prime Shield';
 const brandMark = cls => state.brand.hasLogo
   ? `<img class="brand-img ${cls || ''}" src="/brand/logo?v=${encodeURIComponent(state.brand.logoVersion || '')}" alt="">`
-  : `<div class="brand-mark ${cls || ''}">${ICONS.devices.replace('stroke="currentColor"', 'stroke="#fff"')}</div>`;
+  : `<div class="brand-mark ${cls || ''}">${ICONS.policies.replace('stroke="currentColor"', 'stroke="#fff"')}</div>`;
 
 // Thin top progress bar shown while any request is in flight.
 let _netInflight = 0, _netTimer = null;
@@ -236,6 +236,8 @@ const ICONS = {
   system: icon('<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>'),
   user: icon('<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>'),
   users: icon('<circle cx="9" cy="8" r="3.5"/><path d="M2.500 20a6.500 6.500 0 0 1 13 0M16 4.800a3.500 3.500 0 0 1 0 6.400M18.500 14.500a6.500 6.500 0 0 1 3 5.500"/>'),
+  eye: icon('<path d="M2 12s3.500-7 10-7 10 7 10 7-3.500 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'),
+  eyeoff: icon('<path d="M10.600 5.100A10 10 0 0 1 12 5c6.500 0 10 7 10 7a17 17 0 0 1-3 3.900M6.500 6.600A17 17 0 0 0 2 12s3.500 7 10 7a10 10 0 0 0 5.400-1.600M9.900 9.900a3 3 0 0 0 4.200 4.200M3 3l18 18"/>'),
   lock: icon('<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>'),
   sync: icon('<path d="M20 11a8 8 0 0 0-14.500-4L3 9M4 13a8 8 0 0 0 14.500 4L21 15M3 4v5h5M21 20v-5h-5"/>'),
   message: icon('<path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>'),
@@ -270,7 +272,7 @@ async function renderLogin() {
   const bname = brandName();
   const phone = state.brand.hasLogo
     ? `<img class="brand-img" src="/brand/logo?v=${encodeURIComponent(state.brand.logoVersion || '')}" alt="">`
-    : '<svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round"><rect x="6" y="2.5" width="12" height="19" rx="2.5"/><line x1="10" y1="18.5" x2="14" y2="18.5"/></svg>';
+    : ICONS.policies;
   const feat = (ic, t, s) => `<div class="auth-feat"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ic}</svg></span><div><b>${t}</b><span>${s}</span></div></div>`;
   $('#app').innerHTML = `<div class="auth">
     <aside class="auth-hero">
@@ -289,35 +291,54 @@ async function renderLogin() {
     <section class="auth-side">
       <div class="auth-mhead">
         <div class="auth-logo"><span class="mk">${phone}</span> ${esc(bname)}</div>
-        <div class="tag">${needsSetup ? 'First-time setup' : 'Sign in to manage your devices'}</div>
+        <div class="tag">${needsSetup ? 'First-time setup' : "Your company's phones, safe and in one place"}</div>
       </div>
       <form class="auth-form" id="auth-form">
         <div class="auth-top"><span class="mk">${phone}</span><div><b>${needsSetup ? 'Create admin account' : 'Welcome back'}</b><small>${needsSetup ? 'First-time setup' : 'Sign in to manage devices'}</small></div></div>
+        <p class="auth-code-info">Open your authenticator app and type the 6-digit code for <b id="code-user"></b>.</p>
         ${needsSetup ? `<label class="field"><span>Organization name</span><input name="organizationName" required placeholder="Acme Ltd"></label>
         <label class="field"><span>Your name</span><input name="displayName"></label>` : ''}
-        <label class="field"><span>Username</span><input name="username" autocomplete="username" required></label>
-        <label class="field"><span>Password</span><input name="password" type="password" autocomplete="${needsSetup ? 'new-password' : 'current-password'}" required ${needsSetup ? 'minlength="10"' : ''}>
+        <label class="field cred"><span>Username</span><span class="auth-in">${ICONS.user}<input name="username" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="next" required></span></label>
+        <label class="field cred"><span>Password</span><span class="auth-in">${ICONS.lock}<input name="password" type="password" enterkeyhint="go" autocomplete="${needsSetup ? 'new-password' : 'current-password'}" required ${needsSetup ? 'minlength="10"' : ''}><button type="button" class="auth-eye" aria-label="Show password" aria-pressed="false">${ICONS.eye}</button></span>
           ${needsSetup ? '<small>At least 10 characters.</small>' : ''}</label>
-        <label class="field" id="code-field" hidden><span>Authenticator code</span><input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="6-digit code"></label>
-        ${needsSetup ? '' : '<label class="auth-remember"><input type="checkbox" name="remember" checked> Keep me signed in</label>'}
-        <p class="error" id="auth-error">${esc(ssoError || '')}</p>
-        <button class="primary" style="width:100%;justify-content:center">${needsSetup ? 'Create account' : 'Sign in'}</button>
-        ${sso && !needsSetup ? `<div class="or">or</div><a class="btn sso" style="width:100%" href="/api/auth/sso/login"><svg width="16" height="16" viewBox="0 0 23 23"><rect x="1" y="1" width="10" height="10" fill="#f35325"/><rect x="12" y="1" width="10" height="10" fill="#81bc06"/><rect x="1" y="12" width="10" height="10" fill="#05a6f0"/><rect x="12" y="12" width="10" height="10" fill="#ffba08"/></svg> ${esc(sso)}</a>` : ''}
-        ${needsSetup ? '' : '<div class="auth-secure"><svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 018 0v3"/></svg> Protected by 2-factor authentication</div>'}
+        <label class="field" id="code-field" hidden><span>Authenticator code</span><input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="8" enterkeyhint="go" placeholder="000000"></label>
+        ${needsSetup ? '' : '<label class="auth-remember cred"><input type="checkbox" name="remember" checked> Keep me signed in</label>'}
+        <p class="error" id="auth-error" role="alert">${esc(ssoError || '')}</p>
+        <button class="primary" id="auth-go" style="width:100%;justify-content:center">${needsSetup ? 'Create account' : 'Sign in'}</button>
+        ${needsSetup ? '' : '<button type="button" class="ghost" id="auth-back">Use another account</button>'}
+        ${sso && !needsSetup ? `<div class="or cred">or</div><a class="btn sso cred" style="width:100%" href="/api/auth/sso/login"><svg width="16" height="16" viewBox="0 0 23 23"><rect x="1" y="1" width="10" height="10" fill="#f35325"/><rect x="12" y="1" width="10" height="10" fill="#81bc06"/><rect x="1" y="12" width="10" height="10" fill="#05a6f0"/><rect x="12" y="12" width="10" height="10" fill="#ffba08"/></svg> ${esc(sso)}</a>` : ''}
+        ${needsSetup ? '' : '<div class="auth-secure"><svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 018 0v3"/></svg> Protected by 2-factor authentication</div><p class="auth-help cred">Forgot your password? Ask another admin to set a new one.</p>'}
       </form>
     </section>
   </div>`;
-  $('#auth-form').addEventListener('submit', async e => {
+  const authForm = $('#auth-form'), eye = $('.auth-eye'), goBtn = $('#auth-go'), goText = goBtn.textContent;
+  eye.addEventListener('click', () => {
+    const show = authForm.password.type === 'password';
+    authForm.password.type = show ? 'text' : 'password';
+    eye.innerHTML = show ? ICONS.eyeoff : ICONS.eye;
+    eye.setAttribute('aria-pressed', String(show)); eye.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+  });
+  // The code is its own step: the name and password make room for it.
+  const codeStep = on => {
+    authForm.classList.toggle('code-step', on); $('#code-field').hidden = !on; $('#code-user').textContent = authForm.username.value; $('#auth-error').textContent = '';
+    goBtn.textContent = on ? 'Verify code' : goText; authForm.code.value = '';
+    if (on) authForm.code.focus(); else { authForm.password.value = ''; authForm.username.focus(); }
+  };
+  if ($('#auth-back')) $('#auth-back').addEventListener('click', () => codeStep(false));
+  authForm.addEventListener('submit', async e => {
     e.preventDefault();
     const form = e.target;
+    if (goBtn.disabled) return;
+    goBtn.disabled = true; goBtn.classList.add('busy'); $('#auth-error').textContent = '';
     const body = Object.fromEntries(new FormData(form));
     if (!needsSetup) body.remember = form.remember ? form.remember.checked : true;
     try {
       const r = await api(needsSetup ? '/api/auth/setup' : '/api/auth/login', { method: 'POST', body });
-      if (r && r.needsCode) { $('#code-field').hidden = false; $('#code-field input').focus(); $('#auth-error').textContent = ''; return; }
+      if (r && r.needsCode) return codeStep(true);
       history.replaceState(null, '', '/#/overview');
       await boot();
-    } catch (err) { $('#auth-error').textContent = err.message; }
+    } catch (err) { $('#auth-error').textContent = err.message; if (authForm.classList.contains('code-step')) authForm.code.select(); }
+    finally { goBtn.disabled = false; goBtn.classList.remove('busy'); }
   });
 }
 
@@ -353,6 +374,12 @@ document.addEventListener('click', e => {
 });
 /** True while a dialog or a menu inside the page is open, so automatic redraws wait. */
 const isBusy = () => !!($('#modal-root').innerHTML || $('#view .pop:not([hidden])'));
+
+/** On a phone a row of tabs scrolls sideways. Bring the open tab into view. */
+function showActiveTab(view) {
+  const row = $('.tabs', view), a = row && $('.active', row);
+  if (a && row.scrollWidth > row.clientWidth) row.scrollLeft = a.offsetLeft - row.offsetLeft - (row.clientWidth - a.offsetWidth) / 2;
+}
 
 /**
  * Splits a long page into sections with a side list (a scrolling row on phones). Every element with
@@ -1577,6 +1604,7 @@ on('/devices/([0-9a-f-]+)', async (view, params, id) => {
       if (!await confirmDialog('Delete record', `Delete ${esc(d.name)} and its history from the console?`, 'Delete', true)) return;
       await api('/api/devices/' + id, { method: 'DELETE' }); toast('Deleted'); go('/devices');
     });
+    showActiveTab(view);
     await TABS[tab]($('#tab'), d, draw);
   };
   await draw();
@@ -3377,11 +3405,11 @@ on('/settings', async (view, params) => {
       </div>
       <div class="panel" data-sec="agent"><h2>Android agent</h2>
         ${s.agent.uploaded ? `<dl class="kv"><dt>Status</dt><dd><span class="badge ok">Uploaded</span></dd><dt>Version</dt><dd>${esc(s.agent.version || '—')}</dd>
-          <dt>Uploaded</dt><dd>${dt(s.agent.uploadedAt)}</dd><dt>Checksum</dt><dd class="mono" style="font-size:11px">${esc(s.agent.sha256)}</dd>
+          <dt>Uploaded</dt><dd>${dt(s.agent.uploadedAt)}</dd><dt>Checksum</dt><dd class="mono" style="font-size:12px;overflow-wrap:anywhere">${esc(s.agent.sha256)}</dd>
           <dt>Download</dt><dd><a href="/agent/agent.apk">agent.apk</a></dd></dl>` : '<div class="notice">No agent uploaded yet. Enrollment needs it.</div>'}
         ${s.agent.uploaded ? adminOnly('<div id="ota-rollout" class="ota-box"><span class="muted">Loading agent rollout…</span></div>') : ''}
         <p class="muted">A new APK is uploaded <strong>staged</strong>: it goes only to the test devices you pick (above), so a bad build can't reach the whole fleet. Check them, then release it to everyone — each phone self-updates over the air and never downgrades. Package <code>${esc(s.agent.packageName)}</code>. Get the signed APK from the GitHub Actions build of the <code>android</code> folder.</p>
-        ${adminOnly(`<form id="af"><div class="btn-row"><input type="file" name="file" accept=".apk" required style="flex:2"><input name="version" placeholder="Version, e.g. 1.0.0" style="flex:1"><button class="primary">Upload</button></div>
+        ${adminOnly(`<form id="af"><div class="btn-row apk-row"><input type="file" name="file" accept=".apk" required style="flex:2"><input name="version" placeholder="Version, e.g. 1.0.0" style="flex:1"><button class="primary">Upload</button></div>
           <label class="check" style="margin-top:8px"><input type="checkbox" name="stageall"><span>Release to all devices immediately<small>Skip testing and send to every phone at once — only for a build you've already verified.</small></span></label></form>`)}
       </div>
       ${adminOnly(`<div class="panel" data-sec="company"><h2>Company</h2>
