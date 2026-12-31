@@ -907,6 +907,14 @@ async function route() {
   $('#view').innerHTML = '<div class="empty">Page not found.</div>';
 }
 window.addEventListener('hashchange', route);
+// A saved PDF is named after the page.
+let screenTitle = null;
+window.addEventListener('beforeprint', () => {
+  // A map keeps its screen size on paper, so shift it to keep the middle in view (A4 leaves about 690 px).
+  $$('.leaflet-container').forEach(m => m.style.setProperty('--print-shift', `${Math.round((690 - m.clientWidth) / 2)}px`));
+  const h = $('#view h1'); if (h && screenTitle === null) { screenTitle = document.title; document.title = `${h.textContent.trim()} - ${brandName()}`; }
+});
+window.addEventListener('afterprint', () => { if (screenTitle !== null) { document.title = screenTitle; screenTitle = null; } });
 const go = h => { location.hash = h; };
 
 // For phone card-tables: copy each header's text onto its column's cells as data-label.
@@ -1010,9 +1018,9 @@ on('/devicepolicy', async view => {
   if (!isAdmin()) { view.innerHTML = '<div class="panel empty">The device-use policy is available to admins only.</div>'; return; }
   const it = (await api('/api/settings')).itContact || {};
   const contact = [it.name, it.phone, it.email].filter(Boolean).map(esc).join(', ');
-  view.innerHTML = `<div class="page-head"><div><h1>Device-use policy</h1><div class="sub">Company device-use policy for staff — print or save as PDF to hand out</div></div>
+  view.innerHTML = `<div class="page-head"><div><h1>Device-use policy</h1><div class="sub no-print">Company device-use policy for staff — print or save as PDF to hand out</div><div class="sub print-only">Prime Fixel · Printed on ${new Date().toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' })}</div></div>
       <button class="primary" id="printpol">Print / Save as PDF</button></div>
-    <div class="panel">
+    <div class="panel doc">
       <p>This policy applies to every company-owned Android phone that <b>Prime Fixel</b> issues for work and manages with the Prime Shield console. By using a company device you agree to it; it does not apply to your personal phone. These devices are provided for work — reasonable personal use is allowed unless your manager says otherwise, but the device, its contents and its activity remain company property.</p>
 
       <h2>What the company manages and can see</h2>
@@ -1057,11 +1065,9 @@ on('/devicepolicy', async view => {
       <h2>Leaving the company or returning a device</h2>
       <p>When you leave Prime Fixel, change roles, or are asked to return a device, hand it back in working order with its charger and accessories. Before returning it, remove your personal accounts and back up any personal data. IT will wipe the device and remove it from management.</p>
 
-      <h2>Acknowledgement</h2>
+      <div class="keep-together"><h2>Acknowledgement</h2>
       <p>I have read and understood the Prime Fixel Company Device-Use Policy. I understand what the company manages and can see on this device, what it does not access, and my responsibilities — including that the device may be locked or wiped to protect company data.</p>
-      <p>Name: ______________________</p>
-      <p>Signature: ______________________&nbsp;&nbsp;&nbsp;&nbsp;Date: ____________</p>
-      <p>Device model / serial: ______________________</p>
+      <div class="sign"><span>Name</span><i></i><span>Signature</span><i></i><span>Date</span><i></i><span>Device model / serial</span><i></i></div></div>
     </div>`;
   $('#printpol')?.addEventListener('click', () => window.print());
 });
@@ -2521,6 +2527,14 @@ on('/enrollment', async view => {
   }));
 });
 
+/** Prints one sheet with a picture that is already on screen, instead of the page behind it. */
+function printSheet(top, img, bottom) {
+  const el = document.createElement('div'); el.className = 'print-sheet';
+  el.innerHTML = top + bottom; $('h1', el).nextElementSibling.after(img.cloneNode());
+  document.body.append(el);
+  window.addEventListener('afterprint', () => el.remove(), { once: true });
+  $('img', el).decode().catch(() => { }).then(() => window.print());
+}
 async function showQr(t, settings) {
   if (!settings.agent.uploaded) return toast('Upload the agent APK in Settings first', true);
   let json = '';
@@ -2532,7 +2546,7 @@ async function showQr(t, settings) {
       <img class="qr" src="/api/enrollment/tokens/${t.id}/qr.png?v=${Date.now()}" alt="Enrollment QR code">
       <p class="muted" style="text-align:center">Tap the Welcome screen 6 times on a factory-reset phone, then scan.<br>Manual enrollment code: <code>${esc(t.token)}</code> · Server: <code>${esc(settings.effectiveBaseUrl)}</code></p>
       <details><summary class="muted">Provisioning JSON</summary><pre class="code">${esc(typeof json === 'string' ? json : JSON.stringify(json, null, 2))}</pre></details>`,
-    actions: [{ label: 'Print', handler: m => { const w = window.open(''); w.document.write(`<h2 style="font-family:sans-serif">${esc(t.name)}</h2><img src="${$('img', m).src}" style="width:420px">`); w.document.close(); w.onload = () => w.print(); return false; } }, { label: 'Done', cls: 'primary' }]
+    actions: [{ label: 'Print', handler: m => { printSheet(`<h1>Enroll with "${esc(t.name)}"</h1><p>Tap the Welcome screen 6 times on a factory-reset phone, then scan.</p>`, $('img', m), `<p>Enrollment code: <b>${esc(t.token)}</b><br>Server: ${esc(settings.effectiveBaseUrl)}</p>`); return false; } }, { label: 'Done', cls: 'primary' }]
   });
 }
 
