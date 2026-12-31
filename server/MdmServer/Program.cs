@@ -45,7 +45,7 @@ builder.Services.AddDbContext<MdmDb>((sp, o) =>
     }
     else
     {
-        o.UseSqlite(string.IsNullOrWhiteSpace(cs) ? $"Data Source={Path.Combine(paths.Root, "mdm.db")}" : cs);
+        o.UseSqlite(string.IsNullOrWhiteSpace(cs) ? $"Data Source={Path.Combine(paths.Root, "mdm.db")}" : cs).AddInterceptors(SqliteBusyWait.Instance);
     }
 });
 builder.Services.AddHttpContextAccessor();
@@ -61,6 +61,7 @@ builder.Services.AddScoped<Geofencing>();
 builder.Services.AddScoped<ScheduledTaskRunner>();
 builder.Services.AddScoped<ComplianceEngine>();
 builder.Services.AddScoped<BackupService>();
+builder.Services.AddSingleton<PasswordResets>();
 builder.Services.AddScoped<HealthMonitor>();
 builder.Services.AddScoped<HealthEmailSender>();
 builder.Services.AddScoped<RetentionPruner>();
@@ -164,6 +165,10 @@ builder.Services.AddRateLimiter(o =>
     o.AddPolicy("login", ctx => RateLimitPartition.GetFixedWindowLimiter(
         ctx.Connection.RemoteIpAddress?.ToString() ?? "x",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(5) }));
+    // Its own budget, so asking for a link never uses up the sign-in tries of an office behind one address.
+    o.AddPolicy("reset", ctx => RateLimitPartition.GetFixedWindowLimiter(
+        ctx.Connection.RemoteIpAddress?.ToString() ?? "x",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 15, Window = TimeSpan.FromMinutes(5) }));
     o.AddPolicy("demo-login", ctx => RateLimitPartition.GetFixedWindowLimiter(
         ctx.Connection.RemoteIpAddress?.ToString() ?? "x",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(5) }));

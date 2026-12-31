@@ -187,6 +187,7 @@ public static class AdminApi
             },
             publicBaseUrl = await s.Get(SettingKeys.PublicBaseUrl),
             effectiveBaseUrl = await ctx.BaseUrl(s, config),
+            passwordResetMissing = await PasswordResets.Missing(s, config),
             agent = new
             {
                 uploaded = File.Exists(paths.AgentApk),

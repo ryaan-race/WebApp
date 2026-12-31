@@ -43,6 +43,8 @@ public static class DbBootstrap
         finally { conn.Close(); }
 
         db.Database.Migrate();
+        // A copy made for a backup (VACUUM INTO) is no longer in WAL mode, so after a restore readers and writers would block each other.
+        if (db.Database.IsSqlite()) db.Database.ExecuteSqlRaw("PRAGMA journal_mode=WAL;");
         Seed(db);
     }
 
@@ -68,5 +70,23 @@ public static class DbBootstrap
                 new ComplianceRule { Name = "No screen lock", Condition = ComplianceConditions.NoPasscode, GraceMinutes = 1440, Action = ComplianceActions.Alert, Enabled = false });
         }
         db.SaveChanges();
+    }
+}
+
+/// <summary>SQLite connections wait a moment for a lock instead of failing at once with "database is locked".</summary>
+public class SqliteBusyWait : Microsoft.EntityFrameworkCore.Diagnostics.DbConnectionInterceptor
+{
+    public static readonly SqliteBusyWait Instance = new();
+    static void Set(System.Data.Common.DbConnection c)
+    {
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "PRAGMA busy_timeout=10000;";
+        cmd.ExecuteNonQuery();
+    }
+    public override void ConnectionOpened(System.Data.Common.DbConnection connection, Microsoft.EntityFrameworkCore.Diagnostics.ConnectionEndEventData eventData) => Set(connection);
+    public override Task ConnectionOpenedAsync(System.Data.Common.DbConnection connection, Microsoft.EntityFrameworkCore.Diagnostics.ConnectionEndEventData eventData, CancellationToken cancellationToken = default)
+    {
+        Set(connection);
+        return Task.CompletedTask;
     }
 }
