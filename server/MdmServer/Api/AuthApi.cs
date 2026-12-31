@@ -33,8 +33,8 @@ public static class AuthApi
         g.MapPost("/setup", async (SetupRequest req, MdmDb db, Audit audit, SettingsStore settings, HttpContext ctx) =>
         {
             if (await db.Users.AnyAsync()) return Results.Conflict(new { error = "Setup has already been completed." });
-            if (string.IsNullOrWhiteSpace(req.Username) || !IsStrongPassword(req.Password))
-                return Results.BadRequest(new { error = "Choose a username and a password of at least 10 characters." });
+            if (string.IsNullOrWhiteSpace(req.Username)) return Results.BadRequest(new { error = "Choose a username." });
+            if (SignInGuard.PasswordProblem(req.Password, req.Username) is { } weak) return Results.BadRequest(new { error = weak });
             var user = new AdminUser
             {
                 Username = req.Username.Trim().ToLowerInvariant(),
@@ -51,16 +51,26 @@ public static class AuthApi
             return Results.Ok(ToDto(user));
         });
 
-        g.MapPost("/login", async (LoginRequest req, MdmDb db, Audit audit, HttpContext ctx) =>
+        g.MapPost("/login", async (LoginRequest req, MdmDb db, Audit audit, Alerts alerts, HttpContext ctx) =>
         {
             var username = (req.Username ?? "").Trim().ToLowerInvariant();
+            if (username.Length > 100) username = username[..100]; // it goes into the audit log
             var user = await db.Users.FirstOrDefaultAsync(u => u.Username == username);
+            var ip = ctx.Connection.RemoteIpAddress?.ToString();
+            if (SignInGuard.Blocked(username) && !(user != null && await SignInGuard.KnownAddress(db, user.Id, ip)))
+                return Results.Json(new { error = "Too many wrong tries for this account. Wait 15 minutes and try again." }, statusCode: 429);
+            async Task Wrong()
+            {
+                if (SignInGuard.Wrong(username) && user != null)
+                    await alerts.Raise("warning", "Many wrong sign-in tries", $"Someone keeps trying to sign in as {username}. New addresses are blocked for 15 minutes. The last try came from {ip}.", null);
+            }
             // Run the (deliberately slow) password check even when the username is unknown, so the
             // response time does not reveal whether an account exists.
             var passwordOk = Security.VerifyPassword(req.Password ?? "", user?.PasswordHash ?? DummyHash);
             if (user == null || !passwordOk)
             {
                 audit.Log("login.failed", username, actor: username);
+                await Wrong();
                 await db.SaveChangesAsync();
                 return Results.Json(new { error = "Wrong username or password." }, statusCode: 401);
             }
@@ -69,13 +79,15 @@ public static class AuthApi
             {
                 if (string.IsNullOrWhiteSpace(req.Code))
                     return Results.Ok(new { needsCode = true });
-                if (!Totp.Verify(user.TotpSecret!, req.Code))
+                if (!SignInGuard.UseCode(user.Id, user.TotpSecret!, req.Code))
                 {
                     audit.Log("login.failed_2fa", username, actor: username);
+                    await Wrong();
                     await db.SaveChangesAsync();
-                    return Results.Json(new { error = "That code is wrong or expired.", needsCode = true }, statusCode: 401);
+                    return Results.Json(new { error = "That code is wrong, expired or already used. Wait for the next one.", needsCode = true }, statusCode: 401);
                 }
             }
+            SignInGuard.Clear(username);
             user.LastLoginAt = DateTime.UtcNow;
             audit.Log("login", username, actor: username);
             await db.SaveChangesAsync();
@@ -99,11 +111,12 @@ public static class AuthApi
         g.MapPost("/reset", async (ResetRequest req, PasswordResets resets, MdmDb db, Audit audit, LiveHub live, HttpContext ctx) =>
         {
             if (await resets.Find(req.Token, db) is not { } u) return BadLink();
-            if (!IsStrongPassword(req.NewPassword)) return Results.BadRequest(new { error = "New password must be at least 10 characters." });
+            if (SignInGuard.PasswordProblem(req.NewPassword, u.Username) is { } weak) return Results.BadRequest(new { error = weak });
             var (before, hash) = (u.PasswordHash, Security.HashPassword(req.NewPassword!));
             // Only if nobody used the same link a moment ago.
             if (await db.Users.Where(x => x.Id == u.Id && x.PasswordHash == before).ExecuteUpdateAsync(x => x.SetProperty(y => y.PasswordHash, hash)) != 1) return BadLink();
             await db.UserSessions.Where(x => x.UserId == u.Id && x.RevokedAt == null).ExecuteUpdateAsync(x => x.SetProperty(y => y.RevokedAt, DateTime.UtcNow));
+            SignInGuard.Clear(u.Username);
             audit.Log("user.password_reset", u.Username, "with an email link", actor: u.Username);
             await db.SaveChangesAsync();
             live.AccessChanged(); // open pages of this user go to the sign-in page
@@ -140,7 +153,7 @@ public static class AuthApi
         g.MapPost("/2fa/disable", async (PasswordOnly req, ClaimsPrincipal principal, MdmDb db, Audit audit) =>
         {
             var user = await db.Users.FirstAsync(u => u.Username == principal.UserName());
-            if (!Security.VerifyPassword(req.Password, user.PasswordHash)) return Results.BadRequest(new { error = "Password is wrong." });
+            if (await WrongOwnPassword(req.Password, user, db, audit) is { } no) return no;
             user.TotpEnabled = false;
             user.TotpSecret = null;
             audit.Log("user.2fa_disabled", user.Username);
@@ -219,10 +232,8 @@ public static class AuthApi
         g.MapPost("/password", async (ChangePasswordRequest req, ClaimsPrincipal principal, MdmDb db, Audit audit, HttpContext ctx) =>
         {
             var user = await db.Users.FirstAsync(u => u.Username == principal.UserName());
-            if (!Security.VerifyPassword(req.CurrentPassword, user.PasswordHash))
-                return Results.BadRequest(new { error = "Current password is wrong." });
-            if (!IsStrongPassword(req.NewPassword))
-                return Results.BadRequest(new { error = "New password must be at least 10 characters." });
+            if (await WrongOwnPassword(req.CurrentPassword, user, db, audit) is { } no) return no;
+            if (SignInGuard.PasswordProblem(req.NewPassword, user.Username) is { } weak) return Results.BadRequest(new { error = weak });
             user.PasswordHash = Security.HashPassword(req.NewPassword);
             audit.Log("user.password_changed", user.Username);
             await db.SaveChangesAsync();
@@ -241,7 +252,17 @@ public static class AuthApi
 
     static IResult BadLink() => Results.BadRequest(new { error = "This link has expired or was already used. Ask for a new one." });
 
-    public static bool IsStrongPassword(string? p) => !string.IsNullOrEmpty(p) && p.Length >= 10;
+    /// <summary>For signed-in users who must type their password again. Someone at an unlocked computer must not be able to guess it.</summary>
+    static async Task<IResult?> WrongOwnPassword(string? password, AdminUser user, MdmDb db, Audit audit)
+    {
+        var key = "own:" + user.Username;
+        if (SignInGuard.Blocked(key)) return Results.Json(new { error = "Too many wrong tries. Wait 15 minutes and try again." }, statusCode: 429);
+        if (Security.VerifyPassword(password ?? "", user.PasswordHash)) { SignInGuard.Clear(key); return null; }
+        SignInGuard.Wrong(key);
+        audit.Log("user.wrong_password", user.Username);
+        await db.SaveChangesAsync();
+        return Results.BadRequest(new { error = "Current password is wrong." });
+    }
 
     // A throwaway hash the login path verifies against when the username is unknown, so a bad
     // username costs the same time as a bad password and cannot be told apart.

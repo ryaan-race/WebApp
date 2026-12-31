@@ -35,6 +35,11 @@ public static class AgentApi
         string? FcmToken = null, bool? LostMode = null, List<AppUsageInfo>? AppUsage = null,
         List<DataUsageInfo>? DataUsage = null);
 
+    /// <summary>A phone may only download what was sent to it, so a stolen phone cannot copy the whole library.</summary>
+    static async Task<bool> WasSent(MdmDb db, Device device, string type, string field, int id) =>
+        (await db.Commands.Where(c => c.DeviceId == device.Id && c.Type == type && c.PayloadJson != null).Select(c => c.PayloadJson!).ToListAsync())
+            .Any(p => JsonNode.Parse(p)?[field] is JsonValue v && v.TryGetValue<int>(out var sent) && sent == id);
+
     static async Task<Device?> Authenticate(HttpContext ctx, MdmDb db)
     {
         var header = ctx.Request.Headers.Authorization.ToString();
@@ -394,7 +399,8 @@ public static class AgentApi
 
         g.MapGet("/apps/{id:int}/download", async (int id, HttpContext ctx, MdmDb db, StoragePaths paths) =>
         {
-            if (await Authenticate(ctx, db) == null) return Results.Unauthorized();
+            if (await Authenticate(ctx, db) is not { } device) return Results.Unauthorized();
+            if (!(device.Policy != null && PoliciesApi.Parse(device.Policy).RequiredAppIds.Contains(id)) && !await WasSent(db, device, CommandTypes.InstallApp, "appId", id)) return Results.NotFound();
             var a = await db.Apps.FindAsync(id);
             return a == null || !File.Exists(Path.Combine(paths.Apps, a.FileName))
                 ? Results.NotFound()
@@ -404,7 +410,8 @@ public static class AgentApi
         // A content-library file the agent delivers to the device (saved to Downloads, user notified).
         g.MapGet("/content/{id:int}/download", async (int id, HttpContext ctx, MdmDb db, StoragePaths paths) =>
         {
-            if (await Authenticate(ctx, db) == null) return Results.Unauthorized();
+            if (await Authenticate(ctx, db) is not { } device) return Results.Unauthorized();
+            if (!await WasSent(db, device, CommandTypes.PushFile, "fileId", id)) return Results.NotFound();
             var f = await db.Files.FindAsync(id);
             return f == null || !File.Exists(Path.Combine(paths.Files, f.FileName))
                 ? Results.NotFound()
@@ -449,7 +456,7 @@ public static class AgentApi
             await db.SaveChangesAsync();
             live.Publish("device", new { id = device.Id }, device.Group);
             return Results.Ok();
-        });
+        }).RequireRateLimiting("sos");
 
         // Feature 6: the device user asked for help from the agent app. Record the request and raise a
         // warning alert so IT sees it. Never carries message content — just a short category and optional note.
@@ -482,9 +489,9 @@ public static class AgentApi
             // Log only a short prefix of the enrollment token, never the whole secret, so server
             // logs can't be mined for live enrollment tokens.
             var tokenHint = string.IsNullOrEmpty(token) ? null : (token.Length <= 6 ? "***" : token[..6] + "…");
-            lf.CreateLogger("Provisioning").LogInformation("beacon step={Step} token={Token}", step, tokenHint);
+            lf.CreateLogger("Provisioning").LogInformation("beacon step={Step} token={Token}", new string((step ?? "").Where(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-').Take(40).ToArray()), tokenHint);
             return Results.NoContent();
-        });
+        }).RequireRateLimiting("agent");
     }
 
     public record AckRequest(long Id);
