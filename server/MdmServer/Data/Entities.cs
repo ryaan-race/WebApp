@@ -541,3 +541,19 @@ public class WorkContact
     public int Sort { get; set; }
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 }
+
+/// <summary>A login for the client demo at /demo. It never opens the console: see DemoApi.</summary>
+public class DemoLogin
+{
+    public int Id { get; set; }
+    /// <summary>Who it is for, e.g. the client company.</summary>
+    public string Name { get; set; } = "";
+    public string Username { get; set; } = "";
+    public string PasswordHash { get; set; } = "";
+    public DateTime ExpiresAt { get; set; }
+    public bool Stopped { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public string? CreatedBy { get; set; }
+    public DateTime? LastLoginAt { get; set; }
+    public int LoginCount { get; set; }
+}

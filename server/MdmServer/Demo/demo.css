@@ -9,6 +9,7 @@
 .demo-bar button:hover { background: #2a3954; }
 .demo-bar button[aria-expanded=true] { background: #2563eb; border-color: #2563eb; }
 .demo-bar button.new::after { content: ''; position: absolute; top: -2px; right: 2px; width: 11px; height: 11px; border-radius: 50%; background: #f5b301; }
+.db-left { font-weight: 600; } .db-left:empty { display: none; }
 body.demo .content { padding-bottom: 92px; }
 body.demo .save-bar { bottom: 78px; }
 #demo-root .db-next { background: #f5b301; border-color: #f5b301; color: #1d1500; }
@@ -73,7 +74,7 @@ body.demo .save-bar { bottom: 78px; }
   .dp-body { max-height: calc(100dvh - 300px); }
 }
 @media (max-width: 700px) {
-  .db-txt { display: none; }
+  .db-txt, .db-left { display: none; }
   .demo-guide { left: 10px; right: 10px; width: auto; }
   .demo-phone { right: 50%; transform: translateX(50%); }
   .demo-hello > div { padding: 22px 20px; }

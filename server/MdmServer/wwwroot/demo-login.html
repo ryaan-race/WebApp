@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Prime Shield demo</title>
+  <meta name="robots" content="noindex">
+  <link rel="icon" type="image/svg+xml" href="/icons/icon.svg">
+  <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png">
+  <meta name="theme-color" content="#2563eb">
+  <script src="/js/theme-init.js"></script>
+  <link rel="stylesheet" href="/css/app.css">
+  <link rel="stylesheet" href="/css/demo-login.css">
+</head>
+<body>
+  <main class="dl">
+    <form class="dl-card" id="dl">
+      <img src="/icons/icon.svg" width="52" height="52" alt="">
+      <h1>Prime Shield demo</h1>
+      <p>Sign in with the demo login you were given.</p>
+      <label class="field"><span>Username</span><input name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
+      <label class="field"><span>Password</span><input name="password" type="password" autocomplete="current-password" required></label>
+      <p class="error" id="dl-error" role="alert"></p>
+      <button class="primary">Open the demo</button>
+      <small>No login yet? Ask your Prime Shield contact for one.</small>
+    </form>
+  </main>
+  <script src="/js/demo-login.js"></script>
+</body>
+</html>

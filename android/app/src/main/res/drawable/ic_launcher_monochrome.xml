@@ -1,0 +1,8 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <!-- The 64-unit console icon, placed on the 72dp that Android shows out of 108dp. -->
+    <group android:scaleX="1.125" android:scaleY="1.125" android:translateX="18" android:translateY="18">
+        <path android:pathData="M32,12 L48,18 V32 C48,42 41,48.5 32,52 C23,48.5 16,42 16,32 V18 Z" android:strokeColor="#FFFFFF" android:strokeWidth="2.4" android:strokeLineJoin="round" />
+        <path android:pathData="M25,32 L30,37 L40,25" android:strokeColor="#FFFFFF" android:strokeWidth="3.6" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    </group>
+</vector>

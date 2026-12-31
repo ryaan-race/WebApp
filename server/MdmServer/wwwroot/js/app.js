@@ -226,6 +226,7 @@ const ICONS = {
   moon: icon('<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>'),
   map: icon('<path d="M9 3L3 5.5v15L9 18l6 3 6-2.5v-15L15 6 9 3z"/><path d="M9 3v15M15 6v15"/>'),
   content: icon('<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M12 18v-6M9 15h6"/>'),
+  demo: icon('<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M10.500 8v5l4-2.500zM8 21h8"/>'),
   support: icon('<circle cx="12" cy="12" r="9"/><path d="M9.3 9.2a2.8 2.8 0 0 1 5.2 1.3c0 1.8-2.7 2.3-2.7 4"/><path d="M12 17h.01"/>'),
   search: icon('<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>'),
   down: icon('<path d="M6 9l6 6 6-6"/>'),
@@ -255,9 +256,9 @@ const ICONS = {
 const NAV_GROUPS = [
   ['Monitor', [['overview', 'Overview'], ['devices', 'Devices'], ['map', 'Fleet map'], ['alerts', 'Alerts'], ['help', 'Help requests'], ['compliance', 'Compliance'], ['geofences', 'Geofences']]],
   ['Manage', [['policies', 'Policies'], ['smart-groups', 'Smart groups'], ['broadcast', 'Broadcast'], ['apps', 'Apps'], ['content', 'Content'], ['contacts', 'Work contacts'], ['app-events', 'App activity'], ['schedules', 'Scheduled tasks'], ['enrollment', 'Enrollment']]],
-  ['System', [['reports', 'Reports'], ['audit', 'Audit log'], ['approvals', 'Approvals'], ['dr', 'Disaster recovery'], ['devicepolicy', 'Device-use policy'], ['support', 'Support'], ['access', 'Users and access'], ['settings', 'Settings']]]
+  ['System', [['reports', 'Reports'], ['audit', 'Audit log'], ['approvals', 'Approvals'], ['dr', 'Disaster recovery'], ['devicepolicy', 'Device-use policy'], ['support', 'Support'], ['access', 'Users and access'], ['demo-access', 'Demo access'], ['settings', 'Settings']]]
 ];
-const navIcon = { overview: 'overview', devices: 'devices', map: 'map', alerts: 'alerts', help: 'support', contacts: 'user', compliance: 'compliance', geofences: 'geofence', policies: 'policies', 'smart-groups': 'groups', broadcast: 'broadcast', apps: 'apps', content: 'content', 'app-events': 'activity', schedules: 'schedule', enrollment: 'enroll', reports: 'report', audit: 'audit', dr: 'backup', settings: 'settings', support: 'support', devicepolicy: 'policydoc', access: 'users', approvals: 'check' };
+const navIcon = { overview: 'overview', devices: 'devices', map: 'map', alerts: 'alerts', help: 'support', contacts: 'user', compliance: 'compliance', geofences: 'geofence', policies: 'policies', 'smart-groups': 'groups', broadcast: 'broadcast', apps: 'apps', content: 'content', 'app-events': 'activity', schedules: 'schedule', enrollment: 'enroll', reports: 'report', audit: 'audit', dr: 'backup', settings: 'settings', support: 'support', devicepolicy: 'policydoc', access: 'users', 'demo-access': 'demo', approvals: 'check' };
 
 // ---------- auth screens ----------
 async function renderLogin() {
@@ -435,8 +436,9 @@ async function boot() {
 
 // The permission each page needs. 'admin' pages cannot be granted to anyone else.
 const PAGE_PERM = { map: 'location.view', geofences: 'location.view', alerts: 'alerts.view', help: 'alerts.view', compliance: 'compliance.view', policies: 'policies.view', broadcast: 'broadcast.send', apps: 'library.view',
-  content: 'library.view', contacts: 'admin', 'app-events': 'activity.view', schedules: 'schedules.view', enrollment: 'enrollment.view', reports: 'reports.view', audit: 'audit.view', dr: 'admin', support: 'admin', devicepolicy: 'admin', access: 'admin', approvals: 'admin' };
-const navVisible = k => !PAGE_PERM[k] || (PAGE_PERM[k] === 'admin' ? isAdmin() : can(PAGE_PERM[k]) && (k !== 'audit' || !state.me.allowedGroups));
+  content: 'library.view', contacts: 'admin', 'app-events': 'activity.view', schedules: 'schedules.view', enrollment: 'enrollment.view', reports: 'reports.view', audit: 'audit.view', dr: 'admin', support: 'admin', devicepolicy: 'admin', access: 'admin', 'demo-access': 'admin', approvals: 'admin' };
+// The demo itself has no page for giving out demo logins.
+const navVisible = k => !(k === 'demo-access' && window.IS_DEMO) && (!PAGE_PERM[k] || (PAGE_PERM[k] === 'admin' ? isAdmin() : can(PAGE_PERM[k]) && (k !== 'audit' || !state.me.allowedGroups)));
 const navGroups = () => NAV_GROUPS.map(([g, items]) => [g, items.filter(([k]) => navVisible(k))]).filter(([, items]) => items.length);
 
 function renderShell() {
@@ -610,7 +612,7 @@ const PAGE_WORDS = {
   compliance: 'rules violations rooted', geofences: 'area zone boundary', policies: 'restrictions kiosk wi-fi web filter working hours theft passcode', 'smart-groups': 'filter dynamic',
   broadcast: 'message send command all', apps: 'apk install catalog', content: 'files documents push', contacts: 'phone numbers address book', 'app-events': 'installed removed usage',
   schedules: 'timer automatic recurring', enrollment: 'add phone qr code token new device', reports: 'export csv download email', audit: 'history who changed', approvals: 'second admin wipe confirm',
-  dr: 'backup restore retention data', devicepolicy: 'staff rules print', support: 'help guide adb script', access: 'users roles permissions plans helpdesk viewer', settings: 'configuration options'
+  dr: 'backup restore retention data', devicepolicy: 'staff rules print', support: 'help guide adb script', access: 'users roles permissions plans helpdesk viewer', 'demo-access': 'client trial login password time limit prospect', settings: 'configuration options'
 };
 const searchActions = () => [
   ['Enroll a phone', '#/enrollment', 'enroll', 'enrollment.view', 'add new device qr'], ['New policy', '#/policies/new', 'policies', 'policies.manage', 'create'],
@@ -1136,9 +1138,53 @@ const ALERT_TONE = { critical: 'bad', warning: 'warn', info: '' };
 const alertIcon = a => /root|tamper/i.test(a.title) ? ICONS.root : /^(entered|left) |lost|locat/i.test(a.title) ? ICONS.geofence : /enroll/i.test(a.title) ? ICONS.devices
   : /\bsim\b/i.test(a.title) ? ICONS.sim : /compliant|patch|passcode|encrypt/i.test(a.title) ? ICONS.compliance : ICONS.alerts;
 
+// ---------- overview charts (plain HTML, coloured by the theme tokens) ----------
+/** The fleet as steps from left to right. Each step counts only phones that passed the one before. */
+function fleetFlow(f) {
+  const steps = [['managed', 'Managed', 'devices', 'Phones in the console', '#/devices'], ['seen', 'In touch', 'sync', 'Checked in within 24 hours', '#/devices?status=offline'],
+    ['policy', 'Rules applied', 'policies', 'Newest policy is on the phone', '#/devices'], ['compliant', 'Compliant', 'compliance', 'Breaks no rule', '#/devices?status=noncompliant'], ['clear', 'All clear', 'check', 'Nothing needs attention', '#/devices']];
+  const lost = { seen: 'not in touch', policy: 'waiting for rules', compliant: 'not compliant', clear: 'need a look' };
+  return `<div class="panel flow-panel"><div class="panel-head"><h2>Fleet health flow</h2><span class="muted">From enrolled to all clear</span></div>
+    <ol class="flow">${steps.map(([k, label, ic, hint, href], i) => {
+      const n = f[k], drop = i ? f[steps[i - 1][0]] - n : 0, pct = f.managed ? Math.round(n * 100 / f.managed) : 0;
+      return `<li><a href="${href}" class="flow-step"><span class="fs-top"><span class="ic">${ICONS[ic]}</span><b>${n}</b><em>${pct}%</em></span><strong>${label}</strong><small>${hint}</small>
+        <span class="fs-bar"><i style="width:${pct}%"></i></span><span class="fs-drop ${drop ? 'has' : ''}">${i ? drop ? `${drop} ${lost[k]}` : 'Nobody dropped out' : 'Start'}</span></a></li>`;
+    }).join('')}</ol></div>`;
+}
+/** Stacked columns, one per day. `series` is [key, label, colour class], drawn from the bottom up. */
+function columnChart(title, sub, days, series, empty) {
+  const sum = d => series.reduce((n, [k]) => n + d[k], 0), top = Math.max(...days.map(sum)), total = days.reduce((n, d) => n + sum(d), 0);
+  // A round number above the tallest column, with a whole number halfway.
+  const max = [2, 4, 6, 10, 20, 30, 40, 60, 80, 100, 200, 300, 400, 600, 800, 1000].find(n => n >= top) || Math.ceil(top / 1000) * 1000;
+  const name = (d, long) => new Date(d.day + 'T12:00:00').toLocaleDateString([], long ? { weekday: 'short', day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short' });
+  return `<div class="panel chart"><div class="panel-head"><div><h2>${title}</h2><small class="muted">${sub}</small></div><span class="chart-total"><b>${total}</b> total</span></div>
+    ${total ? `<div class="chart-legend">${series.map(([, l, c]) => `<span><i class="${c}"></i>${l}</span>`).join('')}</div>
+    <div class="cols" aria-hidden="true"><div class="cols-axis"><span>${max}</span><span>${max / 2}</span><span>0</span></div>
+      <div class="cols-plot">${days.map((d, i) => `<div class="col ${i > days.length - 5 ? 'end' : i < 4 ? 'start' : ''}"><div class="col-stack" style="height:${sum(d) * 100 / max}%">${[...series].reverse().filter(([k]) => d[k]).map(([k, , c]) => `<i class="${c}" style="flex:${d[k]}"></i>`).join('')}</div>
+        <div class="col-tip"><b>${name(d, true)}</b>${series.map(([k, l, c]) => `<span><i class="${c}"></i>${l}<em>${d[k]}</em></span>`).join('')}</div></div>`).join('')}</div>
+      <div class="cols-days">${days.map((d, i) => `<span>${(days.length - 1 - i) % 4 ? '' : i === days.length - 1 ? 'Today' : name(d)}</span>`).join('')}</div></div>
+    <details class="chart-table"><summary>Show as a table</summary><div class="table-wrap"><table><thead><tr><th>Day</th>${series.map(([, l]) => `<th>${l}</th>`).join('')}</tr></thead><tbody>${[...days].reverse().map(d => `<tr><td>${name(d, true)}</td>${series.map(([k]) => `<td>${d[k]}</td>`).join('')}</tr>`).join('')}</tbody></table></div></details>`
+    : `<p class="empty">${empty}</p>`}</div>`;
+}
+function teamChart(devices) {
+  const by = {}; devices.forEach(d => { const g = by[d.group || 'No group'] ||= { on: 0, off: 0 }; d.online ? g.on++ : g.off++; });
+  const all = Object.entries(by).sort((a, b) => b[1].on + b[1].off - a[1].on - a[1].off), rows = all.slice(0, 6), rest = all.slice(6);
+  if (rest.length) rows.push([`${rest.length} other groups`, rest.reduce((s, [, g]) => ({ on: s.on + g.on, off: s.off + g.off }), { on: 0, off: 0 })]);
+  const max = Math.max(1, ...rows.map(([, g]) => g.on + g.off));
+  return `<div class="panel chart"><div class="panel-head"><div><h2>Phones by group</h2><small class="muted">Online and offline now</small></div></div>
+    <div class="chart-legend"><span><i class="c-ok"></i>Online</span><span><i class="c-rest"></i>Offline</span></div>
+    <div class="hbars">${rows.map(([n, g]) => `<div class="hbar"><span class="hb-name" title="${esc(n)}">${esc(n)}</span><div class="hb-track"><div style="width:${(g.on + g.off) * 100 / max}%">${g.on ? `<i class="c-ok" style="flex:${g.on}"></i>` : ''}${g.off ? `<i class="c-rest" style="flex:${g.off}"></i>` : ''}</div></div><span class="hb-val">${g.on} of ${g.on + g.off} online</span></div>`).join('')}</div></div>`;
+}
+function batteryChart(devices) {
+  const known = devices.filter(d => d.batteryLevel != null), bands = [['80 to 100%', 80, 101], ['60 to 79%', 60, 80], ['40 to 59%', 40, 60], ['20 to 39%', 20, 40], ['Under 20%', 0, 20]].map(([l, a, b]) => [l, known.filter(d => d.batteryLevel >= a && d.batteryLevel < b)]);
+  const max = Math.max(1, ...bands.map(([, d]) => d.length));
+  return `<div class="panel chart"><div class="panel-head"><div><h2>Battery levels</h2><small class="muted">${known.length ? `Average ${Math.round(known.reduce((n, d) => n + d.batteryLevel, 0) / known.length)}%, last report from each phone` : 'No reports yet'}</small></div></div>
+    <div class="hbars">${bands.map(([l, d]) => `<div class="hbar"><span class="hb-name">${l}</span><div class="hb-track"><div style="width:${d.length * 100 / max}%">${d.length ? '<i class="c-info" style="flex:1"></i>' : ''}</div></div><span class="hb-val">${d.length} phone${d.length === 1 ? '' : 's'}</span></div>`).join('')}</div></div>`;
+}
+
 on('/overview', async view => {
   const draw = async () => {
-    const [s, devices] = await Promise.all([api('/api/dashboard/summary'), api('/api/devices')]);
+    const [s, devices, t] = await Promise.all([api('/api/dashboard/summary'), api('/api/devices'), api(`/api/dashboard/trends?offset=${-new Date().getTimezoneOffset()}`)]);
     const bars = (rows, key, prefix = '') => {
       const max = Math.max(1, ...rows.map(r => r.count));
       return rows.length ? rows.map(r => `<div class="bar-row"><span title="${esc(r[key])}">${/^\d/.test(r[key]) ? prefix : ''}${esc(r[key])}</span><div class="track"><i style="width:${r.count * 100 / max}%"></i></div><span>${r.count}</span></div>`).join('')
@@ -1167,6 +1213,11 @@ on('/overview', async view => {
         ${allow('alerts.view', kpi({ icon: ICONS.alerts, tone: s.openAlerts ? 'warn' : 'ok', value: s.openAlerts, label: 'Open alerts', href: '#/alerts' }))}
         ${kpi({ icon: ICONS.sync, value: s.pendingCommands, label: 'Pending commands' })}
       </div>
+      ${total ? fleetFlow(t.flow) + `<div class="grid ${can('alerts.view') ? 'cols-2' : ''}">
+        ${can('alerts.view') ? columnChart('Alerts', 'Last 14 days', t.days, [['info', 'Info', 'c-info'], ['warning', 'Warning', 'c-warn'], ['critical', 'Critical', 'c-bad']], 'No alerts in the last 14 days.') : ''}
+        ${columnChart('Actions sent to phones', 'Last 14 days', t.days, [['done', 'Done', 'c-info'], ['waiting', 'Waiting', 'c-rest'], ['failed', 'Failed', 'c-bad']], 'No actions in the last 14 days.')}
+      </div>
+      <div class="grid cols-2">${teamChart(devices)}${batteryChart(devices)}</div>` : ''}
       <div class="grid ${can('alerts.view') ? 'cols-main' : ''}">
         <div class="panel list"><div class="panel-head"><h2>Needs attention</h2><a href="#/devices">View devices</a></div>
           ${issues.map(x => listRow({ icon: ICONS[x.ic], tone: x.tone, title: x.title, sub: esc(names(x.hits)),
@@ -1186,6 +1237,66 @@ on('/overview', async view => {
   };
   await draw();
   autoRefresh(draw);
+});
+
+// ---------- demo access: logins for the client demo ----------
+const DEMO_TIMES = [[1, '1 hour'], [4, '4 hours'], [24, '1 day'], [72, '3 days'], [168, '7 days'], [336, '14 days'], [720, '30 days']];
+const demoTimeSelect = (id, chosen) => `<select id="${id}">${DEMO_TIMES.map(([h, l]) => `<option value="${h}" ${h === chosen ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
+function timeLeft(iso) {
+  const m = Math.round((new Date(iso) - Date.now()) / 6e4); if (m <= 0) return 'Ended';
+  return m < 60 ? `${m} min left` : m < 2880 ? `${Math.round(m / 60)} h left` : `${Math.round(m / 1440)} days left`;
+}
+on('/demo-access', async view => {
+  if (!isAdmin()) { view.innerHTML = '<div class="panel empty">Demo access is managed by admins only.</div>'; return; }
+  const link = location.origin + '/demo';
+  let rows = [];
+  // The password is stored scrambled, so this is the only moment it can be shown.
+  const showLogin = (d, password) => {
+    const text = `Prime Shield demo\n${link}\nUsername: ${d.username}\nPassword: ${password}\nWorks until: ${dt(d.expiresAt)}`;
+    return modal({ title: `Login for ${d.name}`, body: `<div class="notice warn">Copy this now. The password cannot be shown again.</div>
+      <dl class="kv demo-kv"><dt>Link</dt><dd>${esc(link)}</dd><dt>Username</dt><dd><code>${esc(d.username)}</code></dd><dt>Password</dt><dd><code>${esc(password)}</code></dd><dt>Works until</dt><dd>${dt(d.expiresAt)}</dd></dl>`,
+      actions: [{ label: 'Close' }, { label: 'Copy message for the client', cls: 'primary', keepOpen: true, handler: async () => { try { await navigator.clipboard.writeText(text); toast('Copied. Paste it in WhatsApp or email.'); } catch { toast('Could not copy. Select the text instead.', true); } return false; } }] });
+  };
+  const draw = async () => {
+    rows = await api('/api/demo-access');
+    const list = view.querySelector('#da-list'); if (!list) return;
+    const badge = { active: '<span class="badge ok">Active</span>', expired: '<span class="badge">Ended</span>', stopped: '<span class="badge bad">Stopped</span>' };
+    list.innerHTML = rows.length ? `<table class="cardtable"><thead><tr><th>Client</th><th>Status</th><th>Time</th><th>Last sign-in</th><th></th></tr></thead><tbody>${rows.map(d => `<tr>
+      <td><b>${esc(d.name)}</b><div class="sub mono">${esc(d.username)}</div></td><td>${badge[d.status]}</td>
+      <td>${d.status === 'active' ? timeLeft(d.expiresAt) : '—'}<div class="sub">${d.status === 'expired' ? 'Ended' : 'Until'} ${dt(d.expiresAt)}</div></td>
+      <td>${d.lastLoginAt ? ago(d.lastLoginAt) : 'Never'}<div class="sub">${d.loginCount} sign-in${d.loginCount === 1 ? '' : 's'}</div></td>
+      <td class="btn-row"><button class="small" data-more="${d.id}">Give more time</button><button class="small" data-pass="${d.id}">New password</button>${d.status === 'active' ? `<button class="small danger" data-stop="${d.id}">Stop</button>` : `<button class="small danger" data-del="${d.id}">Delete</button>`}</td></tr>`).join('')}</tbody></table>`
+      : '<p class="empty">No demo logins yet. Create one for each client who wants to try Prime Shield.</p>';
+  };
+  view.innerHTML = `${pageHead('Demo access', 'Let a client try Prime Shield for a limited time', `<a class="btn" href="/demo" target="_blank" rel="noopener">Open the demo</a><button class="primary" id="da-new">+ New demo login</button>`)}
+    <div class="notice info">A demo login opens only the demo at <b>${esc(link)}</b>, which shows a made-up company. It can never open this console or reach your phones. When the time ends, the demo closes by itself.</div>
+    <div class="panel flush" id="da-list"></div>`;
+  $('#da-new').addEventListener('click', async () => {
+    let made = null;
+    const p = modal({ title: 'New demo login', body: `<label class="field"><span>Client name</span><input id="da-name" maxlength="80" placeholder="e.g. Sunrise Traders"></label>
+      <label class="field"><span>Username</span><input id="da-user" maxlength="40" autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="e.g. sunrise"></label>
+      <label class="field"><span>Password (optional)</span><input id="da-pass" autocomplete="off" spellcheck="false" placeholder="Leave empty to create a strong one"></label>
+      <label class="field"><span>Works for</span>${demoTimeSelect('da-hours', 24)}</label>`,
+      actions: [{ label: 'Cancel' }, { label: 'Create login', cls: 'primary', keepOpen: true, handler: async m => {
+        made = await api('/api/demo-access', { method: 'POST', body: { name: $('#da-name', m).value, username: $('#da-user', m).value, password: $('#da-pass', m).value, hours: +$('#da-hours', m).value } }); return true;
+      } }] });
+    let typed = false;
+    $('#da-user').addEventListener('input', () => { typed = true; });
+    $('#da-name').addEventListener('input', e => { if (!typed) $('#da-user').value = e.target.value.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 24); });
+    await p; if (made) { await draw(); showLogin(made.login, made.password); }
+  });
+  view.addEventListener('click', async e => {
+    const b = e.target.closest('button'); if (!b) return;
+    const { more, pass, stop, del } = b.dataset, d = rows.find(x => x.id === +(more || pass || stop || del)); if (!d) return;
+    try {
+      if (more) { if (!await modal({ title: `More time for ${d.name}`, body: `<label class="field"><span>Add</span>${demoTimeSelect('da-add', 24)}</label><p class="muted">${d.status === 'active' ? 'The time is added to what is left.' : 'The login starts working again now, with the same password.'}</p>`, actions: [{ label: 'Cancel' }, { label: 'Add time', cls: 'primary', handler: m => api(`/api/demo-access/${d.id}/extend`, { method: 'POST', body: { hours: +$('#da-add', m).value } }) }] })) return; toast('Time added'); }
+      else if (pass) { if (!await confirmDialog('New password', `Create a new password for ${esc(d.name)}? The old one stops working at once.`, 'Create', false)) return; const r = await api(`/api/demo-access/${d.id}/password`, { method: 'POST' }); await draw(); return showLogin(r.login, r.password); }
+      else if (stop) { if (!await confirmDialog('Stop demo access', `Close the demo for ${esc(d.name)} now?`, 'Stop', true)) return; await api(`/api/demo-access/${d.id}/stop`, { method: 'POST' }); toast('Stopped'); }
+      else { if (!await confirmDialog('Delete demo login', `Delete the login for ${esc(d.name)}?`, 'Delete', true)) return; await api(`/api/demo-access/${d.id}`, { method: 'DELETE' }); toast('Deleted'); }
+      await draw();
+    } catch (err) { fail(err); }
+  });
+  await draw();
 });
 
 // ---------- devices ----------
