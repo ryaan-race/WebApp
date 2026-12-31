@@ -126,6 +126,9 @@ class Prefs(context: Context) {
     var otaTries: Int
         get() = sp.getInt("ota_tries", 0)
         set(v) = sp.edit().putInt("ota_tries", v).commit().let { }
+    var otaCheckedSha: String?
+        get() = sp.getString("ota_checked_sha", null)
+        set(v) = sp.edit().putString("ota_checked_sha", v).apply()
     var otaCheckedAt: Long
         get() = sp.getLong("ota_checked_at", 0)
         set(v) = sp.edit().putLong("ota_checked_at", v).apply()

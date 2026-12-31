@@ -278,6 +278,13 @@ app.MapGet("/portal", async ctx =>
     ctx.Response.ContentType = "text/html";
     await ctx.Response.SendFileAsync(Path.Combine(app.Environment.WebRootPath, "portal.html"));
 });
+
+// Client demo: the console on made-up data, answered inside the visitor's browser (js/demo.js). It never calls the API.
+app.MapGet("/demo", async ctx =>
+{
+    ctx.Response.ContentType = "text/html";
+    await ctx.Response.SendFileAsync(Path.Combine(app.Environment.WebRootPath, "demo.html"));
+});
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();

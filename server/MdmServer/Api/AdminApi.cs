@@ -251,7 +251,7 @@ public static class AdminApi
         }).RequireAuthorization(Roles.Admin);
 
         // Feature 7: choose which devices test a staged agent build before it reaches everyone.
-        g.MapPost("/agent/rollout/test", async (AgentRolloutTestRequest req, SettingsStore s, MdmDb db, Audit audit) =>
+        g.MapPost("/agent/rollout/test", async (AgentRolloutTestRequest req, SettingsStore s, MdmDb db, Audit audit, StoragePaths paths, Firebase fcm, ClaimsPrincipal user) =>
         {
             var ids = (req.DeviceIds ?? new List<Guid>()).Distinct().ToList();
             // Keep only ids that are real, active, managed devices.
@@ -259,17 +259,26 @@ public static class AdminApi
             await s.Set(SettingKeys.AgentRolloutStage, "staged");
             await s.Set(SettingKeys.AgentRolloutTestDeviceIds, valid.Count == 0 ? null : string.Join(",", valid));
             audit.Log("agent.rollout_test", "", $"{valid.Count} test device(s)");
-            await db.SaveChangesAsync();
-            return Results.Ok(new { count = valid.Count });
+            var sent = await SendAgentUpdate(s, db, paths, fcm, user);
+            return Results.Ok(new { count = valid.Count, sent });
         }).RequireAuthorization(Roles.Admin);
 
         // Feature 7: release the staged build to every managed device.
-        g.MapPost("/agent/rollout/release", async (SettingsStore s, MdmDb db, Audit audit) =>
+        g.MapPost("/agent/rollout/release", async (SettingsStore s, MdmDb db, Audit audit, StoragePaths paths, Firebase fcm, ClaimsPrincipal user) =>
         {
             await s.Set(SettingKeys.AgentRolloutStage, "all");
             audit.Log("agent.rollout_release", "", await s.Get(SettingKeys.AgentApkVersion));
+            var sent = await SendAgentUpdate(s, db, paths, fcm, user);
+            return Results.Ok(new { sent });
+        }).RequireAuthorization(Roles.Admin);
+
+        // Ask the phones that are still behind to update now instead of at their next own check for updates.
+        g.MapPost("/agent/rollout/update-now", async (SettingsStore s, MdmDb db, Audit audit, StoragePaths paths, Firebase fcm, ClaimsPrincipal user) =>
+        {
+            var sent = await SendAgentUpdate(s, db, paths, fcm, user);
+            audit.Log("agent.rollout_update_now", "", $"{sent} device(s)");
             await db.SaveChangesAsync();
-            return Results.Ok();
+            return Results.Ok(new { sent });
         }).RequireAuthorization(Roles.Admin);
 
         // Feature 7: pause a rollout — hold it at the test devices again (e.g. after a bad release is noticed).
@@ -451,7 +460,7 @@ public static class AdminApi
             catch (Exception e) { return Results.BadRequest(new { error = e.Message }); }
         }).RequireAuthorization(Roles.Admin);
 
-        g.MapPost("/settings/agent-apk", async (HttpRequest request, StoragePaths paths, SettingsStore s, MdmDb db, Audit audit) =>
+        g.MapPost("/settings/agent-apk", async (HttpRequest request, StoragePaths paths, SettingsStore s, MdmDb db, Audit audit, Firebase fcm, ClaimsPrincipal user) =>
         {
             var form = await request.ReadFormAsync();
             var file = form.Files.GetFile("file");
@@ -477,7 +486,7 @@ public static class AdminApi
             await s.Set(SettingKeys.AgentRolloutStagedVersion, newVersion);
             await s.Set(SettingKeys.AgentRolloutTestDeviceIds, null);
             audit.Log("agent.uploaded", AgentInfo.PackageName, $"{form["version"]} ({(stageAll ? "released to all" : "staged for test")})");
-            await db.SaveChangesAsync();
+            await SendAgentUpdate(s, db, paths, fcm, user);
             return Results.Ok();
         }).RequireAuthorization(Roles.Admin).DisableAntiforgery().MaxBody(BodyLimits.Apk);
 
@@ -509,8 +518,41 @@ public static class AdminApi
 
     static string? Blank(string? v) => string.IsNullOrWhiteSpace(v) ? null : v.Trim();
 
+    /// <summary>
+    /// Queues an "install the agent" command for every phone the rollout covers that is still on an older build,
+    /// and wakes those phones. Phones also look for updates by themselves, but builds up to 1.0.40 do that only
+    /// once every two hours. Returns how many phones were asked. Saves pending changes.
+    /// </summary>
+    static async Task<int> SendAgentUpdate(SettingsStore s, MdmDb db, StoragePaths paths, Firebase fcm, ClaimsPrincipal user)
+    {
+        await db.SaveChangesAsync();
+        var target = AgentVersionKey(await s.Get(SettingKeys.AgentApkVersion));
+        if (target == 0 || !File.Exists(paths.AgentApk)) return 0;
+        var devices = await db.Devices.Where(d => d.Status == DeviceStatus.Active && !d.IsDemo && d.AgentVersion != null).ToListAsync();
+        if (await s.Get(SettingKeys.AgentRolloutStage) == "staged")
+        {
+            var test = (await s.Get(SettingKeys.AgentRolloutTestDeviceIds) ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToHashSet();
+            devices = devices.Where(d => test.Contains(d.Id.ToString())).ToList();
+        }
+        // Do not queue a second one while the first is still on its way.
+        var waiting = (await db.Commands
+            .Where(c => c.Type == CommandTypes.InstallApp && (c.Status == CommandStatus.Pending || c.Status == CommandStatus.Sent)
+                && c.PayloadJson != null && c.PayloadJson.Contains("\"agentUpdate\""))
+            .Select(c => c.DeviceId).ToListAsync()).ToHashSet();
+        devices = devices.Where(d => AgentVersionKey(d.AgentVersion) < target && !waiting.Contains(d.Id)).ToList();
+        foreach (var d in devices)
+            db.Commands.Add(new Command
+            {
+                DeviceId = d.Id, Type = CommandTypes.InstallApp, CreatedBy = user.Identity?.Name,
+                PayloadJson = new System.Text.Json.Nodes.JsonObject { ["agentUpdate"] = true, ["packageName"] = AgentInfo.PackageName }.ToJsonString()
+            });
+        await db.SaveChangesAsync();
+        fcm.WakeInBackground(devices.Select(d => d.FcmToken));
+        return devices.Count;
+    }
+
     /// Sortable key from a version string like "1.0.18" (each numeric segment weighted), so "1.0.18" > "1.0.9".
-    static long AgentVersionKey(string? v)
+    internal static long AgentVersionKey(string? v)
     {
         if (string.IsNullOrEmpty(v)) return 0;
         long key = 0;

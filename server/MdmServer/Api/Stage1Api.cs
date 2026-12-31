@@ -274,8 +274,16 @@ public static class Stage1Api
         CommandTypes.Reboot => "Reboot sent",
         CommandTypes.Message => "Message sent",
         CommandTypes.Sync => "Sync sent",
-        _ => $"{type} sent"
+        CommandTypes.InstallApp => "App install sent",
+        _ => Humanize(type) + " sent"
     };
+
+    /// <summary>LOST_MODE_ON reads as "Lost mode on", so a new command type never shows its raw code.</summary>
+    static string Humanize(string type)
+    {
+        var s = type.Replace('_', ' ').ToLowerInvariant();
+        return s.Length == 0 ? s : char.ToUpperInvariant(s[0]) + s[1..];
+    }
 
     /// <summary>A short, friendly description of a browser/OS from its User-Agent string.</summary>
     static string DescribeAgent(string? ua)
