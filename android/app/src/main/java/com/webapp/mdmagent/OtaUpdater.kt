@@ -17,7 +17,7 @@ import java.security.MessageDigest
  * install is tried again at the next check, up to MAX_TRIES times per APK, so there is no endless loop.
  */
 object OtaUpdater {
-    private const val MIN_INTERVAL_MS = 2 * 60 * 60_000L // check at most every 2 hours
+    private const val RETRY_MS = 15 * 60_000L // wait before trying the same APK again
     private const val MAX_TRIES = 5
 
     suspend fun maybeUpdate(context: Context, api: ApiClient, serverUrl: String, update: org.json.JSONObject?) {
@@ -25,7 +25,9 @@ object OtaUpdater {
         val sha = update.optString("sha256").takeIf { it.isNotBlank() } ?: return
         val prefs = Prefs(context)
         if (sha == prefs.otaSeenSha) return
-        if (System.currentTimeMillis() - prefs.otaCheckedAt < MIN_INTERVAL_MS) return
+        // A new APK is fetched at once. Only a repeat of the same one, after a failure, has to wait.
+        if (sha == prefs.otaCheckedSha && System.currentTimeMillis() - prefs.otaCheckedAt < RETRY_MS) return
+        prefs.otaCheckedSha = sha
         prefs.otaCheckedAt = System.currentTimeMillis()
 
         val file = File(context.cacheDir, "agent-update.apk")

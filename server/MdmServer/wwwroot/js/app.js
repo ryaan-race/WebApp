@@ -461,7 +461,7 @@ function renderShell() {
         <button type="button" class="back-btn" id="back-btn" hidden>${ICONS.back}<span class="back-word">Back</span><span class="back-to"></span></button>
         <a class="topbar-brand" href="#/overview">${brandMark('sm')}<span>${esc(brandName())}</span></a>
         <div class="crumbs" id="crumbs"></div>
-        <button class="search-btn" id="search-btn">${ICONS.search}<span>Search devices and pages</span><kbd>${/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ K' : 'Ctrl K'}</kbd></button>
+        <button class="search-btn" id="search-btn">${ICONS.search}<span>Search devices, pages, settings</span><kbd>${/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ K' : 'Ctrl K'}</kbd></button>
         <span class="live" id="live" title="Live updates"><i></i><span class="live-lbl">Connecting…</span></span>
         ${popMenu(`<button class="icon-btn" id="theme-btn" data-pop aria-expanded="false" title="Theme" aria-label="Theme"><span class="sun-ic">${ICONS.sun}</span><span class="moon-ic">${ICONS.moon}</span></button>`,
           `<div class="pop-title">Theme</div>${themeItem('light', 'Light', ICONS.sun)}${themeItem('dark', 'Dark', ICONS.moon)}${themeItem('system', 'Use system setting', ICONS.system)}`)}
@@ -578,6 +578,7 @@ function setSideHidden(h) {
 window.addEventListener('keydown', e => {
   if (!state.me || !$('.shell')) return;
   if (e.key === 'Escape') { setDrawer(false); closePops(); return; }
+  if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey && !$('#modal-root').innerHTML && !$('.tour') && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName || '') && !e.target.isContentEditable) { e.preventDefault(); openSearch(); return; }
   if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
   const key = e.key.toLowerCase();
   if (key === 'k') { e.preventDefault(); if (!$('#modal-root').innerHTML) openSearch(); return; }
@@ -593,49 +594,112 @@ function setCrumbs(parent, label) {
   el.innerHTML = `${parent ? (parent[1] ? `<a href="${parent[1]}">${esc(parent[0])}</a>` : `<span>${esc(parent[0])}</span>`) + '<span aria-hidden="true">/</span>' : ''}<b>${esc(label)}</b>`;
 }
 
-/** Search box over pages and devices (Ctrl+K). */
+/** Sections of the Settings page: [key, label, icon, admins only, words people search for]. */
+const settingsSections = () => [
+  ['appearance', 'Appearance', ICONS.sun, 0, 'theme dark light branding logo accent colour color console name'], ['org', 'Organization', ICONS.overview, 0, 'organisation server url public address'],
+  ['company', 'Company', ICONS.content, 1, 'logo address phone it contact details'], ['notify', 'Notifications', ICONS.alerts, 1, 'webhook slack teams siem audit forwarding'],
+  ['email', 'Email and SMTP', ICONS.mail, 1, 'mail server gmail password sender'], ['health', 'Health email', ICONS.report, 1, 'daily system status'],
+  ['push', 'Instant push', ICONS.bolt, 0, 'firebase fcm google services'], ['agent', 'Android agent', ICONS.devices, 0, 'apk update rollout release test devices phone app version'],
+  ['account', 'Your account', ICONS.user, 0, 'password two-factor 2fa signed-in devices sessions'], ['security', 'Security', ICONS.policies, 1, 'approval second admin'],
+  ['sso', 'Single sign-on', ICONS.lock, 1, 'microsoft entra azure login'], ['api', 'API keys', ICONS.key, 1, 'integration token']
+].filter(x => !x[3] || isAdmin());
+
+// Other words for a page, so that search finds it by what it does.
+const PAGE_WORDS = {
+  overview: 'home dashboard', devices: 'phones list add remove', map: 'location live tracking gps', alerts: 'sos warnings critical low battery digest', help: 'staff support request problem',
+  compliance: 'rules violations rooted', geofences: 'area zone boundary', policies: 'restrictions kiosk wi-fi web filter working hours theft passcode', 'smart-groups': 'filter dynamic',
+  broadcast: 'message send command all', apps: 'apk install catalog', content: 'files documents push', contacts: 'phone numbers address book', 'app-events': 'installed removed usage',
+  schedules: 'timer automatic recurring', enrollment: 'add phone qr code token new device', reports: 'export csv download email', audit: 'history who changed', approvals: 'second admin wipe confirm',
+  dr: 'backup restore retention data', devicepolicy: 'staff rules print', support: 'help guide adb script', access: 'users roles permissions plans helpdesk viewer', settings: 'configuration options'
+};
+const searchActions = () => [
+  ['Enroll a phone', '#/enrollment', 'enroll', 'enrollment.view', 'add new device qr'], ['New policy', '#/policies/new', 'policies', 'policies.manage', 'create'],
+  ['Send a message to many phones', '#/broadcast', 'broadcast', 'broadcast.send', 'announcement'], ['Add a console user', '#/access/user/new', 'users', 'admin', 'create admin helpdesk'],
+  ['Update the phone app', '#/settings?s=agent', 'devices', 'admin', 'agent apk upload rollout'], ['Change your password', '#/settings?s=account', 'lock', '', 'two-factor 2fa account']
+].filter(a => !a[3] || (a[3] === 'admin' ? isAdmin() : can(a[3])));
+
+/** Search over devices, pages, settings, policies, apps and work contacts (Ctrl+K). */
 function openSearch() {
   if ($('#search-pop')) return;
-  const pages = navGroups().flatMap(([g, items]) => items.map(([k, l]) => ({ href: '#/' + k, icon: ICONS[navIcon[k]], title: l, sub: g })));
+  const entry = (group, title, sub, href, icon, words) => ({ group, title, sub, href, icon, words: `${sub || ''} ${words || ''}`.toLowerCase() });
+  const actions = searchActions().map(([t, href, ic, , w]) => entry('Quick actions', t, '', href, ICONS[ic], w));
+  const pages = navGroups().flatMap(([g, items]) => items.map(([k, l]) => entry('Pages', l, g, '#/' + k, ICONS[navIcon[k]], PAGE_WORDS[k])));
+  const settings = settingsSections().map(([k, l, ic, , w]) => entry('Settings', l, 'Settings', '#/settings?s=' + k, ic, w));
+  let library = [], devices = [];
   const back = document.activeElement;
   const root = document.createElement('div');
   root.id = 'search-pop'; root.className = 'backdrop search-pop';
   root.innerHTML = `<div class="search-box" role="dialog" aria-modal="true" aria-label="Search">
-    <div class="search-in">${ICONS.search}<input type="text" placeholder="Device name, serial, IMEI, owner, or a page" aria-label="Search" autocomplete="off" spellcheck="false"><button class="small" type="button" data-x>Close</button></div>
-    <div class="search-res"></div></div>`;
+    <div class="search-in">${ICONS.search}<input type="text" placeholder="Search devices, pages, settings and more" role="combobox" aria-label="Search" aria-expanded="true" aria-controls="search-list" aria-autocomplete="list" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go"><button class="small" type="button" data-x>Close</button></div>
+    <div class="search-res" id="search-list" role="listbox" aria-label="Results"></div>
+    <div class="search-foot" aria-hidden="true"><span><kbd>↑</kbd><kbd>↓</kbd> Move</span><span><kbd>Enter</kbd> Open</span><span><kbd>Esc</kbd> Close</span></div></div>`;
   document.body.appendChild(root);
   const input = $('input', root), res = $('.search-res', root);
-  let sel = 0, timer, seq = 0;
+  let sel = 0, timer, seq = 0, note = '';
   const close = () => { clearTimeout(timer); seq++; root.remove(); if (back && back.isConnected) back.focus(); };
-  const mark = () => $$('a', res).forEach((a, i) => { a.classList.toggle('active', i === sel); if (i === sel) a.scrollIntoView({ block: 'nearest' }); });
-  const draw = (devices, note) => {
-    const q = input.value.trim().toLowerCase();
-    const hits = pages.filter(p => !q || p.title.toLowerCase().includes(q));
-    const item = p => `<a href="${p.href}">${p.icon}<span><b>${esc(p.title)}</b>${p.sub ? `<small>${esc(p.sub)}</small>` : ''}</span></a>`;
-    res.innerHTML = (devices.length ? `<div class="search-h">Devices</div>` + devices.map(d => item({ href: '#/devices/' + d.id, icon: ICONS.devices, title: d.name,
-      sub: [[d.manufacturer, d.model].filter(Boolean).join(' '), d.group, d.ownerName].filter(Boolean).join(' · ') })).join('') : '')
-      + (hits.length ? '<div class="search-h">Pages</div>' + hits.map(item).join('') : '')
-      + (!devices.length && !hits.length ? `<p class="empty">${note || 'Nothing found.'}</p>` : '');
-    sel = 0; mark();
+  const mark = scroll => $$('a', res).forEach((a, i) => {
+    a.classList.toggle('active', i === sel); a.setAttribute('aria-selected', String(i === sel));
+    if (i === sel) { input.setAttribute('aria-activedescendant', a.id); if (scroll) a.scrollIntoView({ block: 'nearest' }); }
+  });
+  const words = () => input.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  /** 0 = no match. A match in the title counts more than one in the other words, and at the start of a word more still. */
+  const score = (e, ws) => {
+    const title = e.title.toLowerCase(); let total = 0;
+    for (const w of ws) {
+      const s = title.startsWith(w) ? 5 : ` ${title}`.includes(' ' + w) ? 4 : title.includes(w) ? 3 : ` ${e.words}`.includes(' ' + w) ? 2 : 0;
+      if (!s) return 0;
+      total += s;
+    }
+    return total;
   };
+  const highlight = (text, ws) => {
+    if (!ws.length) return esc(text);
+    const rx = new RegExp(`(${ws.map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`, 'ig');
+    return String(text).split(rx).map((part, i) => i % 2 ? `<mark>${esc(part)}</mark>` : esc(part)).join('');
+  };
+  const draw = keep => {
+    const ws = words(), before = keep && $$('a', res)[sel] && $$('a', res)[sel].getAttribute('href');
+    const find = (list, max) => ws.length ? list.map(e => [score(e, ws), e]).filter(x => x[0]).sort((a, b) => b[0] - a[0]).slice(0, max).map(x => x[1]) : [];
+    const groups = ws.length ? [devices, find(pages, 6), find(settings, 5), find(library, 8), find(actions, 4)] : [actions, pages];
+    const list = groups.flat();
+    // The group whose best entry fits best comes first; devices stay on top because people search for them most.
+    let head = '';
+    res.innerHTML = list.map((e, i) => `${e.group !== head ? `<div class="search-h" role="presentation">${head = e.group}</div>` : ''}<a href="${esc(e.href)}" id="sr-${i}" role="option" tabindex="-1">${e.icon}<span><b>${highlight(e.title, ws)}</b>${e.sub ? `<small>${esc(e.sub)}</small>` : ''}</span></a>`).join('')
+      + (note ? `<p class="search-note">${note}</p>` : !list.length ? '<p class="empty">Nothing found. Try a device name, serial number, owner or page.</p>' : '');
+    const at = before ? list.findIndex(e => e.href === before) : -1;
+    sel = Math.max(0, at); mark(false);
+  };
+  // Policies, apps and contacts change rarely and are few, so read them once and match here.
+  const load = (perm, url, toEntry) => (perm === 'admin' ? isAdmin() : can(perm)) && api(url).then(list => { library = library.concat(list.map(toEntry)); if (root.isConnected && words().length) draw(true); }).catch(() => { });
+  load('policies.view', '/api/policies', p => entry('Policies', p.name, p.description || 'Policy', '#/policies/' + p.id, ICONS.policies));
+  load('library.view', '/api/apps', a => entry('Apps', a.name, a.packageName, '#/apps', ICONS.apps));
+  load('admin', '/api/work-contacts', c => entry('Work contacts', c.name, [c.title, c.phone].filter(Boolean).join(' · '), '#/contacts', ICONS.user, c.email));
   input.addEventListener('input', () => {
     clearTimeout(timer);
     const q = input.value.trim(), mine = ++seq;
-    draw([], q ? 'Searching devices…' : '');
+    devices = []; note = q ? 'Searching devices…' : ''; res.scrollTop = 0;
+    draw();
     if (q) timer = setTimeout(async () => {
-      try { const list = await api('/api/devices?' + new URLSearchParams({ search: q })); if (mine === seq) draw(list.slice(0, 8)); }
-      catch (e) { if (mine === seq) draw([], 'Device search failed.'); fail(e); }
+      try {
+        const list = await api('/api/devices?' + new URLSearchParams({ search: q }));
+        if (mine !== seq) return;
+        devices = list.slice(0, 8).map(d => entry('Devices', d.name, [[d.manufacturer, d.model].filter(Boolean).join(' '), d.group, d.ownerName].filter(Boolean).join(' · '), '#/devices/' + d.id, ICONS.devices));
+        note = list.length > 8 ? `Showing 8 of ${list.length} devices. Type more to narrow it down.` : '';
+      } catch (e) { if (mine !== seq) return; note = 'Device search failed. Check your connection.'; }
+      // Keep the chosen entry if the person already moved, but let a found device take the top place otherwise.
+      draw(sel > 0);
     }, 180);
   });
   root.addEventListener('keydown', e => {
     const n = $$('a', res).length;
     if (e.key === 'Escape') { e.stopPropagation(); close(); }
-    else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && n) { e.preventDefault(); sel = (sel + (e.key === 'ArrowDown' ? 1 : n - 1)) % n; mark(); }
+    else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && n) { e.preventDefault(); sel = (sel + (e.key === 'ArrowDown' ? 1 : n - 1)) % n; mark(true); }
     else if (e.key === 'Enter' && e.target === input) { e.preventDefault(); const a = $$('a', res)[sel]; if (a) { close(); go(a.getAttribute('href').slice(1)); } }
+    else if (e.key === 'Tab') { e.preventDefault(); (document.activeElement === input ? $('[data-x]', root) : input).focus(); }
   });
   root.addEventListener('mousedown', e => { if (e.target === root) close(); });
   root.addEventListener('click', e => { if (e.target.closest('a, [data-x]')) close(); });
-  draw([]); input.focus();
+  draw(); input.focus();
 }
 
 // ---------- live updates (Server-Sent Events) ----------
@@ -2371,11 +2435,19 @@ async function renderRollout() {
     : `<div class="ota-head" style="border:0;padding-top:4px"><span class="muted">${r.onTarget} of ${r.total} on ${r.target ? esc(r.target) : 'latest'} (${pct}%)</span></div>
       <div class="ota-bar"><i style="width:${pct}%"></i></div>
       ${rows ? `<table class="ota-table"><thead><tr><th>Agent version</th><th style="text-align:right">Devices</th></tr></thead><tbody>${rows}</tbody></table>` : '<p class="muted">No managed devices are reporting an agent version yet.</p>'}
-      <p class="muted" style="margin:6px 0 0">Every device updates itself within a check-in. <button class="small" id="hold-rollout">Pause rollout</button></p>`}`;
+      <p class="muted" style="margin:6px 0 0">${r.behind ? `${r.behind === 1 ? '1 phone still has' : `${r.behind} phones still have`} an older version. A phone updates about a minute after it is next online.` : 'Every phone is up to date.'}</p>
+      <div class="btn-row" style="margin-top:10px">${r.behind ? '<button class="small primary" id="update-now">Update now</button>' : ''}<button class="small" id="hold-rollout">Pause rollout</button></div>`}`;
+  $('#update-now') && $('#update-now').addEventListener('click', async e => {
+    e.target.disabled = true;
+    try {
+      const { sent } = await api('/api/agent/rollout/update-now', { method: 'POST' });
+      toast(sent ? `Update sent to ${sent} phone${sent === 1 ? '' : 's'}` : 'Already asked. Waiting for the phone to come online.'); renderRollout();
+    } catch (err) { fail(err); e.target.disabled = false; }
+  });
   $('#pick-test') && $('#pick-test').addEventListener('click', () => pickTestDevices(r.testDevices.map(d => d.id)));
   $('#release-all') && $('#release-all').addEventListener('click', async () => {
-    if (!await confirmDialog('Release to all devices', 'Send this agent build to every managed phone? Each updates itself at its next check-in. You can pause it afterward, but phones that already updated stay on the new build (it never downgrades).', 'Release to all')) return;
-    try { await api('/api/agent/rollout/release', { method: 'POST' }); toast('Releasing to all devices'); renderRollout(); } catch (e) { fail(e); }
+    if (!await confirmDialog('Release to all devices', 'Send this agent build to every managed phone? Each updates about a minute after it is next online. You can pause it afterward, but phones that already updated stay on the new build (it never downgrades).', 'Release to all')) return;
+    try { await api('/api/agent/rollout/release', { method: 'POST' }); toast('Update sent to all devices'); renderRollout(); } catch (e) { fail(e); }
   });
   $('#hold-rollout') && $('#hold-rollout').addEventListener('click', async () => {
     if (!await confirmDialog('Pause rollout', 'Hold the update at the test devices again? Phones that already updated keep the new build; the rest stop receiving it until you release again.', 'Pause')) return;
@@ -2395,7 +2467,7 @@ async function pickTestDevices(current) {
     actions: [{ label: 'Cancel' }, { label: 'Save test devices', cls: 'primary', handler: m =>
       api('/api/agent/rollout/test', { method: 'POST', body: { deviceIds: $$('.body input:checked', m).map(c => c.value) } }) }]
   });
-  if (ok) { toast('Test devices saved'); renderRollout(); }
+  if (ok) { toast('Test devices saved. The update is on its way to them.'); renderRollout(); }
 }
 
 async function editDigest() {
@@ -3263,9 +3335,7 @@ on('/settings', async (view, params) => {
           || '<tr><td colspan="5" class="empty">No API keys yet.</td></tr>'}</tbody></table>
         <p><button class="small" id="addkey">+ Create API key</button></p></div>` : ''}
     </div></div>`;
-  sectionNav(view, [['appearance', 'Appearance', ICONS.sun], ['org', 'Organization', ICONS.overview], ['company', 'Company', ICONS.content, 1], ['notify', 'Notifications', ICONS.alerts, 1], ['email', 'Email and SMTP', ICONS.mail, 1],
-    ['health', 'Health email', ICONS.report, 1], ['push', 'Instant push', ICONS.bolt], ['agent', 'Android agent', ICONS.devices], ['account', 'Your account', ICONS.user],
-    ['security', 'Security', ICONS.policies, 1], ['sso', 'Single sign-on', ICONS.lock, 1], ['api', 'API keys', ICONS.key, 1]].filter(x => !x[3] || isAdmin()), params.get('s') || 'appearance', '/settings');
+  sectionNav(view, settingsSections(), params.get('s') || 'appearance', '/settings');
   applyTheme();
 
   $('#sf').addEventListener('submit', async e => {
@@ -3330,6 +3400,11 @@ on('/settings', async (view, params) => {
   $('#fbdel') && $('#fbdel').addEventListener('click', async () => {
     if (!await confirmDialog('Turn off push', 'Remove the Firebase files? Phones go back to checking in on their timer.', 'Turn off', true)) return;
     try { await api('/api/settings/firebase', { method: 'DELETE' }); route(); } catch (e) { fail(e); }
+  });
+  // The build names its file after its version, so there is nothing to type.
+  $('#af') && $('#af').file.addEventListener('change', e => {
+    const v = /\d+(?:\.\d+)+/.exec((e.target.files[0] || {}).name || '');
+    if (v) $('#af').version.value = v[0];
   });
   $('#af') && $('#af').addEventListener('submit', async e => {
     e.preventDefault();
@@ -3627,7 +3702,7 @@ const TOUR_STEPS = [
   { nav: 'access', title: 'Users and access', text: 'Add console users and choose what each one can see and do. Give a ready-made or custom access plan, then allow or block single permissions for one person.' },
   { nav: 'settings', title: 'Settings', text: 'Notifications (email, Slack, Teams), audit forwarding to your SIEM, instant push, the agent APK, and read-only API keys for other systems to pull device and alert data.' },
   { sel: '#theme-btn', title: 'Light and dark theme', text: 'Choose light, dark, or follow your computer’s setting here. Your choice is remembered on this device.' },
-  { sel: '#search-btn', title: 'Search', text: 'Jump to any device or page. Press Ctrl+K anywhere to open it.' },
+  { sel: '#search-btn', title: 'Search', text: 'Find a device, page, setting, policy, app or contact. Press Ctrl+K or / anywhere to open it.' },
   { title: "You're all set", text: 'That’s the tour. Explore freely — and replay it anytime from “Take a tour”.' }
 ];
 

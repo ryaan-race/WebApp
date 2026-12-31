@@ -249,6 +249,9 @@ public static class Stage1Api
 
         g.MapPost("/feature-settings", async (FeatureSettingsRequest req, SettingsStore s, Audit audit, MdmDb db) =>
         {
+            // With one admin nobody could ever approve, so every erase would wait for good.
+            if (req.ApprovalsEnabled == true && await db.Users.CountAsync(u => u.Role == Roles.Admin && !u.Disabled) < 2)
+                return Results.BadRequest(new { error = "Add a second admin first, under Users and access. Nobody can approve their own request." });
             if (req.LowBatteryEnabled.HasValue) await s.Set(SettingKeys.LowBatteryEnabled, req.LowBatteryEnabled.Value ? "1" : null);
             if (req.LowBatteryThreshold.HasValue) await s.Set(SettingKeys.LowBatteryThreshold, Math.Clamp(req.LowBatteryThreshold.Value, 1, 100).ToString());
             if (req.ApprovalsEnabled.HasValue) await s.Set(SettingKeys.ApprovalsEnabled, req.ApprovalsEnabled.Value ? "1" : null);
@@ -274,8 +277,16 @@ public static class Stage1Api
         CommandTypes.Reboot => "Reboot sent",
         CommandTypes.Message => "Message sent",
         CommandTypes.Sync => "Sync sent",
-        _ => $"{type} sent"
+        CommandTypes.InstallApp => "App install sent",
+        _ => Humanize(type) + " sent"
     };
+
+    /// <summary>LOST_MODE_ON reads as "Lost mode on", so a new command type never shows its raw code.</summary>
+    static string Humanize(string type)
+    {
+        var s = type.Replace('_', ' ').ToLowerInvariant();
+        return s.Length == 0 ? s : char.ToUpperInvariant(s[0]) + s[1..];
+    }
 
     /// <summary>A short, friendly description of a browser/OS from its User-Agent string.</summary>
     static string DescribeAgent(string? ua)

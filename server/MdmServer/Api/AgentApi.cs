@@ -221,6 +221,23 @@ public static class AgentApi
 
             if (req.Results != null) await ApplyResults(db, audit, device, req.Results);
 
+            // The phone's app restarts while it updates itself, so its own "Installed" report can get lost. The version
+            // it reports is the proof; without this the update would be sent again after ten minutes.
+            var updates = await db.Commands.Where(c => c.DeviceId == device.Id && c.Type == CommandTypes.InstallApp
+                && (c.Status == CommandStatus.Pending || c.Status == CommandStatus.Sent)
+                && c.PayloadJson != null && c.PayloadJson.Contains("\"agentUpdate\"")).ToListAsync();
+            if (updates.Count > 0 && AdminApi.AgentVersionKey(device.AgentVersion) is > 0 and var have
+                && have >= AdminApi.AgentVersionKey((await db.Settings.FindAsync(SettingKeys.AgentApkVersion))?.Value))
+            {
+                foreach (var c in updates)
+                {
+                    c.Status = CommandStatus.Succeeded;
+                    c.Result = $"Installed {device.AgentVersion}";
+                    c.CompletedAt = DateTime.UtcNow;
+                }
+                await db.SaveChangesAsync();
+            }
+
             // Commands to deliver: new ones, plus ones sent >10 min ago without a result (lost in transit).
             var resendBefore = DateTime.UtcNow.AddMinutes(-10);
             var pending = await db.Commands
@@ -245,6 +262,21 @@ public static class AgentApi
                     payload["packageName"] = a.PackageName;
                     payload["url"] = $"{baseUrl}/api/agent/apps/{a.Id}/download";
                     payload["sha256"] = a.Sha256;
+                }
+                if (c.Type == CommandTypes.InstallApp && payload["agentUpdate"] != null)
+                {
+                    // Always the build the console holds now, even if a newer one was uploaded since.
+                    if (!System.IO.File.Exists(paths.AgentApk))
+                    {
+                        c.Status = CommandStatus.Failed;
+                        c.Result = "No agent app is uploaded.";
+                        c.CompletedAt = DateTime.UtcNow;
+                        continue;
+                    }
+                    payload["url"] = $"{baseUrl}/agent/agent.apk";
+                    // Stored as base64url for enrollment; the install command compares hex.
+                    if ((await db.Settings.FindAsync(SettingKeys.AgentApkSha256))?.Value is { } apkHash)
+                        payload["sha256"] = Convert.ToHexString(Microsoft.AspNetCore.WebUtilities.WebEncoders.Base64UrlDecode(apkHash)).ToLowerInvariant();
                 }
                 if (c.Type == CommandTypes.PushFile && payload["fileId"] is { } fileNode)
                 {

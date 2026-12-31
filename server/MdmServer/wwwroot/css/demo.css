@@ -1,0 +1,85 @@
+/* Client demo (/demo): the bar, the guide, the sample phone and the welcome. Colours come from app.css. */
+#demo-root [hidden] { display: none !important; }
+#demo-root button { font: inherit; cursor: pointer; white-space: normal; }
+#demo-root .demo-bar button { font-weight: 600; white-space: nowrap; }
+#demo-root button svg { width: 17px; height: 17px; flex: none; }
+.db-tag { display: inline-block; padding: 3px 9px; border-radius: 999px; background: #f5b301; color: #1d1500; font-size: 12.5px; font-weight: 700; }
+.demo-bar { position: fixed; z-index: 40; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; padding: 7px 8px 7px 12px; border-radius: 999px; background: #0f1728; color: #fff; border: 1px solid #35435a; box-shadow: 0 10px 30px rgba(8, 15, 30, .35); font-size: 13.5px; white-space: nowrap; }
+.demo-bar button { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 13px; border-radius: 999px; border: 1px solid #41506a; background: #1e2a3f; color: #fff; font-weight: 600; position: relative; }
+.demo-bar button:hover { background: #2a3954; }
+.demo-bar button[aria-expanded=true] { background: #2563eb; border-color: #2563eb; }
+.demo-bar button.new::after { content: ''; position: absolute; top: -2px; right: 2px; width: 11px; height: 11px; border-radius: 50%; background: #f5b301; }
+body.demo .content { padding-bottom: 92px; }
+body.demo .save-bar { bottom: 78px; }
+#demo-root .db-next { background: #f5b301; border-color: #f5b301; color: #1d1500; }
+
+.demo-guide, .demo-phone { position: fixed; z-index: 39; bottom: 78px; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 16px; box-shadow: 0 18px 50px rgba(8, 15, 30, .28); display: flex; flex-direction: column; }
+.demo-guide { left: 50%; margin-left: -590px; width: 370px; max-height: min(640px, calc(100vh - 160px)); }
+.demo-phone { right: 20px; width: 276px; }
+#demo-root header { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 14px 10px 10px 16px; }
+#demo-root header b { display: block; font-size: 15px; }
+#demo-root header small { color: var(--muted); font-size: 13px; }
+#demo-root .dx { display: grid; place-items: center; width: 36px; height: 36px; border: 0; border-radius: 9px; background: none; color: var(--muted); }
+#demo-root .dx:hover { background: var(--sunk); }
+.dg-list { overflow-y: auto; padding: 0 8px; }
+.dg-list button { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 8px; border: 0; border-radius: 10px; background: none; color: inherit; text-align: left; }
+.dg-list button:hover { background: var(--sunk); }
+.dg-list i { flex: none; display: grid; place-items: center; width: 27px; height: 27px; border-radius: 50%; background: var(--sunk); border: 1px solid var(--border); font-style: normal; font-size: 13px; font-weight: 650; }
+.dg-list .done i { background: #12805c; border-color: #12805c; color: #fff; }
+.dg-list span { flex: 1; min-width: 0; }
+.dg-list b { display: block; font-size: 14.5px; font-weight: 620; }
+.dg-list small { display: block; margin-top: 1px; font-size: 13px; color: var(--muted); line-height: 1.4; }
+.dg-list svg { color: var(--faint); }
+.dg-note { margin: 0; padding: 11px 16px 14px; border-top: 1px solid var(--border); font-size: 13px; line-height: 1.45; color: var(--muted); }
+
+.dp-body { margin: 0 auto 16px; width: 236px; height: 440px; max-height: calc(100vh - 250px); padding: 8px; border-radius: 32px; background: #05070c; }
+.dp-screen { height: 100%; border-radius: 25px; overflow: hidden; background: linear-gradient(170deg, #1c3a7a, #101a33 70%); color: #fff; }
+.dp-screen > div { height: 100%; display: flex; flex-direction: column; align-items: center; text-align: center; padding: 20px 14px 14px; overflow-y: auto; }
+.dp-screen small { font-size: 12px; opacity: .85; }
+.dp-clock { font-size: 34px; font-weight: 600; line-height: 1.1; }
+.dp-apps { flex: 1; align-content: center; display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px 4px; width: 100%; margin: 12px 0; }
+.dp-apps span { font-size: 10.5px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dp-apps i { display: grid; place-items: center; width: 38px; height: 38px; margin: 0 auto 4px; border-radius: 11px; font-style: normal; font-weight: 700; font-size: 17px; }
+.dp-apps .c0 { background: #2563eb; } .dp-apps .c1 { background: #0a7a53; } .dp-apps .c2 { background: #c2410c; } .dp-apps .c3 { background: #7c3aed; } .dp-apps .c4 { background: #9a5b00; } .dp-apps .c5 { background: #0e7490; }
+#demo-root .dp-screen button { width: 100%; min-height: 40px; margin-top: 8px; border: 1px solid rgba(255, 255, 255, .35); border-radius: 12px; background: rgba(255, 255, 255, .12); color: #fff; font-weight: 650; font-size: 14px; flex: none; }
+#demo-root .dp-screen .dp-sos { background: #c81e1e; border-color: #c81e1e; }
+.dp-full { justify-content: center; gap: 8px; }
+.dp-full h3 { margin: 4px 0 0; font-size: 19px; color: #fff; }
+.dp-full p { margin: 0; font-size: 14px; line-height: 1.45; }
+.dp-full svg { width: 40px; height: 40px; flex: none; }
+.dp-full.lost { background: #8f1616; } .dp-full.ring { background: #1d4fd8; } .dp-full.msg { background: #0f1728; }
+.dp-full.ring svg { animation: dp-ring .5s infinite alternate; }
+.dp-call { display: block; margin: 8px 0; padding: 9px 14px; border-radius: 999px; background: #fff; color: #8f1616; font-size: 14px; }
+.dp-spin { width: 34px; height: 34px; border-radius: 50%; border: 3px solid rgba(255, 255, 255, .3); border-top-color: #fff; animation: dp-spin 1s linear infinite; }
+@keyframes dp-ring { from { transform: rotate(-14deg); } to { transform: rotate(14deg); } }
+@keyframes dp-spin { to { transform: rotate(1turn); } }
+
+.demo-hello { position: fixed; inset: 0; z-index: 120; display: grid; place-items: center; padding: 18px; background: rgba(8, 13, 24, .62); backdrop-filter: blur(5px); overflow-y: auto; }
+.demo-hello > div { width: min(530px, 100%); padding: 28px; border-radius: 18px; background: var(--panel); color: var(--text); border: 1px solid var(--border); box-shadow: 0 24px 70px rgba(8, 15, 30, .4); }
+.demo-hello h2 { margin: 14px 0 8px; font-size: 23px; line-height: 1.25; }
+.demo-hello p { margin: 0 0 10px; color: var(--muted); font-size: 15px; line-height: 1.55; }
+.dh-btns { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 20px; }
+.dh-btns button { flex: 1 1 215px; min-height: 44px; border-radius: 11px; border: 1px solid var(--border); background: var(--panel); color: var(--text); font-weight: 620; }
+#demo-root .dh-btns .dh-main { background: #2563eb; border-color: #2563eb; color: #fff; }
+#demo-root button:focus-visible { outline: 3px solid #7aa2ff; outline-offset: 2px; }
+
+@media (min-width: 1100px) { body.demo-phone-open .main { padding-right: 316px; } }
+@media (max-width: 1239px) { .demo-guide { left: 20px; margin-left: 0; } }
+@media (max-width: 960px) {
+  .demo-bar { bottom: calc(74px + env(safe-area-inset-bottom)); }
+  body.demo .content { padding-bottom: 150px; }
+  body.demo .save-bar { bottom: calc(136px + env(safe-area-inset-bottom)); }
+  .demo-guide, .demo-phone { bottom: calc(130px + env(safe-area-inset-bottom)); max-height: calc(100vh - 200px); max-height: calc(100dvh - 200px); }
+  .dp-body { max-height: calc(100dvh - 300px); }
+}
+@media (max-width: 700px) {
+  .db-txt { display: none; }
+  .demo-guide { left: 10px; right: 10px; width: auto; }
+  .demo-phone { right: 50%; transform: translateX(50%); }
+  .demo-hello > div { padding: 22px 20px; }
+}
+@media (max-width: 380px) { .demo-bar { gap: 6px; padding: 6px 7px; } .demo-bar button { padding: 0 10px; } #demo-root .demo-bar button svg { display: none; } }
+/* While a dialog, the menu or the search is open, the demo controls step back. */
+body:has(#modal-root > *) #demo-root .demo-bar, body:has(#modal-root > *) .demo-guide, body.drawer-open .demo-bar, body.drawer-open .demo-guide, body.drawer-open .demo-phone, body:has(.tour) .demo-bar, body:has(.tour) .demo-guide, body:has(.tour) .demo-phone { visibility: hidden; }
+@media (prefers-reduced-motion: reduce) { .dp-full.ring svg, .dp-spin { animation: none; } }
+@media print { #demo-root { display: none; } }

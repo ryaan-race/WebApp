@@ -67,8 +67,9 @@ public static class Permissions
 
     static readonly Dictionary<string, Info> ByKey = All.ToDictionary(p => p.Key);
 
-    static readonly string[] ViewerSet = All.Where(p => p.Group == See).Select(p => p.Key).ToArray();
-    static readonly string[] HelpdeskSet = ViewerSet.Concat([CmdBasic, CmdLocate, CmdPasscode, CmdReboot, CmdLost, CmdScreen, Broadcast, AlertsAck, Portal]).ToArray();
+    // An enrollment code is a key, not just something to read: whoever has it can add a phone. So a viewer does not get it.
+    static readonly string[] ViewerSet = All.Where(p => p.Group == See && p.Key != Enrollment).Select(p => p.Key).ToArray();
+    static readonly string[] HelpdeskSet = ViewerSet.Concat([Enrollment, CmdBasic, CmdLocate, CmdPasscode, CmdReboot, CmdLost, CmdScreen, Broadcast, AlertsAck, Portal]).ToArray();
 
     /// <summary>The permissions of a built-in role. An unknown role gets nothing.</summary>
     public static IReadOnlyCollection<string> ForRole(string role) => role switch
