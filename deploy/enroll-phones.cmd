@@ -2,6 +2,8 @@
 setlocal
 title Prime Shield - Enroll phones
 set "PRIME_SHIELD_FILE=%~f0"
+rem Started from PowerShell 7, Windows PowerShell would look for its commands in the wrong folders.
+set "PSModulePath="
 "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -Command "$t = [IO.File]::ReadAllText($env:PRIME_SHIELD_FILE); & ([scriptblock]::Create($t.Substring($t.LastIndexOf('#PS-BEGIN#'))))"
 exit /b %errorlevel%
 
