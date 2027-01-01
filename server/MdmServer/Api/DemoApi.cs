@@ -66,7 +66,9 @@ public static partial class DemoApi
         {
             var ok = IsAdmin(ctx) || await Visitor(ctx, db) != null;
             ctx.Response.Headers.CacheControl = "no-store";
-            return Results.File(ok ? Path.Combine(dir, "demo.html") : Path.Combine(app.Environment.WebRootPath, "demo-login.html"), "text/html; charset=utf-8");
+            if (ok) return Results.File(Path.Combine(dir, "demo.html"), "text/html; charset=utf-8");
+            await ctx.SendPage("demo-login.html");
+            return Results.Empty;
         });
         app.MapGet("/demo/{file}", async (string file, HttpContext ctx, MdmDb db) =>
         {
