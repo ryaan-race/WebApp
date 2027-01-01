@@ -980,31 +980,19 @@ on('/support', async view => {
   const settings = await api('/api/settings').catch(() => ({}));
   const comp = (settings.agent && settings.agent.adminComponent) || 'com.webapp.mdmagent/.AdminReceiver';
   const server = location.origin;
-  view.innerHTML = `<div class="page-head"><div><h1>Support</h1><div class="sub">Enroll a new phone with the one-click ADB script</div></div></div>
-    <div class="notice info">Use this to onboard every new device. It installs the agent, makes the phone a device owner, and enrolls it — no typing on the phone. About 3–5 minutes per phone.</div>
+  view.innerHTML = `<div class="page-head"><div><h1>Support</h1><div class="sub">How to enroll company phones by cable</div></div></div>
+    <div class="notice info">The Windows tool installs the phone app, makes it the manager of the phone and enrolls it. There is nothing to type, and one file works for many phones.</div>
 
     <div class="panel" style="margin-bottom:16px">
-      <h2>What you need (one-time)</h2>
+      <h2>Enroll phones with the Windows tool</h2>
+      <p class="muted">You need a Windows 10 or 11 PC with internet, and a USB cable that carries data.</p>
       <ol class="steps">
-        <li>A <b>Windows PC</b> and a USB cable.</li>
-        <li><b>Android platform-tools (adb)</b> — download from <a href="https://developer.android.com/tools/releases/platform-tools" target="_blank" rel="noopener">developer.android.com</a> and unzip to a folder such as <code>C:\\platform-tools</code>.</li>
-        <li>The <b>agent app</b> (<code>mdm-agent.apk</code>), from the "Android agent APK" build. Put it in the platform-tools folder.</li>
-        <li>The <b>enrollment script</b>. Open PowerShell in the platform-tools folder and run:
-          <pre class="code">Invoke-WebRequest -Uri "https://raw.githubusercontent.com/ryaan-race/WebApp/claude/project-thread-5dggm7/deploy/enroll-device.ps1" -OutFile "enroll-device.ps1"</pre></li>
-      </ol>
-    </div>
-
-    <div class="panel" style="margin-bottom:16px">
-      <h2>Enroll a phone — 5 steps</h2>
-      <ol class="steps">
-        <li><b>Prepare the phone.</b> Factory reset it. On the welcome screen, <b>do not sign in to any Google account</b> — a device owner needs zero accounts — then finish setup.
-          <div class="sub">Re-using a phone instead of a fresh reset? Remove every account first: Settings → Passwords &amp; accounts.</div></li>
-        <li><b>Turn on USB debugging.</b> Settings → About phone → tap <b>Build number</b> 7 times; then Settings → System → Developer options → enable <b>USB debugging</b>. Plug the phone into the PC and tap <b>Allow</b> on the "Allow USB debugging?" prompt.</li>
-        <li><b>Create a token.</b> Go to <a href="#/enrollment">Enrollment</a>, create a token, and copy its code.</li>
-        <li><b>Run the script</b> in the platform-tools PowerShell window (paste your token in place of &lt;TOKEN&gt;):
-          <pre class="code">powershell -ExecutionPolicy Bypass -File .\\enroll-device.ps1 -Token "&lt;TOKEN&gt;"</pre>
-          <div class="sub">It targets this server by default (<code>${esc(server)}</code>); to point elsewhere add <code>-Server https://your-host</code>. The script prints 6 steps and stops with a clear reason if any fails.</div></li>
-        <li><b>Done.</b> The phone shows as managed, and appears under <a href="#/devices">Devices</a> within a minute.</li>
+        <li><b>Download the tool.</b> Go to <a href="#/enrollment">Enrollment</a> and press <b>Download Windows tool</b>. Choose the policy, the group and how many phones it may enroll.</li>
+        <li><b>Prepare the phone.</b> Factory reset it. <b>Do not sign in to any Google account</b>, connect it to Wi-Fi, and finish setup.</li>
+        <li><b>Turn on USB debugging.</b> Settings, About phone: tap <b>Build number</b> 7 times. Then Settings, System, Developer options: turn on <b>USB debugging</b>.</li>
+        <li><b>Double-click "Enroll phones.cmd"</b> and plug in the phone. Tap <b>Allow</b> on the phone, and press Enter in the window when it shows your phone. If the browser or Windows warns about the file, choose Keep and Run.
+          <div class="sub">The first time, it gets Google's phone connection tool (adb, about 8 MB) by itself.</div></li>
+        <li><b>Wait for "is enrolled".</b> The phone is then in the list under <a href="#/devices">Devices</a>. Plug in the next one, or close the window.</li>
       </ol>
     </div>
 
@@ -1013,14 +1001,20 @@ on('/support', async view => {
       <dl class="kv">
         <dt>No authorized device</dt><dd>Check the cable, set the phone's USB mode to <b>File transfer</b>, and tap <b>Allow</b> on the USB-debugging prompt. On Windows you may need the OEM USB driver (e.g. Motorola). Then re-run.</dd>
         <dt>Accounts present</dt><dd>A device owner needs zero accounts. Remove every account (Settings → Passwords &amp; accounts), or factory reset without signing in, then re-run.</dd>
-        <dt>Token invalid or expired</dt><dd>A token stops working when it expires, reaches its device limit or is revoked. Create a fresh one on <a href="#/enrollment">Enrollment</a> and re-run.</dd>
-        <dt>Install did not succeed</dt><dd>Make sure <code>mdm-agent.apk</code> is in the current folder, or pass <code>-Apk &lt;path&gt;</code>.</dd>
-        <dt>"Invalid component for device owner"</dt><dd>The phone finished setup already. The script handles this for you; by hand, clear the provisioned flags first (see the manual method).</dd>
+        <dt>Token invalid or expired</dt><dd>A token stops working when it expires, reaches its device limit or is revoked. Download the tool again from <a href="#/enrollment">Enrollment</a>.</dd>
+        <dt>The phone refuses the app</dt><dd>On some phones, such as Xiaomi, turn on <b>Install via USB</b> in Developer options and accept the question on the phone.</dd>
+        <dt>"Already managed by another app"</dt><dd>Factory reset the phone and try again.</dd>
       </dl>
     </div>
 
     <div class="panel">
-      <h2>Manual method (no script)</h2>
+      <h2>Other way: PowerShell script</h2>
+      <ol class="steps">
+        <li>Download <b>Android platform-tools (adb)</b> from <a href="https://developer.android.com/tools/releases/platform-tools" target="_blank" rel="noopener">developer.android.com</a>, unzip it, and put the phone app (<a href="/agent/agent.apk" download="mdm-agent.apk">mdm-agent.apk</a>) in the same folder.</li>
+        <li>Get the script:<pre class="code">Invoke-WebRequest -Uri "https://raw.githubusercontent.com/ryaan-race/WebApp/claude/project-thread-5dggm7/deploy/enroll-device.ps1" -OutFile "enroll-device.ps1"</pre></li>
+        <li>Create a token on <a href="#/enrollment">Enrollment</a>, then run:<pre class="code">powershell -ExecutionPolicy Bypass -File .\\enroll-device.ps1 -Token "&lt;TOKEN&gt;"</pre></li>
+      </ol>
+      <h2>Manual method (macOS or Linux)</h2>
       <p class="muted">For macOS or Linux, or if the script can't run. Run these from the platform-tools folder with the phone connected and no accounts on it.</p>
       <ol class="steps">
         <li>Confirm the phone is connected — it should list one device as <code>device</code>:<pre class="code">adb devices</pre></li>
@@ -2497,16 +2491,20 @@ on('/enrollment', async view => {
   // The script targets this server unless told otherwise, so only add -Server when the address differs.
   const base = settings.effectiveBaseUrl || location.origin;
   const command = token => `powershell -ExecutionPolicy Bypass -File .\\enroll-device.ps1 -Token "${token}"${base.replace(/\/$/, '') === 'https://mdm.primefixel.com' ? '' : ` -Server ${base}`}`;
+  const canTool = can('enrollment.manage') && settings.agent.uploaded;
   view.innerHTML = `${pageHead('Enrollment', `Add company phones to ${esc(brandName())}`, allow('enrollment.manage', '<button class="primary" id="new">+ New token</button>'))}
     ${settings.agent.uploaded ? '' : `<div class="notice">Upload the agent APK in <a href="#/settings?s=agent">Settings</a> before enrolling with a QR code. The code tells the phone where to download it.</div>`}
     <div class="grid cols-main">
       <div class="panel"><div class="panel-head"><h2>Enroll a phone by cable</h2><span class="badge ok">Recommended</span></div>
         <ol class="stepper">
-          <li><b>Factory reset the phone</b><small>Skip adding any Google account during setup.</small></li>
-          <li><b>Turn on USB debugging and connect the cable</b><small>Settings, About phone, tap Build number 7 times. Then Developer options, USB debugging.</small></li>
-          <li><b>Run the enrollment script on your PC</b><small>In the platform-tools folder. Copy the command with its token from the list${adminOnly('. First time? See <a href="#/support">Support</a>')}.</small><pre class="code">${esc(command('<TOKEN>'))}</pre></li>
-          <li><b>Check that the phone appears in <a href="#/devices">Devices</a></b><small>It checks in within about a minute.</small></li>
+          <li><b>Download the Windows tool</b><small>It gets everything it needs and has your enrollment code inside. One file works for many phones.</small>
+            ${canTool ? '<button class="primary" id="tool" style="margin-top:9px">' + ICONS.download + '<span>Download Windows tool</span></button>' : '<small>Use <b>Windows tool</b> on a code in the list.</small>'}</li>
+          <li><b>Factory reset the phone</b><small>Skip the Google sign-in, and connect it to Wi-Fi.</small></li>
+          <li><b>Turn on USB debugging</b><small>Settings, About phone, tap Build number 7 times. Then Developer options, USB debugging.</small></li>
+          <li><b>Double-click the file and plug in the phone</b><small>Tap Allow on the phone, then follow the window. If the browser or Windows warns about the file, choose Keep and Run.</small></li>
+          <li><b>Check that the phone appears in <a href="#/devices">Devices</a></b><small>The window also tells you when it has arrived. Then plug in the next phone.</small></li>
         </ol>
+        <details class="more"><summary>Use PowerShell commands instead</summary><p class="muted">Run this in the platform-tools folder. Copy the command with its code from the list${adminOnly('. Setup steps are in <a href="#/support">Support</a>')}.</p><pre class="code">${esc(command('<TOKEN>'))}</pre></details>
         <details class="more"><summary>Enroll with a QR code instead</summary><ol class="steps">
           <li>Factory reset the phone (or take a new one out of the box). Android 9 or newer.</li>
           <li>On the first <b>Welcome</b> screen, tap the same spot 6 times. A QR scanner opens.</li>
@@ -2515,10 +2513,36 @@ on('/enrollment', async view => {
       <div class="panel list"><div class="panel-head"><h2>Tokens</h2></div>
         ${tokens.map(t => `<div class="list-row top" data-id="${t.id}"><span class="ic ${t.usable ? 'ok' : 'none'}">${ICONS.key}</span><span class="lr-main"><b>${esc(t.name)}</b> ${t.usable ? '<span class="badge ok">Active</span>' : t.revoked ? '<span class="badge bad">Revoked</span>' : '<span class="badge">Expired</span>'}
           <small class="mono">${esc(t.token)}</small><small>${esc(pName(t.policyId))}${t.group ? ` · ${esc(t.group)}` : ''} · ${t.uses}${t.maxUses ? ` of ${t.maxUses}` : ''} used · ${t.expiresAt ? `${t.usable ? 'expires' : 'expired'} ${new Date(t.expiresAt).toLocaleDateString()}` : 'never expires'}</small>
-          <span class="btn-row">${t.usable ? '<button class="small" data-act="copy">Copy command</button><button class="small" data-act="qr">Show QR</button>' : ''}${allow('enrollment.manage', t.usable ? '<button class="small danger" data-act="revoke">Revoke</button>' : '<button class="small danger" data-act="del">Delete</button>')}</span></span></div>`).join('')
+          <span class="btn-row">${t.usable ? '<button class="small" data-act="tool">Windows tool</button><button class="small" data-act="copy">Copy command</button><button class="small" data-act="qr">Show QR</button>' : ''}${allow('enrollment.manage', t.usable ? '<button class="small danger" data-act="revoke">Revoke</button>' : '<button class="small danger" data-act="del">Delete</button>')}</span></span></div>`).join('')
           || '<p class="empty">No enrollment tokens yet.</p>'}</div>
     </div>`;
 
+  const getTool = async t => {
+    const code = await api(`/api/enrollment/tokens/${t.id}/windows-tool`);
+    const a = document.createElement('a'), url = URL.createObjectURL(new Blob([code], { type: 'application/octet-stream' }));
+    a.href = url; a.download = 'Enroll phones.cmd'; a.click(); setTimeout(() => URL.revokeObjectURL(url), 10000);
+    toast('Downloaded. Open "Enroll phones.cmd" on a Windows PC.');
+  };
+  $('#tool') && $('#tool').addEventListener('click', async () => {
+    const t = await modal({
+      title: 'Download Windows tool',
+      body: `<form id="wf"><label class="field"><span>Policy</span><select name="policyId">${policies.map(p => `<option value="${p.id}" ${p.isDefault ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>
+        <label class="field"><span>Group</span><input name="group" placeholder="Optional"></label>
+        <div class="grid cols-2"><label class="field"><span>Number of phones</span><input name="maxUses" type="number" min="1" max="1000" value="10" required></label>
+        <label class="field"><span>Works for (days)</span><input name="expiresInDays" type="number" min="1" max="90" value="7" required></label></div></form>
+        <p class="notice" style="margin-bottom:0">The file holds an enrollment code. Keep it to yourself. If it gets lost, revoke the code in the list.</p>`,
+      actions: [{ label: 'Cancel' }, { label: 'Download', cls: 'primary', handler: m => {
+        if (!$('#wf', m).reportValidity()) return false;
+        const f = Object.fromEntries(new FormData($('#wf', m)));
+        return api('/api/enrollment/tokens', { method: 'POST', body: {
+          name: `Windows tool${f.group.trim() ? `, ${f.group.trim()}` : ''}`, group: f.group, policyId: +f.policyId || null, maxUses: +f.maxUses, expiresInDays: +f.expiresInDays
+        } });
+      } }]
+    });
+    if (!t || !t.id) return;
+    try { await getTool(t); } catch (e) { fail(e); }
+    route();
+  });
   $('#new') && $('#new').addEventListener('click', async () => {
     const ok = await modal({
       title: 'New enrollment token',
@@ -2543,6 +2567,7 @@ on('/enrollment', async view => {
   $$('[data-act]', view).forEach(b => b.addEventListener('click', async () => {
     const id = +b.closest('[data-id]').dataset.id, t = tokens.find(x => x.id === id);
     try {
+      if (b.dataset.act === 'tool') return await getTool(t);
       if (b.dataset.act === 'copy') { await navigator.clipboard.writeText(command(t.token)); return toast('Command copied. Paste it in PowerShell.'); }
       if (b.dataset.act === 'qr') return showQr(t, settings);
       if (b.dataset.act === 'revoke') { if (await confirmDialog('Revoke', `Stop new phones from enrolling with "${esc(t.name)}"? Enrolled phones are not affected.`, 'Revoke', true)) { await api(`/api/enrollment/tokens/${id}/revoke`, { method: 'POST' }); route(); } }
