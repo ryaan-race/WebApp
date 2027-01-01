@@ -141,7 +141,7 @@ public class BackupService(StoragePaths paths, MdmDb db, IWebHostEnvironment env
         return new BackupInfo(fi.Name, fi.Length, fi.CreationTimeUtc);
     }
 
-    static string? ReadResource(string logicalName)
+    internal static string? ReadResource(string logicalName)
     {
         var asm = Assembly.GetExecutingAssembly();
         using var s = asm.GetManifestResourceStream(logicalName);

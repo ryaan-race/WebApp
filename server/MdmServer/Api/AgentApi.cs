@@ -13,6 +13,7 @@ public static class AgentApi
         int SdkInt, string? SecurityPatch, string? AgentVersion, string? ManagementMode, string? SuggestedName);
 
     public record EnrollRequest(string EnrollmentToken, DeviceInfo Device);
+    public record EnrollCheck(string? Serial);
 
     public record AppInfo(string PackageName, string? Label, string? VersionName, long VersionCode, bool System, bool Hidden);
 
@@ -137,6 +138,27 @@ public static class AgentApi
             await db.SaveChangesAsync();
             live.Publish("device", new { id = device.Id }, device.Group);
             return Results.Ok(new { deviceId = device.Id, deviceToken, deviceName = device.Name });
+        }).RequireRateLimiting("agent");
+
+        // The Windows enrollment tool asks this: does the code still work, and has this phone arrived?
+        g.MapPost("/enroll-check", async (EnrollCheck req, HttpContext ctx, MdmDb db) =>
+        {
+            var auth = ctx.Request.Headers.Authorization.ToString();
+            var code = auth.StartsWith("Bearer ") ? auth[7..] : "";
+            var token = code == "" ? null : await db.EnrollmentTokens.FirstOrDefaultAsync(t => t.Token == code);
+            if (token == null || token.Revoked || token.ExpiresAt < DateTime.UtcNow)
+                return Results.Json(new { error = "Enrollment token is invalid or expired." }, statusCode: 403);
+            var phone = string.IsNullOrWhiteSpace(req.Serial) || req.Serial == "unknown" ? null
+                : await db.Devices.Where(d => d.Serial == req.Serial && d.Status == DeviceStatus.Active).OrderByDescending(d => d.EnrolledAt).FirstOrDefaultAsync();
+            var apk = (await db.Settings.FindAsync(SettingKeys.AgentApkSha256))?.Value;
+            return Results.Ok(new
+            {
+                usable = EnrollmentApi.IsUsable(token),
+                left = token.MaxUses - token.Uses,
+                managed = phone != null,
+                enrolledAt = phone?.EnrolledAt,
+                agentSha256 = apk == null ? null : Convert.ToHexString(System.Buffers.Text.Base64Url.DecodeFromChars(apk))
+            });
         }).RequireRateLimiting("agent");
 
         g.MapPost("/checkin", async (CheckInRequest req, HttpContext ctx, MdmDb db, Audit audit, Alerts alerts, ComplianceEngine compliance, Firebase firebase, LiveHub live, Geofencing geofencing, StoragePaths paths) =>

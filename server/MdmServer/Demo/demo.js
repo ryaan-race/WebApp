@@ -275,7 +275,7 @@
       return S.get[p].filter(e => (!t || JSON.stringify(e).toLowerCase().includes(t)) && (!type || e.type === type));
     }
     if ((m = p.match(/^schedules\/(\d+)\/run$/))) { const s = S.get.schedules.find(x => x.id === +m[1]), ds = target(s); ds.forEach(d => command(d, s.commandType)); Object.assign(s, { lastRunAt: now(), lastRunCount: ds.length }); return { queued: ds.length }; }
-    if ((m = p.match(/^enrollment\/tokens\/(\d+)\/(revoke|provisioning)$/))) { if (m[2] === 'provisioning') off('The enrollment QR code'); Object.assign(S.get['enrollment/tokens'].find(x => x.id === +m[1]), { revoked: true, usable: false }); return {}; }
+    if ((m = p.match(/^enrollment\/tokens\/(\d+)\/(revoke|provisioning|windows-tool)$/))) { if (m[2] === 'provisioning') off('The enrollment QR code'); if (m[2] === 'windows-tool') off('The Windows tool'); Object.assign(S.get['enrollment/tokens'].find(x => x.id === +m[1]), { revoked: true, usable: false }); return {}; }
     if ((p === 'apps' || p === 'content') && !get) off('Uploading files');
     if ((m = p.match(/^(work-contacts|geofences|schedules|smart-groups|compliance\/rules|apps|content|policies|users|enrollment\/tokens)(?:\/(\d+))?$/))) return collection(m[1], m[2], method, body);
     if (p === 'access/plans' || p.startsWith('access/plans/')) {

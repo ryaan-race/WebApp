@@ -1,0 +1,20 @@
+name: Windows enrollment tool
+
+on:
+  push:
+    paths: ["deploy/enroll-phones.cmd", "deploy/tests/**", ".github/workflows/enroll-tool.yml"]
+  pull_request:
+    paths: ["deploy/enroll-phones.cmd", "deploy/tests/**", ".github/workflows/enroll-tool.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run the tool against pretend phones
+        run: python deploy/tests/test_enroll_phones.py -v

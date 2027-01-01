@@ -1,4 +1,6 @@
+using System.Text;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using MdmServer.Data;
 using MdmServer.Services;
 using Microsoft.EntityFrameworkCore;
@@ -57,6 +59,17 @@ public static class EnrollmentApi
         return json;
     }
 
+    /// <summary>
+    /// "Enroll phones.cmd" for Windows: deploy/enroll-phones.cmd with the address and code filled in.
+    /// Null if the address or code holds anything but plain characters, because both end up inside a program.
+    /// </summary>
+    public static byte[]? EnrollTool(string baseUrl, string code)
+    {
+        if (!Regex.IsMatch(baseUrl, @"^https?://[A-Za-z0-9.\-]+(:\d+)?(/[A-Za-z0-9._\-/]*)?\z") || !Regex.IsMatch(code, @"^[A-Za-z0-9_\-]+\z")) return null;
+        var script = BackupService.ReadResource("deploy.enroll-phones.cmd")!.Replace("__SERVER__", baseUrl).Replace("__CODE__", code);
+        return Encoding.ASCII.GetBytes(script.ReplaceLineEndings("\r\n"));
+    }
+
     public static void Map(WebApplication app)
     {
         var g = app.MapGroup("/api/enrollment").RequireAuthorization();
@@ -113,6 +126,19 @@ public static class EnrollmentApi
             return payload == null
                 ? Results.BadRequest(new { error = "Upload the agent APK in Settings first." })
                 : Results.Text(payload.ToJsonString(new() { WriteIndented = true }), "application/json");
+        }).RequireAuthorization(Permissions.Enrollment);
+
+        g.MapGet("/tokens/{id:int}/windows-tool", async (int id, MdmDb db, HttpContext ctx, SettingsStore settings, IConfiguration config, Audit audit) =>
+        {
+            var t = await db.EnrollmentTokens.FindAsync(id);
+            if (t == null) return Results.NotFound();
+            if (!IsUsable(t)) return Results.BadRequest(new { error = "This code no longer works. Create a new one." });
+            if (await settings.Get(SettingKeys.AgentApkSha256) == null) return Results.BadRequest(new { error = "Upload the agent APK in Settings first." });
+            var file = EnrollTool(await ctx.BaseUrl(settings, config), t.Token);
+            if (file == null) return Results.BadRequest(new { error = "The public server URL in Settings is not a plain web address. Correct it first." });
+            audit.Log("enrollment.tool_downloaded", t.Name);
+            await db.SaveChangesAsync();
+            return Results.File(file, "application/octet-stream", "Enroll phones.cmd");
         }).RequireAuthorization(Permissions.Enrollment);
 
         g.MapGet("/tokens/{id:int}/qr.png", async (int id, MdmDb db, HttpContext ctx, SettingsStore settings, IConfiguration config) =>
