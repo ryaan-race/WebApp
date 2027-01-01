@@ -298,11 +298,7 @@ ctp.Mappings[".webmanifest"] = "application/manifest+json";
 app.UseStaticFiles(new StaticFileOptions { ContentTypeProvider = ctp });
 
 // Friendly URL for the public self-service portal.
-app.MapGet("/portal", async ctx =>
-{
-    ctx.Response.ContentType = "text/html";
-    await ctx.Response.SendFileAsync(Path.Combine(app.Environment.WebRootPath, "portal.html"));
-});
+app.MapGet("/portal", ctx => ctx.SendPage("portal.html"));
 
 app.UseRateLimiter();
 app.UseAuthentication();
@@ -335,8 +331,7 @@ app.MapGet("/api/live", (HttpContext ctx, LiveHub hub, ClaimsPrincipal user) => 
 app.MapFallback(async ctx =>
 {
     if (ctx.Request.Path.StartsWithSegments("/api")) { ctx.Response.StatusCode = 404; return; }
-    ctx.Response.ContentType = "text/html";
-    await ctx.Response.SendFileAsync(Path.Combine(app.Environment.WebRootPath, "index.html"));
+    await ctx.SendPage("index.html");
 });
 
 app.Run();

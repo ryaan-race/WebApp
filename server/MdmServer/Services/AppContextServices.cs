@@ -163,6 +163,16 @@ public static class HttpExtensions
 {
     public static string UserName(this ClaimsPrincipal user) => user.Identity?.Name ?? "unknown";
 
+    /// <summary>Sends a page from wwwroot. Link previews need full addresses, so {{BASE}} becomes the server address.</summary>
+    public static async Task SendPage(this HttpContext ctx, string file)
+    {
+        var sp = ctx.RequestServices;
+        var html = await File.ReadAllTextAsync(Path.Combine(sp.GetRequiredService<IWebHostEnvironment>().WebRootPath, file));
+        var url = await ctx.BaseUrl(sp.GetRequiredService<SettingsStore>(), sp.GetRequiredService<IConfiguration>());
+        ctx.Response.ContentType = "text/html; charset=utf-8";
+        await ctx.Response.WriteAsync(html.Replace("{{BASE}}", System.Net.WebUtility.HtmlEncode(url)));
+    }
+
     public static async Task<string> BaseUrl(this HttpContext ctx, SettingsStore settings, IConfiguration config)
     {
         var url = await settings.Get(SettingKeys.PublicBaseUrl);
