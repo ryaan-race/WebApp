@@ -89,7 +89,8 @@ function Get-Agent($sha256) {
 
 # Returns $null when the phone is enrolled, or else the reason in plain words.
 # $before: when this phone was enrolled the last time, if ever. A newer time means that it has arrived now.
-function Add-Phone($serial, $apk, $before) {
+# $id: the serial number Android itself reports, which the console shows. It can differ from the one on the cable.
+function Add-Phone($serial, $id, $apk, $before) {
     $owner = Invoke-Phone $serial dumpsys device_policy
     $mine = $false
     if ($owner -match '(?s)Device Owner:.{0,200}?ComponentInfo\{([^/}]+)/') {
@@ -138,7 +139,7 @@ function Add-Phone($serial, $apk, $before) {
             $sent = Get-Date
         }
         Start-Sleep -Seconds 4
-        $answer = Get-Check $serial
+        $answer = Get-Check $id
         if ($answer -and $answer.managed -and "$($answer.enrolledAt)" -ne "$before") { return $null }
     }
     if ($answer -and -not $answer.usable) { return 'The enrollment code has expired or reached its phone limit. Download a new file from the Enrollment page.' }
@@ -186,14 +187,15 @@ while ($true) {
         $seen[$serial] = $true; $hint = ''
         $name = ((Invoke-Phone $serial getprop ro.product.manufacturer) + ' ' + (Invoke-Phone $serial getprop ro.product.model)).Trim()
         Write-Host "`n  Phone found: $name  ($serial)" -ForegroundColor White
-        $known = Get-Check $serial
+        $id = (Invoke-Phone $serial getprop ro.serialno).Trim(); if (-not $id) { $id = $serial }
+        $known = Get-Check $id
         if ($known -and $known.managed -and (Invoke-Phone $serial dumpsys device_policy) -match "Device Owner:(.|\n){0,200}?$([regex]::Escape($Pkg))") {
             Good 'This phone is already enrolled. Nothing to do.'
         } elseif ((Read-Host '  Press Enter to enroll it as a company phone, or type S and Enter to skip') -match '^\s*s') {
             Say 'Skipped.'
         } else {
             $before = ''; if ($known) { $before = "$($known.enrolledAt)" }
-            $problem = Add-Phone $serial $apk $before
+            $problem = Add-Phone $serial $id $apk $before
             if ($problem) {
                 Write-Host "  [NOT DONE] $problem" -ForegroundColor Red
                 Say 'Fix this, then unplug the phone and plug it in again.'

@@ -1014,7 +1014,7 @@ on('/support', async view => {
         <li>Get the script:<pre class="code">Invoke-WebRequest -Uri "https://raw.githubusercontent.com/ryaan-race/WebApp/claude/project-thread-5dggm7/deploy/enroll-device.ps1" -OutFile "enroll-device.ps1"</pre></li>
         <li>Create a token on <a href="#/enrollment">Enrollment</a>, then run:<pre class="code">powershell -ExecutionPolicy Bypass -File .\\enroll-device.ps1 -Token "&lt;TOKEN&gt;"</pre></li>
       </ol>
-      <h2>Manual method (macOS or Linux)</h2>
+      <h2 style="margin-top:22px">Manual method (macOS or Linux)</h2>
       <p class="muted">For macOS or Linux, or if the script can't run. Run these from the platform-tools folder with the phone connected and no accounts on it.</p>
       <ol class="steps">
         <li>Confirm the phone is connected — it should list one device as <code>device</code>:<pre class="code">adb devices</pre></li>

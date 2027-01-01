@@ -60,12 +60,19 @@ def run(name, phones, expect, left=5, keys="\n\n\n\n", known=(), code=True, chec
             part = folder / "part.ps1"; part.write_text(text[text.rindex("#PS-BEGIN#"):])
             command = [sys.argv[1], "-NoProfile", "-File", str(part)]
         try:
-            p = subprocess.run(command, input=keys, text=True, capture_output=True, timeout=120, env=env, cwd=folder)
-            out, status = p.stdout + p.stderr, p.returncode
-        except subprocess.TimeoutExpired as e: out, status = f"TIMED OUT {e.stdout}", -1
+            # Output goes to a file: the background part of the real adb would keep a pipe open for ever.
+            with open(pathlib.Path(plain) / "out.txt", "w+") as log:
+                p = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=log, stderr=log, text=True, env=env, cwd=folder)
+                p.stdin.write(keys); p.stdin.close()
+                status = p.wait(90)
+        except subprocess.TimeoutExpired:
+            status = "TIMED OUT"
+            subprocess.run(["taskkill", "/f", "/t", "/pid", str(p.pid)] if WINDOWS else ["kill", str(p.pid)], stdout=subprocess.DEVNULL)
+        out = (pathlib.Path(plain) / "out.txt").read_text(errors="replace")
+        if real_adb: subprocess.run([str(home / "PrimeShield/platform-tools/adb.exe"), "kill-server"], timeout=30)
         after = json.loads(state.read_text())
     srv.shutdown()
-    problems = [f"missing: {x}" for x in expect if x not in out] + [f"should not be there: {x}" for x in refuse if x in out]
+    problems = (["timed out"] if status == "TIMED OUT" else []) + [f"missing: {x}" for x in expect if x not in out] + [f"should not be there: {x}" for x in refuse if x in out]
     for serial, phone in after["phones"].items():
         if any(v != "1" for v in phone.get("flags", {}).values()): problems.append(f"{serial} left as not set up: {phone['flags']}")
     if check and not check(after): problems.append("wrong end state: " + json.dumps(after["phones"]))
@@ -82,6 +89,7 @@ TESTS = [
     dict(name="managed by another app", phones={"A1": ready(owner="com.other.mdm")}, expect=["already managed by another app (com.other.mdm)"], check=lambda s: installs(s) == 0),
     dict(name="already enrolled", phones={"A1": ready(owner=PKG, enrolled=True)}, known=["A1"], expect=["already enrolled. Nothing to do"], check=lambda s: installs(s) == 0),
     dict(name="erased phone comes back", phones={"A1": ready()}, known=["A1"], expect=["is enrolled and is now in the console"], check=lambda s: s["phones"]["A1"].get("enrolled")),
+    dict(name="other serial number on the cable", phones={"usb-1": ready(serial="ZY22ABC")}, expect=["is enrolled and is now in the console"]),
     dict(name="erased phone without internet", phones={"A1": ready(offline=True)}, known=["A1"], expect=["has not reached the console yet"], refuse=["is now in the console"]),
     dict(name="stopped halfway before", phones={"A1": ready(owner=PKG)}, expect=["is enrolled and is now in the console"], check=lambda s: installs(s) == 0),
     dict(name="phone refuses the app", phones={"A1": ready(install="restricted")}, expect=["Install via USB"], check=lambda s: "owner" not in s["phones"]["A1"]),
@@ -96,7 +104,7 @@ with concurrent.futures.ThreadPoolExecutor(4) as pool:
     results = list(pool.map(lambda t: run(**t), TESTS))
 failed = 0
 for name, problems, out, status in results:
-    print(("FAIL " if problems else "ok   ") + name)
+    print(("FAIL " if problems else "ok   ") + name, flush=True)
     if problems:
         failed += 1; print("   " + "\n   ".join(problems) + f"\n   exit {status}\n" + out)
 if "-v" in sys.argv: print(results[0][2])

@@ -35,6 +35,8 @@ if line == "getprop ro.product.manufacturer":
     done("motorola")
 if line == "getprop ro.product.model":
     done("moto g45 5G")
+if line == "getprop ro.serialno":
+    done(phone.get("serial", serial))
 if line == "dumpsys device_policy":
     owner = phone.get("owner")
     done("Current Device Policy Manager state:\n" + (f"  Device Owner: \n    admin=ComponentInfo{{{owner}/{owner}.AdminReceiver}}\n    name=\n" if owner else "  Encryption Status: per-user\n"))
@@ -53,7 +55,7 @@ if line.startswith("dpm set-device-owner "):
 if line.startswith("am broadcast -a com.webapp.mdmagent.CONFIGURE -n com.webapp.mdmagent/.ConfigReceiver "):
     if not phone.get("offline") and not phone.get("enrolled"):
         body = {"enrollmentToken": args[args.index("enrollment_token") + 1],
-                "device": {"serial": serial, "manufacturer": "motorola", "model": "moto g45 5G", "androidVersion": "15"}}
+                "device": {"serial": phone.get("serial", serial), "manufacturer": "motorola", "model": "moto g45 5G", "androidVersion": "15"}}
         r = urllib.request.Request(args[args.index("server_url") + 1] + "/api/agent/enroll", json.dumps(body).encode(), {"Content-Type": "application/json"})
         urllib.request.urlopen(r).read()
         phone["enrolled"] = True

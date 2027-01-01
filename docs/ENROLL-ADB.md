@@ -9,11 +9,21 @@ manual-enrollment screen, so **no special APK build is required**.
 Result: the phone becomes a fully-managed **device owner** and enrolls into the
 console, exactly like the QR path would have produced.
 
-## Fast path: one-click script (Windows)
+## Easiest: the Windows tool
+
+In the console, open **Enrollment** and press **Download Windows tool**. Double-click
+`Enroll phones.cmd` on a Windows 10 or 11 PC and plug in the phone. The file holds the
+server address and an enrollment code, gets adb (from Google) and the agent APK (from your
+server) by itself, and enrolls one phone after another. The phone still has to be factory
+reset without a Google account, with USB debugging on.
+
+Source: `deploy/enroll-phones.cmd`. Tests: `python deploy/tests/test_enroll_phones.py`.
+
+## Other way: PowerShell script (Windows)
 
 `deploy/enroll-device.ps1` does the whole ADB sequence (install → set device
 owner → push the server URL + token so the agent enrolls itself). No typing on
-the phone. This is the recommended way to onboard every device, and it also
+the phone. It also
 re-enrolls a phone that lost Device Owner.
 
 **Onboard a new device in 5 steps:**
