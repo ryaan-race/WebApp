@@ -44,18 +44,18 @@ def run(name, phones, expect, left=5, keys="\n\n\n\n", known=(), code=True, chec
     srv.phones = {s: "2026-12-01T10:00:00Z" for s in known}
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     # A folder with a space, an ampersand and an apostrophe: names that often break batch files.
-    with tempfile.TemporaryDirectory(prefix="R & D's pc ", ignore_cleanup_errors=True) as folder:
+    with tempfile.TemporaryDirectory(prefix="R & D's pc ", ignore_cleanup_errors=True) as folder, tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as plain:
         folder = pathlib.Path(folder); state = folder / "state.json"
         state.write_text(json.dumps({"phones": phones, "log": []}))
         text = SOURCE.replace("__SERVER__", f"http://127.0.0.1:{srv.server_port}").replace("__CODE__", "Code-_123")
         tool = folder / "Enroll phones.cmd"; tool.write_bytes(text.replace("\n", "\r\n").encode("ascii"))
-        adb = folder / ("adb.cmd" if WINDOWS else "adb")
+        adb = pathlib.Path(plain) / ("adb.cmd" if WINDOWS else "adb")
         adb.write_text(f'@"{sys.executable}" "{HERE / "fake_adb.py"}" %*\n' if WINDOWS else f'#!/bin/sh\nexec "{sys.executable}" "{HERE / "fake_adb.py"}" "$@"\n')
         adb.chmod(0o755)
         home = folder / "home"; home.mkdir()
         env = {**os.environ, "FAKE_ADB_STATE": str(state), "PRIME_SHIELD_ADB": str(adb), "PRIME_SHIELD_WAIT": "9", "PRIME_SHIELD_ONCE": "1", "LOCALAPPDATA": str(home)}
         if real_adb: del env["PRIME_SHIELD_ADB"]
-        if WINDOWS: command = ["cmd", "/d", "/c", str(tool)]
+        if WINDOWS: command = f'cmd /d /s /c ""{tool}""'  # what Windows runs on a double-click
         else:
             part = folder / "part.ps1"; part.write_text(text[text.rindex("#PS-BEGIN#"):])
             command = [sys.argv[1], "-NoProfile", "-File", str(part)]

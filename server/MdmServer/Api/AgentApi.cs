@@ -150,13 +150,14 @@ public static class AgentApi
                 return Results.Json(new { error = "Enrollment token is invalid or expired." }, statusCode: 403);
             var phone = string.IsNullOrWhiteSpace(req.Serial) || req.Serial == "unknown" ? null
                 : await db.Devices.Where(d => d.Serial == req.Serial && d.Status == DeviceStatus.Active).OrderByDescending(d => d.EnrolledAt).FirstOrDefaultAsync();
+            var apk = (await db.Settings.FindAsync(SettingKeys.AgentApkSha256))?.Value;
             return Results.Ok(new
             {
                 usable = EnrollmentApi.IsUsable(token),
                 left = token.MaxUses - token.Uses,
                 managed = phone != null,
                 enrolledAt = phone?.EnrolledAt,
-                agentSha256 = (await db.Settings.FindAsync(SettingKeys.AgentApkSha256))?.Value
+                agentSha256 = apk == null ? null : Convert.ToHexString(System.Buffers.Text.Base64Url.DecodeFromChars(apk))
             });
         }).RequireRateLimiting("agent");
 
